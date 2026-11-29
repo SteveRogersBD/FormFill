@@ -29,6 +29,36 @@ beforeEach(async () => {
 });
 
 describe('Ashby controls', () => {
+  it('keeps question identities and options unchanged after marking unanswered controls', async () => {
+    document.body.innerHTML = '<form><label>Full name<input></label><label>Resume<input type="file"></label><fieldset><legend>Work arrangement</legend><label><input type="radio" name="arrangement" value="remote">Remote</label><label><input type="radio" name="arrangement" value="hybrid">Hybrid</label></fieldset></form>';
+    const before = await scan();
+    await send({ type: 'APPLYAI_MARK_UNANSWERED', fields: before.fields });
+    const after = await scan();
+    expect(after.fields).toEqual(before.fields);
+    expect(document.querySelectorAll('[data-applyai-unanswered-note]')).toHaveLength(0);
+    expect(await fill({ [after.fields[0].id]: 'Riley Example', [after.fields[2].id]: 'Remote' })).toMatchObject({ filled: 2, failed: [] });
+    expect(document.querySelector<HTMLInputElement>('input')!.value).toBe('Riley Example');
+  });
+
+  it('does not flag unchecked degree alternatives after a degree has been selected', async () => {
+    document.body.innerHTML = '<fieldset class="ashby-application-form-input-checkbox-group"><legend>Degree Type</legend><label><input type="checkbox" checked>Undergraduate/Bachelors</label><label><input type="checkbox">Master\'s</label><label><input type="checkbox">PhD</label><label><input type="checkbox">MBA</label></fieldset>';
+    const { fields } = await scan();
+    const marked = await send({ type: 'APPLYAI_MARK_UNANSWERED', fields: fields.slice(1) });
+    expect(marked).toEqual({ marked: true, fields: [] });
+    expect(document.querySelector('[data-applyai-unanswered-id]')).toBeNull();
+    expect(document.querySelector('input')!.checked).toBe(true);
+  });
+
+  it('groups missing checkbox choices into one question and removes legacy injected text before scanning', async () => {
+    document.body.innerHTML = '<fieldset class="ashby-application-form-input-checkbox-group"><legend>Degree Type</legend><label><input type="checkbox">Undergraduate/Bachelors</label><label><input type="checkbox">Master\'s</label></fieldset><label>Name<input><div data-applyai-unanswered-note>ApplyAI couldn’t fill Name</div></label>';
+    const { fields } = await scan();
+    expect(fields[2].label).toBe('Name');
+    expect(document.querySelector('[data-applyai-unanswered-note]')).toBeNull();
+    const marked = await send({ type: 'APPLYAI_MARK_UNANSWERED', fields: fields.slice(0, 2) });
+    expect(marked.fields).toEqual([expect.objectContaining({ label: 'Degree Type' })]);
+    expect(document.querySelector('fieldset')!.textContent).toBe('Degree TypeUndergraduate/BachelorsMaster\'s');
+  });
+
   it('identifies embedded Paycor forms without requesting unrelated frame origins', async () => {
     document.body.innerHTML = '<iframe id="gnewtonIframe" title="open positions" src="https://recruitingbypaycor.com/career/SubmitResume.action?id=fixture"></iframe><iframe src="https://unrelated.example.test/widget"></iframe>';
     expect((await scan()).applicationFrameOrigins).toEqual(['https://recruitingbypaycor.com']);

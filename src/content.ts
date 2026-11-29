@@ -522,10 +522,13 @@ function submitApplication(expected: DetectedField[]) {
   return { requested: true };
 }
 
-type UnansweredField = { id: string; label: string };
+type UnansweredField = { id: string; label: string; reason?: string };
+
+const unansweredTitles = new Map<HTMLElement, string | null>();
 
 function unansweredFieldRoot(element: HTMLElement) {
-  return element.closest<HTMLElement>('.ashby-application-form-field-entry, .ashby-application-form-input-checkbox-group, .ashby-application-form-input-yesno, [data-field-path], fieldset, [role="group"], [role="radiogroup"], .form-group, .form-field') ?? element.parentElement ?? element;
+  const group = element.closest<HTMLElement>('.ashby-application-form-field-entry, .ashby-application-form-input-checkbox-group, .ashby-application-form-input-yesno, [data-field-path], fieldset, [role="group"], [role="radiogroup"], .form-group, .form-field');
+  return group ?? (element.parentElement && !element.parentElement.matches('form, body, html') ? element.parentElement : element);
 }
 
 function clearUnansweredField(id: string) {
@@ -533,46 +536,64 @@ function clearUnansweredField(id: string) {
   document.querySelectorAll<HTMLElement>(selector).forEach((root) => {
     root.removeAttribute('data-applyai-unanswered-id');
     root.querySelectorAll('[data-applyai-unanswered-note]').forEach((note) => note.remove());
+    const title = unansweredTitles.get(root);
+    if (title === null) root.removeAttribute('title');
+    else if (title !== undefined) root.setAttribute('title', title);
+    unansweredTitles.delete(root);
   });
   document.querySelectorAll<HTMLElement>(`[data-applyai-unanswered-field="${CSS.escape(id)}"]`).forEach((element) => element.removeAttribute('data-applyai-unanswered-field'));
 }
 
-function markUnansweredFields(fields: UnansweredField[]) {
+function clearUnansweredFields() {
   document.querySelectorAll<HTMLElement>('[data-applyai-unanswered-id]').forEach((root) => {
-    root.removeAttribute('data-applyai-unanswered-id');
-    root.querySelectorAll('[data-applyai-unanswered-note]').forEach((note) => note.remove());
+    clearUnansweredField(root.getAttribute('data-applyai-unanswered-id')!);
   });
+  document.querySelectorAll('[data-applyai-unanswered-note]').forEach((note) => note.remove());
   document.querySelectorAll<HTMLElement>('[data-applyai-unanswered-field]').forEach((element) => element.removeAttribute('data-applyai-unanswered-field'));
+}
 
+function markUnansweredFields(fields: UnansweredField[]) {
+  clearUnansweredFields();
   if (!document.getElementById('applyai-unanswered-style')) {
     const style = document.createElement('style');
     style.id = 'applyai-unanswered-style';
     style.textContent = `
-      [data-applyai-unanswered-id] { outline: 2px solid #c2410c !important; outline-offset: 3px !important; border-radius: 5px !important; }
-      [data-applyai-unanswered-note] { display: block !important; margin: 8px 0 !important; padding: 8px 10px !important; color: #7c2d12 !important; background: #fff7ed !important; border-left: 3px solid #ea580c !important; border-radius: 4px !important; font: 600 13px/1.4 system-ui, sans-serif !important; }
+      [data-applyai-unanswered-id] { outline: 2px solid #c2410c !important; outline-offset: 3px !important; }
     `;
     document.head.append(style);
   }
 
+  const unresolved: UnansweredField[] = [];
+  const markedRoots = new Set<HTMLElement>();
   for (const field of fields) {
     const elements = [...document.querySelectorAll<HTMLElement>(`[data-applyai-field="${CSS.escape(field.id)}"]`)];
     const first = elements[0];
     if (!first) continue;
-    const root = unansweredFieldRoot(first);
+    const checkboxGroup = first instanceof HTMLInputElement && first.type === 'checkbox'
+      ? first.closest<HTMLElement>('.ashby-application-form-input-checkbox-group, fieldset, [role="group"]') : null;
+    // Unchecked alternatives are expected when another answer in this group is selected.
+    if (checkboxGroup?.querySelector('input[type="checkbox"]:checked')) continue;
+    const root = checkboxGroup ?? unansweredFieldRoot(first);
+    if (markedRoots.has(root)) continue;
+    markedRoots.add(root);
     root.setAttribute('data-applyai-unanswered-id', field.id);
+    unansweredTitles.set(root, root.getAttribute('title'));
+    const label = checkboxGroup ? groupLabel(first) || questionTitle(first) || field.label : field.label;
+    root.setAttribute('title', `ApplyAI: ${field.reason || 'Please complete this question on the application page.'}`);
     elements.forEach((element) => element.setAttribute('data-applyai-unanswered-field', field.id));
-    const note = document.createElement('div');
-    note.setAttribute('data-applyai-unanswered-note', 'true');
-    note.setAttribute('role', 'status');
-    note.textContent = `ApplyAI couldn’t fill “${field.label || 'this question'}”. Please complete it here.`;
-    root.append(note);
+    unresolved.push({ ...field, label });
   }
+  return unresolved;
 }
 
 function currentFieldHasAnswer(id: string) {
   const elements = [...document.querySelectorAll<HTMLElement>(`[data-applyai-field="${CSS.escape(id)}"]`)];
   if (!elements.length) return false;
-  if (elements.some((element) => element instanceof HTMLInputElement && element.type === 'checkbox')) return elements.some((element) => element instanceof HTMLInputElement && element.type === 'checkbox' && element.checked);
+  const checkbox = elements.find((element) => element instanceof HTMLInputElement && element.type === 'checkbox');
+  if (checkbox) {
+    const group = checkbox.closest('.ashby-application-form-input-checkbox-group, fieldset, [role="group"]');
+    return group ? Boolean(group.querySelector('input[type="checkbox"]:checked')) : (checkbox as HTMLInputElement).checked;
+  }
   if (elements.some((element) => element instanceof HTMLInputElement && element.type === 'radio')) return elements.some((element) => element instanceof HTMLInputElement && element.type === 'radio' && element.checked);
   const choiceElements = elements.filter((element) => element.matches('button, [role="radio"]') && element.getAttribute('role') !== 'combobox' && element.getAttribute('aria-haspopup') !== 'listbox');
   if (choiceElements.length) return choiceElements.some(selectedChoice);
@@ -601,6 +622,8 @@ if (!contentWorld.__applyAiPageListenerInstalled) {
   document.addEventListener('click', clearAnsweredMarker);
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (message?.type === 'APPLYAI_SCAN_FIELDS') {
+      // Remove annotations from older builds before reading labels or opening menus.
+      clearUnansweredFields();
       const title = document.title;
       void scoutCustomOptions().then(() => {
       const context = inferContentPageContext(location.hostname, title, document.querySelector('h1')?.textContent ?? '');
@@ -625,8 +648,8 @@ if (!contentWorld.__applyAiPageListenerInstalled) {
       catch (reason) { sendResponse({ requested: false, error: reason instanceof Error ? reason.message : 'Could not submit this application.' }); }
     }
     if (message?.type === 'APPLYAI_MARK_UNANSWERED') {
-      markUnansweredFields(message.fields ?? []);
-      sendResponse({ marked: true });
+      const fields = markUnansweredFields(message.fields ?? []);
+      sendResponse({ marked: true, fields });
     }
     return true;
   });
