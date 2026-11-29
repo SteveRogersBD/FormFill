@@ -1,5 +1,6 @@
 import type { DetectedField } from './fields';
 import type { ApplicationScan } from './applicationPage';
+import { installQuestionBots } from './pageAssistant';
 
 function inferContentPageContext(hostname: string, title: string, heading = '') {
   const host = hostname.toLowerCase();
@@ -380,7 +381,7 @@ function setValue(element: HTMLInputElement | HTMLTextAreaElement | HTMLSelectEl
 
 // Custom dropdowns keep their truth in a listbox, not in the input's value: typing a location
 // leaves the field unset until an option is actually chosen.
-async function pickListOption(element: HTMLElement, value: string) {
+async function pickListOption(element: HTMLElement, value: string, showSteps = false) {
   const isCombobox = /\bcombobox\b/i.test(element.getAttribute('role') ?? '') || element.hasAttribute('aria-autocomplete') || element.getAttribute('aria-haspopup') === 'listbox';
   if (!isCombobox) return false;
   const wanted = optionEquivalents(value);
@@ -396,6 +397,7 @@ async function pickListOption(element: HTMLElement, value: string) {
     const option = options.find((item) => wanted.has(normalizeOption(controlLabel(item))))
       ?? (locations.length === 1 ? locations[0] : undefined);
     if (option) {
+      if (showSteps) { option.scrollIntoView?.({ block: 'nearest' }); await new Promise((resolve) => setTimeout(resolve, 450)); }
       const offered = controlLabel(option);
       activateControl(option);
       await new Promise((resolve) => setTimeout(resolve, 100));
@@ -424,16 +426,24 @@ async function attachResume(element: HTMLInputElement, data: string, name: strin
   return element.files?.[0]?.name === name;
 }
 
-async function fillFields(values: Record<string, string>, resume?: { fieldId: string; data: string; name: string }) {
+let fillPaused = false;
+let fillStopped = false;
+async function fillFields(values: Record<string, string>, resume?: { fieldId: string; data: string; name: string }, showSteps = false) {
+  fillPaused = false; fillStopped = false;
+  if (showSteps && !document.getElementById('applyai-step-style')) { const style = document.createElement('style'); style.id = 'applyai-step-style'; style.textContent = '[data-applyai-filling]{outline:3px solid #43815d!important;outline-offset:4px!important}'; document.head.append(style); }
   let filled = 0;
   const failed: string[] = [];
   const checks = new Map<string, () => boolean>();
   for (const [id, value] of Object.entries(values)) {
+    while (fillPaused && !fillStopped) await new Promise((resolve) => setTimeout(resolve, 100));
+    if (fillStopped) { failed.push(id); continue; }
+    if (showSteps) void chrome.runtime.sendMessage({ type: 'APPLYAI_STEP_PROGRESS', text: `Filling question ${Object.keys(values).indexOf(id) + 1} of ${Object.keys(values).length}…` }).catch(() => undefined);
     const before = filled;
     try {
       const elements = [...document.querySelectorAll<HTMLElement>(`[data-applyai-field="${CSS.escape(id)}"]`)];
       const first = elements[0];
       if (!first || !value || first.matches(':disabled, [aria-disabled="true"]')) continue;
+      if (showSteps) { first.setAttribute('data-applyai-filling', 'true'); first.scrollIntoView?.({ behavior: 'smooth', block: 'center' }); first.focus({ preventScroll: true }); await new Promise((resolve) => setTimeout(resolve, 450)); }
       if (first.matches('button, [role="radio"]') && first.getAttribute('role') !== 'combobox' && first.getAttribute('aria-haspopup') !== 'listbox') {
         const wanted = optionEquivalents(value);
         const choice = elements.find((element) => wanted.has(normalizeOption(controlLabel(element))));
@@ -458,7 +468,7 @@ async function fillFields(values: Record<string, string>, resume?: { fieldId: st
           const selected: unknown = JSON.parse(value);
           const boxes = elements.filter((element): element is HTMLInputElement => element instanceof HTMLInputElement && element.type === 'checkbox');
           if (!Array.isArray(selected) || !selected.every((item) => typeof item === 'string' && boxes.some((box) => optionLabel(box) === item)) || new Set(selected).size !== selected.length) continue;
-          for (const box of boxes) if (box.checked !== selected.includes(optionLabel(box))) box.click();
+          for (const box of boxes) if (box.checked !== selected.includes(optionLabel(box))) { box.click(); if (showSteps) await new Promise((resolve) => setTimeout(resolve, 300)); }
           const group = first.closest<HTMLElement>('.ashby-application-form-input-checkbox-group, fieldset, [role="group"]');
           group?.setAttribute('data-applyai-selection-set', 'true');
           checks.set(id, () => boxes.every((box) => box.isConnected && box.checked === selected.includes(optionLabel(box)) && box.getAttribute('aria-invalid') !== 'true') && group?.getAttribute('aria-invalid') !== 'true');
@@ -478,7 +488,10 @@ async function fillFields(values: Record<string, string>, resume?: { fieldId: st
       if (first instanceof HTMLSelectElement) {
         const option = findOption([...first.options].filter((item) => item.value), value);
         if (!option) continue;
+        const size = first.size;
+        if (showSteps) { first.size = Math.min(6, first.options.length); await new Promise((resolve) => setTimeout(resolve, 450)); }
         setValue(first, option.value);
+        if (showSteps) { await new Promise((resolve) => setTimeout(resolve, 350)); first.size = size; }
         expected = option.value;
       } else if (first instanceof HTMLInputElement && first.type === 'date') {
         const date = dateValue(value);
@@ -495,14 +508,17 @@ async function fillFields(values: Record<string, string>, resume?: { fieldId: st
       } else if (first instanceof HTMLInputElement || first instanceof HTMLTextAreaElement || first instanceof HTMLSelectElement) {
         first.focus();
         if ((first.getAttribute('role') === 'combobox' || first.hasAttribute('aria-autocomplete')) && first.getAttribute('aria-expanded') !== 'true') activateControl(first);
+        if (showSteps && !first.hasAttribute('aria-autocomplete') && first.getAttribute('role') !== 'combobox') {
+          for (let length = 0; length < value.length; length += Math.max(1, Math.ceil(value.length / 35))) { setValue(first, value.slice(0, length)); await new Promise((resolve) => setTimeout(resolve, 25)); }
+        }
         setValue(first, value);
         if (first.getAttribute('role') === 'combobox' || first.hasAttribute('aria-autocomplete')) {
-          if (!await pickListOption(first, value)) continue;
+          if (!await pickListOption(first, value, showSteps)) continue;
           expected = first.value;
         }
       } else if (first.getAttribute('role') === 'combobox' || first.getAttribute('aria-haspopup') === 'listbox') {
         activateControl(first);
-        if (!await pickListOption(first, value)) continue;
+        if (!await pickListOption(first, value, showSteps)) continue;
         checks.set(id, () => first.isConnected && first.getAttribute('aria-invalid') !== 'true' && (first.getAttribute('aria-expanded') === 'false' || cleanLabelText(first.textContent) === value));
         filled += 1;
         continue;
@@ -518,6 +534,8 @@ async function fillFields(values: Record<string, string>, resume?: { fieldId: st
     } catch {
       // Keep other answers available when one widget rejects a value.
     } finally {
+      if (showSteps) await new Promise((resolve) => setTimeout(resolve, 350));
+      document.querySelectorAll('[data-applyai-filling]').forEach((control) => control.removeAttribute('data-applyai-filling'));
       if (filled === before) failed.push(id);
     }
   }
@@ -525,7 +543,7 @@ async function fillFields(values: Record<string, string>, resume?: { fieldId: st
   for (const [id, verify] of checks) {
     if (!verify() && !failed.includes(id)) { filled -= 1; failed.push(id); }
   }
-  if (resume) {
+  if (resume && !fillStopped) {
     try {
       const field = document.querySelector<HTMLInputElement>(`[data-applyai-field="${CSS.escape(resume.fieldId)}"]`);
       if (field?.type === 'file' && await attachResume(field, resume.data, resume.name)) filled += 1;
@@ -676,7 +694,20 @@ if (!contentWorld.__applyAiPageListenerInstalled) {
       }).catch(() => sendResponse({ fields: [], title, url: location.href, ...inferContentPageContext(location.hostname, title) } satisfies ApplicationScan));
     }
     if (message?.type === 'APPLYAI_FILL_FIELDS') {
-      fillFields(message.values ?? {}, message.resume).then(sendResponse).catch(() => sendResponse({ filled: 0, failed: Object.keys(message.values ?? {}) }));
+      fillFields(message.values ?? {}, message.resume, Boolean(message.showSteps)).then(sendResponse).catch(() => sendResponse({ filled: 0, failed: Object.keys(message.values ?? {}) }));
+    }
+    if (message?.type === 'APPLYAI_ENABLE_BOTS') { installQuestionBots(message.fields ?? []); sendResponse({ ready: true }); }
+    if (message?.type === 'APPLYAI_STEP_CONTROL') { fillPaused = message.action === 'pause'; if (message.action === 'stop') fillStopped = true; sendResponse({ ready: true }); }
+    if (message?.type === 'APPLYAI_UNDO_FIELD') {
+      const controls = [...document.querySelectorAll<HTMLElement>(`[data-applyai-field="${CSS.escape(message.fieldId)}"]`)];
+      if (message.value) { fillFields({ [message.fieldId]: message.value }).then(sendResponse); }
+      else {
+        for (const control of controls) {
+          if (control instanceof HTMLInputElement && ['checkbox', 'radio'].includes(control.type)) { if (control.type === 'checkbox' && control.checked) control.click(); else { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'checked')?.set?.call(control, false); control.dispatchEvent(new Event('change', { bubbles: true })); } }
+          else if (control instanceof HTMLInputElement || control instanceof HTMLTextAreaElement || control instanceof HTMLSelectElement) setValue(control, '');
+        }
+        sendResponse({ filled: controls.length && !controls.some((control) => control.matches('button, [role="radio"], [role="combobox"]')) ? 1 : 0 });
+      }
     }
     if (message?.type === 'APPLYAI_SUBMIT_APPLICATION') {
       try { sendResponse(submitApplication(message.fields ?? [])); }

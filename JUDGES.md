@@ -11,6 +11,10 @@ This package is ready to run. Firebase and AI are already configured; you do not
 7. Enable **Allow cloud AI** if you want to send your application context to Gemini, then click **Autofill**. It scans, prepares answers, and fills the form in one action.
 8. Check the filled application on the job site. Questions needing attention have a thin outline; expand **unresolved questions** in ApplyAI to see only those questions and their reasons. Submission is a separate action.
 
+Enable **Show steps** before Autofill to watch the extension scroll, type, open choices and select answers. Pause/Resume and Stop take effect between questions.
+
+After Autofill, use the small robot beside an editable question to request a correction. Keep the ApplyAI side panel open and cloud AI enabled. Each question chat continues the same application conversation; a correction updates only that question. Use Undo in the chat to restore the previous answer. Application chat context is saved in this browser session.
+
 App Check registration is already included for this private demo. No copy-token or Firebase setup step is needed. If a connection fails, use **Check AI connection** and share its error message with the demo organizer.
 
 Keep career facts such as work history, skills and projects in your dashboard profile; application AI uses those reviewed facts and does not send resume text. If the full job description is unavailable, job-specific written answers need manual completion. Questions needing facts you have not supplied are flagged for your input. Enable voluntary-answer sharing in the profile if you want saved pronouns or demographic answers filled. A saved PDF is used only for a resume-upload field; cover letters and other uploads may need manual completion on the application page.

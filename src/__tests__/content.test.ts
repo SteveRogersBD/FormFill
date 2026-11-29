@@ -29,6 +29,24 @@ beforeEach(async () => {
 });
 
 describe('Ashby controls', () => {
+  it('shows paced filling, pauses before the next question, and resumes without submitting', async () => {
+    document.body.innerHTML = '<label>First<input id="first"></label><label>Second<input id="second"></label>';
+    const { fields } = await scan();
+    chrome.runtime.sendMessage = vi.fn().mockResolvedValue({});
+    vi.useFakeTimers();
+    try {
+      const pending = send({ type: 'APPLYAI_FILL_FIELDS', values: { [fields[0].id]: 'A', [fields[1].id]: 'B' }, showSteps: true });
+      expect(document.querySelector<HTMLInputElement>('#first')!.value).toBe('');
+      await send({ type: 'APPLYAI_STEP_CONTROL', action: 'pause' });
+      await vi.advanceTimersByTimeAsync(1200);
+      expect(document.querySelector<HTMLInputElement>('#first')!.value).toBe('A');
+      expect(document.querySelector<HTMLInputElement>('#second')!.value).toBe('');
+      await send({ type: 'APPLYAI_STEP_CONTROL', action: 'resume' });
+      await vi.runAllTimersAsync();
+      expect(await pending).toMatchObject({ filled: 2, failed: [] });
+      expect(document.querySelector<HTMLInputElement>('#second')!.value).toBe('B');
+    } finally { vi.useRealTimers(); }
+  });
   it('scans and fills internship tracks and relocation cities as complete multi-select questions', async () => {
     document.body.innerHTML = '<form><fieldset class="ashby-application-form-input-checkbox-group" aria-required="true"><legend>What type of internship are you interested in?</legend><label><input type="checkbox">iOS</label><label><input type="checkbox">Android</label></fieldset><fieldset class="ashby-application-form-input-checkbox-group" aria-required="true"><legend>Please indicate all of the locations that you would be interested in relocating to for this position.</legend><label><input type="checkbox">New York, NY</label><label><input type="checkbox">San Francisco, CA</label></fieldset></form>';
     const { fields } = await scan();

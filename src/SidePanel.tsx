@@ -108,6 +108,8 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [showSteps, setShowSteps] = useState(false);
+  const [paused, setPaused] = useState(false);
   const [unanswered, setUnanswered] = useState<UnansweredQuestion[]>([]);
   const [filled, setFilled] = useState(false);
   const [submissionRequested, setSubmissionRequested] = useState(false);
@@ -142,6 +144,10 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     if (token !== operation.current || owner.current !== uid) return null;
     if (!input.draftsAllowed) result.warnings.push('AI can answer factual questions from your saved profile. Add the full job description before drafting job-specific written answers.');
     setPlan(result);
+    if (application.tabId !== undefined) {
+      const { seedQuestionChat } = await import('./questionChat');
+      await seedQuestionChat(uid, application.tabId, application.url, input, result).catch(() => setError('Question chat could not save its context. Autofill can continue; retry Autofill to enable chat.'));
+    }
     setValues((current) => ({ ...current, ...Object.fromEntries(result.entries.filter((entry) => !editedFields.current.has(entry.fieldId)).map((entry) => [entry.fieldId, entry.value])) }));
     setConfirmed({});
     const ready = result.entries.filter((entry) => entry.value).length;
@@ -203,7 +209,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
   const autofill = async () => {
     const uid = user.uid;
     const token = ++operation.current;
-    setBusy(true); setError(''); setNotice(''); setFilled(false);
+    setBusy(true); setError(''); setNotice(''); setFilled(false); setPaused(false);
     setConfirmed({}); setOutcomes({}); setStale(false); setUnanswered([]);
     try {
       const tab = await getActiveApplicationTab();
@@ -281,6 +287,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
       try {
         const result = await chrome.tabs.sendMessage(tabId, {
           type: 'APPLYAI_FILL_FIELDS', values: frameValues,
+          showSteps,
           resume: resumeField && (resumeField.frameId ?? 0) === frameId ? resume : undefined,
         }, { frameId }) as { filled: number; failed?: string[]; outcomes?: Record<string, 'verified' | 'failed'> };
         if (!result || typeof result.filled !== 'number') throw new Error('The application script returned no fill result.');
@@ -305,6 +312,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     const failedCount = results.reduce((total, { result }) => total + (result.failed?.length ?? 0), 0);
     const transportErrors = results.map(({ transportError }) => transportError).filter(Boolean);
     const after = await rescanApplicationFrames(tabId, before);
+    await Promise.all([...new Set(after.fields.map((field) => field.frameId ?? 0))].map((frameId) => chrome.tabs.sendMessage(tabId, { type: 'APPLYAI_ENABLE_BOTS', fields: after.fields.filter((field) => (field.frameId ?? 0) === frameId).map((field) => ({ ...field, id: field.frameFieldId ?? field.id })) }, { frameId }).catch(() => undefined)));
     const unresolved = after.fields.filter((field) => {
       if (outcomeMap[field.id] === 'failed' || outcomeMap[field.id] === 'skipped') return true;
       if (field.currentValue?.trim()) return false;
@@ -405,6 +413,48 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
   };
 
   const trackedApplication = scan ? applications.find((application) => application.url === scan.url) : undefined;
+  const controlSteps = async (action: string) => {
+    if (!scan?.tabId) return;
+    setPaused(action === 'pause');
+    await Promise.all([...new Set(scan.fields.map((field) => field.frameId ?? 0))].map((frameId) => chrome.tabs.sendMessage(scan.tabId!, { type: 'APPLYAI_STEP_CONTROL', action }, { frameId })));
+  };
+  useEffect(() => {
+    if (!chrome.runtime?.onMessage) return;
+    const listener = (message: any, sender: chrome.runtime.MessageSender, respond: (value: unknown) => void) => {
+      if (!scan || sender.tab?.id !== scan.tabId) return false;
+      if (message.type === 'APPLYAI_STEP_PROGRESS') { setNotice(message.text); return false; }
+      if (!['APPLYAI_QUESTION_CHAT', 'APPLYAI_QUESTION_UNDO'].includes(message.type)) return false;
+      (async () => {
+        const operationId = operation.current;
+        if (busy) throw new Error('Wait for Autofill to finish before editing an answer.');
+        const field = scan.fields.find((field) => (field.frameId ?? 0) === (sender.frameId ?? 0) && (field.frameFieldId ?? field.id) === message.fieldId);
+        if (!field || !scan.tabId) throw new Error('Scan this application with Autofill first.');
+        const current = await rescanApplicationFrames(scan.tabId, scan);
+        const target = current.fields.find((item) => item.id === field.id);
+        if (!target || target.label !== field.label || target.type !== field.type) throw new Error('This question changed. Press Autofill again.');
+        let value: string; let reply = 'Previous answer restored.';
+        if (message.type === 'APPLYAI_QUESTION_CHAT') {
+          if (!cloudConsent || !firebaseAppCheckReady) throw new Error('Enable Allow cloud AI in ApplyAI to use question chat.');
+          if (typeof message.instruction !== 'string' || !message.instruction.trim() || message.instruction.length > 4000) throw new Error('Enter an instruction up to 4,000 characters.');
+          const { changeQuestion } = await import('./questionChat');
+          const answer = await changeQuestion(user.uid, scan.tabId, scan.url, target, message.instruction);
+          value = answer.value; reply = answer.reply;
+          if (!value) return { reply, applied: false };
+        } else { if (typeof message.value !== 'string') throw new Error('No previous answer is available.'); value = message.value; }
+        const liveTab = await chrome.tabs.get(scan.tabId);
+        if (operation.current !== operationId || owner.current !== user.uid) throw new Error('The application context changed. Retry this question after Autofill finishes.');
+        if (liveTab.url !== scan.url) throw new Error('The application tab changed. Return to the original application.');
+        const result = await chrome.tabs.sendMessage(scan.tabId, message.type === 'APPLYAI_QUESTION_UNDO' ? { type: 'APPLYAI_UNDO_FIELD', fieldId: target.frameFieldId ?? target.id, value } : { type: 'APPLYAI_FILL_FIELDS', values: { [target.frameFieldId ?? target.id]: value }, showSteps }, { frameId: target.frameId ?? 0 });
+        if (!result?.filled || result.failed?.length) throw new Error('The page did not accept this update. Review this question on the page.');
+        if (message.type === 'APPLYAI_QUESTION_UNDO') { const { recordQuestionUndo } = await import('./questionChat'); await recordQuestionUndo(user.uid, scan.tabId, scan.url, field.id, value); }
+        editedFields.current.add(field.id); setValues((old) => ({ ...old, [field.id]: value })); setFilled(false);
+        return { reply, value, applied: true, previousValue: target.currentValue ?? '' };
+      })().then(respond).catch((error) => respond({ error: error instanceof Error ? error.message : 'Could not edit this question.' }));
+      return true;
+    };
+    chrome.runtime.onMessage.addListener(listener);
+    return () => chrome.runtime.onMessage.removeListener?.(listener);
+  }, [scan, busy, user.uid, cloudConsent, showSteps]);
   return <main className="panel-shell">
     <header className="panel-header"><a className="brand" href="dashboard.html" target="_blank"><span className="brand-mark small">A</span><span>apply<span className="brand-accent">ai</span></span></a><a className="button quiet compact" href="dashboard.html" target="_blank">{profile.updatedAt ? 'Edit profile' : 'Set up profile'}</a><button className="button quiet compact" onClick={async () => { await discard(); await onLogout(); }}>Sign out</button></header>
     <section className="panel-intro"><p className="eyebrow">APPLICATION ASSISTANT</p><h1>Let’s fill this out.</h1><p className="muted">Your profile stays yours. You choose what gets filled.</p></section>
@@ -418,6 +468,8 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
       {debugSetup && <div className="notice info compact-notice"><p className="field-hint">Register this token under project <strong>{debugSetup.projectId}</strong>, web app <strong>{debugSetup.appId}</strong>.</p><a href={debugSetup.consoleUrl} target="_blank" rel="noreferrer">Open this app’s App Check settings</a>{debugTokenFallback && <label className="form-field"><span>Extension debug token — paste into Firebase</span><input readOnly value={debugTokenFallback} onFocus={(event) => event.target.select()} /></label>}</div>}
       <button className="button secondary wide" disabled={busy} onClick={checkConnection}>Check AI Connection</button>
     </div>
+    <label className="cloud-consent"><input type="checkbox" checked={showSteps} disabled={busy} onChange={(event) => setShowSteps(event.target.checked)} /> Show steps — watch each answer being filled</label>
+    {busy && showSteps && scan && <div><button className="button secondary" onClick={() => { void controlSteps(paused ? 'resume' : 'pause'); }}>{paused ? 'Resume' : 'Pause'}</button><button className="button secondary" onClick={() => { void controlSteps('stop'); }}>Stop</button></div>}
     <button className="button primary wide scan-button" onClick={() => { void autofill(); }} disabled={loading || !restored || busy}>{busy ? 'Autofilling…' : 'Autofill'}</button>
     {scan && <section className="panel-section" aria-label="Submit application"><h2>Submit application</h2><p className="field-hint">Review the application on the job page, including any highlighted unanswered fields. This sends the form through the site’s submit button.</p><button className="button primary wide" onClick={submitPage} disabled={busy || stale || !scan.fields.length || submissionRequested || trackedApplication?.status === 'submitted'}>{submissionRequested ? 'Submission requested' : 'Submit application'}</button><p className="field-hint">The job site will block submission if required answers are still missing.</p></section>}
     {scan && <section className="confirm-card"><p className="eyebrow">{filled ? 'AFTER YOU SUBMIT' : 'APPLICATION TRACKING'}</p><h2>{filled ? 'Applied? Save it here.' : 'Submitted this application?'}</h2><label className="form-field"><span>Company</span><input value={company} onChange={(event) => setCompany(event.target.value)} /></label><label className="form-field"><span>Role</span><input value={role} onChange={(event) => setRole(event.target.value)} /></label><button className="button secondary wide" onClick={confirmSubmitted} disabled={busy || trackedApplication?.status === 'submitted'}>{trackedApplication?.status === 'submitted' ? 'Already saved as submitted' : trackedApplication ? 'Mark this application submitted' : 'I submitted this application'}</button></section>}

@@ -97,15 +97,15 @@ async function mountWorkflow(withAiQuestions = false, withStandingQuestions = fa
   const job = document.createElement('div'); const panel = document.createElement('div');
   document.body.append(job, panel);
   const jobRoot = createRoot(job); const panelRoot = createRoot(panel); roots.push(jobRoot, panelRoot);
-  let listener!: (message: unknown, sender: unknown, respond: (value: unknown) => void) => boolean;
+  const listeners: ((message: unknown, sender: any, respond: (value: unknown) => void) => boolean)[] = [];
   const messages: unknown[] = [];
   const session = new Map<string, unknown>();
   vi.stubGlobal('CSS', { escape: (value: string) => value });
   vi.stubGlobal('chrome', {
-    runtime: { onMessage: { addListener: (value: typeof listener) => { listener = value; } } },
+    runtime: { onMessage: { addListener: (value: typeof listeners[number]) => { listeners.push(value); }, removeListener: (value: typeof listeners[number]) => { const index = listeners.indexOf(value); if (index >= 0) listeners.splice(index, 1); } } },
     tabs: { query: async () => [{ id: 1, url: location.href }], get: async () => ({ id: 1, url: location.href }), sendMessage: async (_tab: number, message: unknown) => {
       messages.push(message); panel.hidden = true;
-      const response = new Promise((resolve) => listener(message, {}, resolve));
+      const response = new Promise((resolve) => listeners[0](message, {}, resolve));
       if ((message as { type: string }).type === 'APPLYAI_FILL_FIELDS') modelWork.fill = response;
       try { return await response; }
       finally { panel.hidden = false; }
