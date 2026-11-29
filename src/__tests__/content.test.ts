@@ -1,10 +1,23 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import apexApplication from './fixtures/apex-application.html?raw';
 
 let listener: (message: unknown, sender: unknown, respond: (result: any) => void) => boolean;
 const send = (message: unknown): Promise<any> => new Promise((resolve) => listener(message, {}, resolve));
 const scan = () => send({ type: 'APPLYAI_SCAN_FIELDS' });
 const fill = (values: Record<string, string>, resume?: unknown) => send({ type: 'APPLYAI_FILL_FIELDS', values, resume });
+
+it('scans every question and exact demographic options from the inspected Apex form', async () => {
+  document.body.innerHTML = apexApplication;
+  const result = await scan();
+  expect(result.fields).toHaveLength(15);
+  expect(new Set(result.fields.map((field: any) => field.label))).toEqual(new Set(['Full Name', 'Preferred First Name', 'Resume', 'Email', 'Phone', 'Location', 'Current Employer', 'LinkedIn URL', 'GitHub URL', 'You must be a U.S. Person because this position requires access to information that is subject to U.S export controls. Are you a US Person? (Citizen, Green Card holder, etc.)', 'Why are you interested in working at Apex?', 'Additional Information: Paste your cover letter or anything else you would like to share.', 'Gender', 'Race', 'Veteran Status']));
+  expect(result.fields.find((field: any) => field.label === 'Gender')).toMatchObject({ type: 'radio', options: ['Male', 'Female', 'Decline to self-identify'] });
+  expect(result.fields.find((field: any) => field.label === 'Race').options).toHaveLength(8);
+  expect(result.fields.find((field: any) => field.label === 'Veteran Status').options).toHaveLength(3);
+  expect(result.description).toContain('Proficient in Python');
+  expect(result.description).toContain('Equal Opportunity Employer');
+});
 
 beforeEach(async () => {
   document.body.innerHTML = '';
