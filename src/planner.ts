@@ -28,6 +28,7 @@ export interface PlannerResult {
   entries: PlanEntry[];
   warnings: string[];
   attempts: InferenceSource[];
+  coverage?: { sent: number; returned: number };
 }
 
 export const proposalSchema = z.object({
