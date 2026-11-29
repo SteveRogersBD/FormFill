@@ -6,7 +6,7 @@ import { proposalSchema, type PlannerInput } from './planner';
 
 export const responseSchema = Schema.object({ properties: {
   answers: Schema.array({ items: Schema.object({ properties: {
-    fieldId: Schema.string(), kind: Schema.enumString({ enum: ['answer', 'profile', 'preference', 'draft', 'unknown'] }),
+    fieldId: Schema.string(), kind: Schema.enumString({ enum: ['answer', 'unknown'] }),
     keys: Schema.array({ items: Schema.string() }), draft: Schema.string(), option: Schema.string(), reason: Schema.string(),
   } }) }),
 } });
@@ -71,7 +71,9 @@ interface DeviceProvider {
 
 export async function planApplication(input: PlannerInput, progress?: (message: string) => void) {
   let session: DeviceSession | undefined;
-  const constraint = z.toJSONSchema(proposalSchema);
+  const constraint = z.toJSONSchema(proposalSchema.extend({
+    answers: z.array(proposalSchema.shape.answers.element.extend({ kind: z.enum(['answer', 'unknown']) })).max(200),
+  }));
   const options = { expectedInputs: [{ type: 'text' as const, languages: ['en'] }], expectedOutputs: [{ type: 'text' as const, languages: ['en'] }] };
   try { return await runPlanner(input, {
     prepareDevice: async (prompt) => {
