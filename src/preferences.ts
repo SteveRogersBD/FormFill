@@ -65,6 +65,8 @@ type Choice = { value: string; label: string };
 const YES_NO: Choice[] = [{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }];
 export const YES_NO_UNSURE: Choice[] = [...YES_NO, { value: 'unsure', label: 'Not sure' }];
 const YES_NO_DECLINE: Choice[] = [...YES_NO, { value: 'decline', label: 'Prefer not to say' }];
+const CUSTOM_PREFIX = 'custom:';
+export const CUSTOM_PREFERENCE_OPTION = '__custom__';
 
 export interface PreferenceField {
   key: AnswerKey;
@@ -72,6 +74,8 @@ export interface PreferenceField {
   hint?: string;
   choices?: Choice[];
   multiline?: boolean;
+  multiple?: boolean;
+  allowCustom?: boolean;
 }
 
 export interface PreferenceGroup {
@@ -175,15 +179,15 @@ export const PREFERENCE_GROUPS: PreferenceGroup[] = [
     eyebrow: 'VOLUNTARY · SKIPPABLE',
     title: 'Equal opportunity questions',
     fields: [
-      { key: 'gender', label: 'Gender identity', hint: 'Use the wording your portals offer' },
-      { key: 'pronouns', label: 'Pronouns', hint: 'For example she/her, he/him, they/them' },
-      { key: 'transgenderStatus', label: 'Are you transgender?', choices: YES_NO_DECLINE },
-      { key: 'sexualOrientation', label: 'Sexual orientation' },
-      { key: 'lgbtqIdentity', label: 'Do you identify as LGBTQ+?', choices: YES_NO_DECLINE },
-      { key: 'raceEthnicity', label: 'Race or ethnicity' },
-      { key: 'hispanicLatino', label: 'Are you Hispanic or Latino?', choices: YES_NO_DECLINE },
-      { key: 'veteranStatus', label: 'Veteran status' },
-      { key: 'disabilityStatus', label: 'Do you have a disability?', choices: YES_NO_DECLINE },
+      { key: 'gender', label: 'Gender identity', hint: 'Examples: woman, man, non-binary, or another identity. Choose only what you want to share.', choices: [{ value: 'woman', label: 'Woman' }, { value: 'man', label: 'Man' }, { value: 'non_binary', label: 'Non-binary' }, { value: 'decline', label: 'Prefer not to say' }], allowCustom: true },
+      { key: 'pronouns', label: 'Pronouns', hint: 'Examples: she/her, he/him, they/them, or use my name.', choices: [{ value: 'she/her', label: 'She / her' }, { value: 'he/him', label: 'He / him' }, { value: 'they/them', label: 'They / them' }, { value: 'use my name', label: 'Use my name' }, { value: 'decline', label: 'Prefer not to say' }], allowCustom: true },
+      { key: 'transgenderStatus', label: 'Are you transgender?', hint: 'Answer based on your own identity. This is voluntary.', choices: YES_NO_DECLINE },
+      { key: 'sexualOrientation', label: 'Sexual orientation', hint: 'Examples: straight, gay, lesbian, bisexual, pansexual, or asexual. This is voluntary.', choices: [{ value: 'straight', label: 'Straight / heterosexual' }, { value: 'gay', label: 'Gay' }, { value: 'lesbian', label: 'Lesbian' }, { value: 'bisexual', label: 'Bisexual' }, { value: 'pansexual', label: 'Pansexual' }, { value: 'asexual', label: 'Asexual' }, { value: 'queer', label: 'Queer' }, { value: 'decline', label: 'Prefer not to say' }], allowCustom: true },
+      { key: 'lgbtqIdentity', label: 'Do you identify as LGBTQ+?', hint: 'Choose Yes, No, or Prefer not to say based on your own identity.', choices: YES_NO_DECLINE },
+      { key: 'raceEthnicity', label: 'Race or ethnicity', hint: 'Select all that apply. Categories vary by application; you can add your own description or choose not to answer.', choices: [{ value: 'American Indian or Alaska Native', label: 'American Indian or Alaska Native' }, { value: 'Asian', label: 'Asian' }, { value: 'Black or African American', label: 'Black or African American' }, { value: 'Hispanic or Latino', label: 'Hispanic or Latino' }, { value: 'Middle Eastern or North African', label: 'Middle Eastern or North African' }, { value: 'Native Hawaiian or Other Pacific Islander', label: 'Native Hawaiian or Other Pacific Islander' }, { value: 'White', label: 'White' }, { value: 'decline', label: 'Prefer not to say' }], multiple: true, allowCustom: true },
+      { key: 'hispanicLatino', label: 'Are you Hispanic or Latino?', hint: 'Choose Yes, No, or Prefer not to say.', choices: YES_NO_DECLINE },
+      { key: 'veteranStatus', label: 'Veteran status', hint: 'For example, protected veteran, not a protected veteran, or prefer not to answer. Use your application’s wording when it differs.', choices: [{ value: 'protected', label: 'I am a protected veteran' }, { value: 'not_protected', label: 'I am not a protected veteran' }, { value: 'decline', label: 'Prefer not to say' }], allowCustom: true },
+      { key: 'disabilityStatus', label: 'Do you have a disability?', hint: 'Choose Yes, No, or Prefer not to say. This is voluntary.', choices: YES_NO_DECLINE },
     ],
   },
 ];
@@ -201,8 +205,28 @@ export const EMPLOYMENT_OVERVIEW_KEYS: AnswerKey[] = ['workCountries', 'usCitize
 // Python service, which stamps the same text into the answers it resolves.
 const answerText = rules.preferenceAnswers as Record<string, string>;
 
-export function preferenceAnswer(value: string): string {
+export function preferenceSelections(value: string): string[] {
   const clean = value.trim();
-  if (!clean) return '';
-  return answerText[clean] ?? clean;
+  if (!clean) return [];
+  try {
+    const parsed: unknown = JSON.parse(clean);
+    if (Array.isArray(parsed) && parsed.every((item) => typeof item === 'string')) return parsed;
+  } catch { /* Older accounts store a single text answer. */ }
+  return [clean];
+}
+
+export function preferenceAnswer(value: string): string {
+  return preferenceSelections(value).map((item) => {
+    const clean = item.trim();
+    if (clean.startsWith(CUSTOM_PREFIX)) return clean.slice(CUSTOM_PREFIX.length).trim();
+    return answerText[clean] ?? clean;
+  }).filter(Boolean).join(', ');
+}
+
+export function customPreferenceAnswer(value: string): string {
+  return value.startsWith(CUSTOM_PREFIX) ? value.slice(CUSTOM_PREFIX.length) : value;
+}
+
+export function withCustomPreferenceAnswer(value: string): string {
+  return `${CUSTOM_PREFIX}${value}`;
 }
