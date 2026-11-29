@@ -21,7 +21,7 @@ function cleanLabelText(value: string | null | undefined) {
   return (value ?? '').replace(/\s+/g, ' ').trim();
 }
 
-const questionContainer = '.ashby-application-form-field-entry, [data-field-path]';
+const questionContainer = '.ashby-application-form-field-entry, .ashby-application-form-input-radio-group, [data-field-path]';
 
 function questionTitle(element: HTMLElement) {
   return cleanLabelText(element.closest(questionContainer)?.querySelector('.ashby-application-form-question-title, label')?.textContent);
