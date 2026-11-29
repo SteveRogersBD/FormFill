@@ -45,9 +45,8 @@ export function readStoredDebugToken(): Promise<string> {
 export async function getAppCheckDebugDetails(): Promise<AppCheckDebugDetails> {
   if (import.meta.env.VITE_FIREBASE_APPCHECK_DEBUG !== 'true') throw new Error('Debug-token copying is only available in the unpacked debug build.');
   await getFirebaseServices();
-  // This app initializes the SDK with debug=true. Its persisted token remains
-  // authoritative even if someone changes the global flag after initialization.
-  const token = await readStoredDebugToken();
+  // A configured string overrides SDK storage, including a token left by an older install.
+  const token = import.meta.env.VITE_FIREBASE_APPCHECK_DEBUG_TOKEN?.trim() || await readStoredDebugToken();
   const projectId = import.meta.env.VITE_FIREBASE_PROJECT_ID ?? '';
   const appId = import.meta.env.VITE_FIREBASE_APP_ID ?? '';
   return { token, projectId, appId, consoleUrl: `https://console.firebase.google.com/project/${encodeURIComponent(projectId)}/appcheck/apps?selectedAppId=${encodeURIComponent(appId)}` };
