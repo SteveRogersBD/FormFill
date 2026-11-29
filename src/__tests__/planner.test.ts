@@ -42,6 +42,7 @@ it('reports missing, duplicate and unknown IDs without losing the complete works
   expect(result.entries[0]).toMatchObject({ value: '', status: 'needs_user', reason: expect.stringContaining('duplicate') });
   expect(result.entries[1]).toMatchObject({ value: '', status: 'needs_user', reason: expect.stringContaining('did not return') });
   expect(result.entries[2].status).toBe('manual');
+  expect(result.coverage).toEqual({ sent: 3, returned: 0 });
   expect(result.warnings.join(' ')).toContain('unknown question IDs');
   expect(cloud).toHaveBeenCalledOnce();
 });
