@@ -12,6 +12,20 @@ function input(fields: DetectedField[], allowCloud = false): PlannerInput {
 const proposal = (fieldId: string, kind: Proposal['kind'], keys: string[], draft = ''): Proposal => ({ fieldId, kind, keys, draft, reason: 'Based on saved facts.' });
 const response = (...answers: Proposal[]) => JSON.stringify({ answers });
 
+it('includes optional, manual and fixed questions with all control constraints in the same request', async () => {
+  const fields = [field('1', 'Full name'), { ...field('2', 'Optional narrative', 'textarea'), required: false, maxLength: 400, description: 'Explain your experience', section: 'Career' }, field('3', 'Resume', 'file'), field('4', 'Cover letter', 'textarea')];
+  const request = input(fields, true); request.fixedAnswers = { '1': 'Reviewed name' };
+  const cloud = vi.fn().mockResolvedValue(response(...fields.map((f) => proposal(f.id, 'unknown', []))));
+  const result = await runPlanner(request, { prepareDevice: async () => false, device: vi.fn(), cloud });
+  const data = JSON.parse(cloud.mock.calls[0][0].split('DATA:\n')[1]);
+  expect(data.fields.map((f: DetectedField) => f.id)).toEqual(fields.map((f) => f.id));
+  expect(data.targetIds).toEqual(fields.map((f) => f.id));
+  expect(data.fields[1]).toMatchObject({ required: false, maxLength: 400, description: 'Explain your experience', section: 'Career' });
+  expect(data.fixedAnswers[0]).toMatchObject({ value: 'Reviewed name', fixed: true });
+  expect(result.entries[0]).toMatchObject({ value: 'Reviewed name', source: 'user' });
+  expect(result.entries.slice(2).every((entry) => entry.status === 'manual')).toBe(true);
+});
+
 it('accepts resume-based answers and exact options while rejecting unsupported eligibility guesses', () => {
   const request = input([]); request.resumeText = 'My GitHub URL is https://github.com/jordan-example';
   expect(validateProposal(proposal('1', 'answer', ['resumeText'], 'https://github.com/jordan-example'), field('1', 'GitHub URL', 'url'), request, 'IN_CLOUD')).toMatchObject({ value: 'https://github.com/jordan-example', evidence: ['resume.text'], status: 'needs_review' });
