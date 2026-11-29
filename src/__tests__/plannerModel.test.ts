@@ -93,13 +93,13 @@ describe('sequential Firebase hybrid adapter', () => {
     expect(mocks.prompt).not.toHaveBeenCalled();
   });
 
-  it('continues to approved cloud after Firebase local generation fails', async () => {
+  it('makes no second generation after Firebase local generation fails', async () => {
     mocks.local.mockRejectedValue(new Error('generation failed'));
     const result = await planApplication(input());
-    expect(result.attempts).toEqual(['ON_DEVICE', 'IN_CLOUD']);
-    expect(mocks.generate).toHaveBeenCalledOnce();
-    expect(result.entries[0].source).toBe('IN_CLOUD');
-    expect(result.warnings[0]).toContain('Approved cloud AI');
+    expect(result.attempts).toEqual(['ON_DEVICE']);
+    expect(mocks.generate).not.toHaveBeenCalled();
+    expect(result.entries[0].value).toBe('');
+    expect(result.warnings[0]).toContain('No second generation');
   });
 
   it('prevents cloud generation without App Check or consent', async () => {
