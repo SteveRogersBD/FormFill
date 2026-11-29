@@ -522,9 +522,79 @@ function submitApplication(expected: DetectedField[]) {
   return { requested: true };
 }
 
+type UnansweredField = { id: string; label: string };
+
+function unansweredFieldRoot(element: HTMLElement) {
+  return element.closest<HTMLElement>('.ashby-application-form-field-entry, .ashby-application-form-input-checkbox-group, .ashby-application-form-input-yesno, [data-field-path], fieldset, [role="group"], [role="radiogroup"], .form-group, .form-field') ?? element.parentElement ?? element;
+}
+
+function clearUnansweredField(id: string) {
+  const selector = `[data-applyai-unanswered-id="${CSS.escape(id)}"]`;
+  document.querySelectorAll<HTMLElement>(selector).forEach((root) => {
+    root.removeAttribute('data-applyai-unanswered-id');
+    root.querySelectorAll('[data-applyai-unanswered-note]').forEach((note) => note.remove());
+  });
+  document.querySelectorAll<HTMLElement>(`[data-applyai-unanswered-field="${CSS.escape(id)}"]`).forEach((element) => element.removeAttribute('data-applyai-unanswered-field'));
+}
+
+function markUnansweredFields(fields: UnansweredField[]) {
+  document.querySelectorAll<HTMLElement>('[data-applyai-unanswered-id]').forEach((root) => {
+    root.removeAttribute('data-applyai-unanswered-id');
+    root.querySelectorAll('[data-applyai-unanswered-note]').forEach((note) => note.remove());
+  });
+  document.querySelectorAll<HTMLElement>('[data-applyai-unanswered-field]').forEach((element) => element.removeAttribute('data-applyai-unanswered-field'));
+
+  if (!document.getElementById('applyai-unanswered-style')) {
+    const style = document.createElement('style');
+    style.id = 'applyai-unanswered-style';
+    style.textContent = `
+      [data-applyai-unanswered-id] { outline: 2px solid #c2410c !important; outline-offset: 3px !important; border-radius: 5px !important; }
+      [data-applyai-unanswered-note] { display: block !important; margin: 8px 0 !important; padding: 8px 10px !important; color: #7c2d12 !important; background: #fff7ed !important; border-left: 3px solid #ea580c !important; border-radius: 4px !important; font: 600 13px/1.4 system-ui, sans-serif !important; }
+    `;
+    document.head.append(style);
+  }
+
+  for (const field of fields) {
+    const elements = [...document.querySelectorAll<HTMLElement>(`[data-applyai-field="${CSS.escape(field.id)}"]`)];
+    const first = elements[0];
+    if (!first) continue;
+    const root = unansweredFieldRoot(first);
+    root.setAttribute('data-applyai-unanswered-id', field.id);
+    elements.forEach((element) => element.setAttribute('data-applyai-unanswered-field', field.id));
+    const note = document.createElement('div');
+    note.setAttribute('data-applyai-unanswered-note', 'true');
+    note.setAttribute('role', 'status');
+    note.textContent = `ApplyAI couldn’t fill “${field.label || 'this question'}”. Please complete it here.`;
+    root.append(note);
+  }
+}
+
+function currentFieldHasAnswer(id: string) {
+  const elements = [...document.querySelectorAll<HTMLElement>(`[data-applyai-field="${CSS.escape(id)}"]`)];
+  if (!elements.length) return false;
+  if (elements.some((element) => element instanceof HTMLInputElement && element.type === 'checkbox')) return elements.some((element) => element instanceof HTMLInputElement && element.type === 'checkbox' && element.checked);
+  if (elements.some((element) => element instanceof HTMLInputElement && element.type === 'radio')) return elements.some((element) => element instanceof HTMLInputElement && element.type === 'radio' && element.checked);
+  if (elements.some((element) => element.matches('button, [role="radio"]'))) return elements.some(selectedChoice);
+  const control = elements[0];
+  if (control instanceof HTMLSelectElement || control instanceof HTMLInputElement || control instanceof HTMLTextAreaElement) {
+    if (control instanceof HTMLInputElement && control.type === 'file') return Boolean(control.files?.length);
+    return Boolean(control.value.trim()) && control.checkValidity() && control.getAttribute('aria-invalid') !== 'true';
+  }
+  return Boolean(control.getAttribute('data-applyai-current') || control.getAttribute('aria-valuetext') || [...control.querySelectorAll('[aria-selected="true"], [aria-checked="true"], [data-state="checked"]')].length);
+}
+
+function clearAnsweredMarker(event: Event) {
+  const target = event.target instanceof HTMLElement ? event.target : null;
+  const id = target?.getAttribute('data-applyai-unanswered-field') ?? target?.closest<HTMLElement>('[data-applyai-unanswered-id]')?.getAttribute('data-applyai-unanswered-id');
+  if (id && currentFieldHasAnswer(id)) clearUnansweredField(id);
+}
+
 const contentWorld = globalThis as typeof globalThis & { __applyAiPageListenerInstalled?: boolean };
 if (!contentWorld.__applyAiPageListenerInstalled) {
   contentWorld.__applyAiPageListenerInstalled = true;
+  document.addEventListener('input', clearAnsweredMarker, true);
+  document.addEventListener('change', clearAnsweredMarker, true);
+  document.addEventListener('click', clearAnsweredMarker, true);
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (message?.type === 'APPLYAI_SCAN_FIELDS') {
       const title = document.title;
@@ -549,6 +619,10 @@ if (!contentWorld.__applyAiPageListenerInstalled) {
     if (message?.type === 'APPLYAI_SUBMIT_APPLICATION') {
       try { sendResponse(submitApplication(message.fields ?? [])); }
       catch (reason) { sendResponse({ requested: false, error: reason instanceof Error ? reason.message : 'Could not submit this application.' }); }
+    }
+    if (message?.type === 'APPLYAI_MARK_UNANSWERED') {
+      markUnansweredFields(message.fields ?? []);
+      sendResponse({ marked: true });
     }
     return true;
   });
