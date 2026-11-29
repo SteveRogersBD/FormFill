@@ -14,6 +14,7 @@ export interface ApplicationScan {
   jobUrl?: string;
   contextWarning?: string;
   tabId?: number;
+  captures?: { frameId: number; text: string; fields: (DetectedField & { context: string })[] }[];
 }
 
 export async function completeJobContext(scan: ApplicationScan): Promise<ApplicationScan> {

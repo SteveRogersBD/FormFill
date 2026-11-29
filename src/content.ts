@@ -193,7 +193,7 @@ function controlLabel(element: HTMLElement) {
   return cleanLabelText(element.getAttribute('aria-label') || labelled || external || element.textContent || element.getAttribute('data-option') || element.getAttribute('value'));
 }
 
-function scanFields(): DetectedField[] {
+function scanNativeFields(): DetectedField[] {
   const elements = [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('input, textarea, select')]
     .filter((element) => {
       const label = labelFor(element).toLowerCase();
@@ -249,11 +249,11 @@ function scanFields(): DetectedField[] {
       id,
       label,
       description: descriptionFor(element),
-      type: groupKey ? 'radio' : element instanceof HTMLInputElement ? element.type : element instanceof HTMLSelectElement ? element.multiple ? 'select-multiple' : 'select' : 'textarea',
+      type: groupKey ? 'radio' : element.getAttribute('role') === 'combobox' ? 'select' : element instanceof HTMLInputElement ? element.type : element instanceof HTMLSelectElement ? element.multiple ? 'select-multiple' : 'select' : 'textarea',
       required: members.some((member) => member.required || member.getAttribute('aria-required') === 'true') || Boolean(element.closest(questionContainer)?.querySelector('.ashby-application-form-question-title[class*="_required_"]')),
       options: options.length ? options : JSON.parse(element.getAttribute('data-applyai-options') || '[]'),
       section: cleanLabelText(element.closest('fieldset, section')?.querySelector('legend, h2, h3')?.textContent),
-      currentValue: element instanceof HTMLInputElement && element.type === 'radio' ? (members.find((member) => (member as HTMLInputElement).checked) ? optionLabel(members.find((member) => (member as HTMLInputElement).checked) as HTMLInputElement) : '') : element instanceof HTMLSelectElement ? element.selectedOptions[0]?.value ? (element.selectedOptions[0].label || element.selectedOptions[0].text) : '' : element instanceof HTMLInputElement && element.type === 'checkbox' ? element.checked ? 'true' : '' : element.value,
+      currentValue: element.getAttribute('role') === 'combobox' || element.hasAttribute('aria-autocomplete') ? selectedControlValue(element) : element instanceof HTMLInputElement && element.type === 'radio' ? (members.find((member) => (member as HTMLInputElement).checked) ? optionLabel(members.find((member) => (member as HTMLInputElement).checked) as HTMLInputElement) : '') : element instanceof HTMLSelectElement ? element.multiple ? element.selectedOptions.length ? JSON.stringify([...element.selectedOptions].map((option) => option.label || option.text)) : '' : element.selectedOptions[0]?.value ? (element.selectedOptions[0].label || element.selectedOptions[0].text) : '' : element instanceof HTMLInputElement && element.type === 'checkbox' ? element.checked ? 'true' : '' : element.value,
       maxLength: element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement ? element.maxLength >= 0 ? element.maxLength : undefined : undefined,
       min: element.getAttribute('min') || undefined,
       max: element.getAttribute('max') || undefined,
@@ -270,6 +270,46 @@ function scanFields(): DetectedField[] {
     fields.push({ id, label, type: 'select', required: element.getAttribute('aria-required') === 'true', description: descriptionFor(element), options: JSON.parse(element.getAttribute('data-applyai-options') || '[]'), selector: `[data-applyai-field="${id}"]`, currentValue: element.getAttribute('data-applyai-current') || '' });
   }
   return [...fields, ...scanChoiceGroups(fields.length)];
+}
+
+let extractedFields: DetectedField[] | undefined;
+function selectedControlValue(element: HTMLElement) {
+  for (let parent = element.parentElement, depth = 0; parent && depth < 5; parent = parent.parentElement, depth++) {
+    if ([...parent.querySelectorAll('[role="combobox"], [aria-autocomplete]')].some((control) => control !== element)) break;
+    const selected = parent.querySelector<HTMLElement>('[class*="singleValue"], [class*="single-value"], [data-selected-value]');
+    if (selected && cleanLabelText(selected.textContent)) return cleanLabelText(selected.textContent);
+  }
+  return element.getAttribute('data-applyai-current') || '';
+}
+
+function scanFields(): DetectedField[] {
+  const native = scanNativeFields();
+  if (!extractedFields) return native;
+  const used = new Set<string>();
+  const normalized = extractedFields.flatMap((field) => {
+    const sources = (field.sourceIds ?? []).map((id) => native.find((item) => item.id === id));
+    if (!sources.length || sources.some((source) => !source)) return [];
+    const elements = sources.flatMap((source) => [...document.querySelectorAll<HTMLElement>(source!.selector)]);
+    sources.forEach((source) => used.add(source!.id));
+    elements.forEach((element) => element.setAttribute('data-applyai-field', field.id));
+    const selected = elements.filter((element): element is HTMLInputElement => element instanceof HTMLInputElement && element.type === 'checkbox' && element.checked).map(optionLabel);
+    const value = field.type === 'checkbox-group' ? selected.length ? JSON.stringify(selected) : sources[0]!.currentValue === '[]' ? '[]' : '' : sources[0]!.currentValue;
+    return [{ ...field, currentValue: value, selector: `[data-applyai-field="${field.id}"]` }];
+  });
+  return [...normalized, ...native.filter((field) => !used.has(field.id))];
+}
+
+function captureApplication() {
+  const fields = scanNativeFields();
+  const captured = fields.map((field) => {
+    const control = document.querySelector<HTMLElement>(field.selector);
+    const group = control?.closest('fieldset, [role="group"], [data-field-path], .field, .form-field, .ashby-application-form-field-entry') ?? control?.parentElement?.parentElement;
+    return { ...field, context: cleanLabelText(group?.textContent).slice(0, 6000) };
+  });
+  const copy = document.body.cloneNode(true) as HTMLElement;
+  copy.querySelectorAll('script, style, svg, nav, footer, #applyai-question-bots, [hidden], [aria-hidden="true"]').forEach((node) => node.remove());
+  const text = copy.innerText || copy.textContent || '';
+  return { frameId: 0, text: text.replace(/[ \t]+/g, ' ').trim(), fields: captured };
 }
 
 // Ashby uses buttons backed by a checkbox. Other sites expose explicit radio groups.
@@ -325,6 +365,7 @@ async function scoutCustomOptions() {
   for (const element of document.querySelectorAll<HTMLElement>('[role="combobox"], [aria-autocomplete], button[aria-haspopup="listbox"]')) {
     if (element.matches(':disabled, [aria-disabled="true"]') || element.closest('[hidden], [aria-hidden="true"]') || (element instanceof HTMLButtonElement && element.form && element.type !== 'button')) continue;
     const wasOpen = element.getAttribute('aria-expanded') === 'true';
+    element.removeAttribute('data-applyai-current');
     if (!wasOpen) {
       element.focus();
       activateControl(element);
@@ -338,7 +379,7 @@ async function scoutCustomOptions() {
     }
     element.setAttribute('data-applyai-options', JSON.stringify(options.map(controlLabel).filter(Boolean)));
     const selected = options.filter((option) => option.getAttribute('aria-selected') === 'true').map(controlLabel).join(' ');
-    const displayed = element instanceof HTMLInputElement ? element.value : cleanLabelText(element.textContent);
+    const displayed = selectedControlValue(element) || (element instanceof HTMLInputElement ? element.value : cleanLabelText(element.textContent));
     element.setAttribute('data-applyai-current', selected || (options.some((option) => controlLabel(option) === displayed) ? displayed : ''));
     if (!wasOpen) {
       element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -402,10 +443,11 @@ async function pickListOption(element: HTMLElement, value: string, showSteps = f
       activateControl(option);
       await new Promise((resolve) => setTimeout(resolve, 100));
       const selected = option.getAttribute('aria-selected') === 'true';
-      const displayed = element instanceof HTMLInputElement ? element.value : cleanLabelText(element.textContent);
+      const displayed = selectedControlValue(element) || (element instanceof HTMLInputElement ? element.value : cleanLabelText(element.textContent));
       const closed = element.getAttribute('aria-expanded') === 'false' || !option.isConnected;
       const accepted = selected || (closed && (wanted.has(normalizeOption(displayed)) || normalizeOption(displayed) === normalizeOption(offered)));
       if (!accepted) closeListbox(element);
+      if (accepted) element.setAttribute('data-applyai-current', offered);
       return accepted;
     }
     await new Promise((resolve) => setTimeout(resolve, 100));
@@ -481,7 +523,15 @@ async function fillFields(values: Record<string, string>, resume?: { fieldId: st
         filled += 1;
         continue;
       }
-      if (first instanceof HTMLSelectElement && first.multiple) continue;
+      if (first instanceof HTMLSelectElement && first.multiple) {
+        const selected: unknown = JSON.parse(value);
+        const options = [...first.options].filter((option) => option.value && !option.disabled);
+        if (!Array.isArray(selected) || !selected.every((label) => typeof label === 'string' && options.some((option) => (option.label || option.text) === label))) continue;
+        for (const option of options) option.selected = selected.includes(option.label || option.text);
+        first.dispatchEvent(new Event('input', { bubbles: true })); first.dispatchEvent(new Event('change', { bubbles: true }));
+        checks.set(id, () => first.isConnected && options.every((option) => option.selected === selected.includes(option.label || option.text)) && first.checkValidity());
+        filled += 1; continue;
+      }
       if (first instanceof HTMLInputElement && ['file', 'password'].includes(first.type)) continue;
       if (first instanceof HTMLInputElement && first.type === 'number' && !/^-?\d+(?:\.\d+)?$/.test(value.trim())) continue;
       let expected = value;
@@ -514,7 +564,7 @@ async function fillFields(values: Record<string, string>, resume?: { fieldId: st
         setValue(first, value);
         if (first.getAttribute('role') === 'combobox' || first.hasAttribute('aria-autocomplete')) {
           if (!await pickListOption(first, value, showSteps)) continue;
-          expected = first.value;
+          expected = selectedControlValue(first);
         }
       } else if (first.getAttribute('role') === 'combobox' || first.getAttribute('aria-haspopup') === 'listbox') {
         activateControl(first);
@@ -528,7 +578,7 @@ async function fillFields(values: Record<string, string>, resume?: { fieldId: st
       if (first instanceof HTMLInputElement || first instanceof HTMLTextAreaElement || first instanceof HTMLSelectElement) {
         // Read again after all handlers have run, including asynchronous resets.
         const control = first;
-        checks.set(id, () => control.isConnected && control.value === expected && control.getAttribute('aria-invalid') !== 'true' && control.checkValidity());
+        checks.set(id, () => control.isConnected && (control.getAttribute('role') === 'combobox' || control.hasAttribute('aria-autocomplete') ? selectedControlValue(control) === expected : control.value === expected && control.checkValidity()) && control.getAttribute('aria-invalid') !== 'true');
       }
       filled += 1;
     } catch {
@@ -683,6 +733,7 @@ if (!contentWorld.__applyAiPageListenerInstalled) {
       const job = jobContext();
       sendResponse({
         fields: scanFields(),
+        captures: message.capture ? [captureApplication()] : undefined,
         title,
         url: location.href,
         applicationFrameOrigins: applicationFrameOrigins(),
@@ -692,6 +743,10 @@ if (!contentWorld.__applyAiPageListenerInstalled) {
         role: job.role || context.role,
       } satisfies ApplicationScan);
       }).catch(() => sendResponse({ fields: [], title, url: location.href, ...inferContentPageContext(location.hostname, title) } satisfies ApplicationScan));
+    }
+    if (message?.type === 'APPLYAI_APPLY_EXTRACTION') {
+      extractedFields = message.fields;
+      sendResponse({ fields: scanFields() });
     }
     if (message?.type === 'APPLYAI_FILL_FIELDS') {
       fillFields(message.values ?? {}, message.resume, Boolean(message.showSteps)).then(sendResponse).catch(() => sendResponse({ filled: 0, failed: Object.keys(message.values ?? {}) }));

@@ -17,6 +17,7 @@ export interface DetectedField {
   min?: string;
   max?: string;
   pattern?: string;
+  sourceIds?: string[];
 }
 
 type MatchKey = ProfileField | 'firstName' | 'lastName';

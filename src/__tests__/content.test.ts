@@ -29,6 +29,39 @@ beforeEach(async () => {
 });
 
 describe('Ashby controls', () => {
+  it('does not read another dropdown selection as the answer to an empty control', async () => {
+    document.body.innerHTML = '<form><div><label>Gender<input role="combobox"></label><span class="select__single-value">Male</span></div><div><label>Veteran status<input role="combobox"></label></div></form>';
+    const { fields } = await scan();
+    expect(fields[0].currentValue).toBe('Male');
+    expect(fields[1].currentValue).toBe('');
+  });
+
+  it('reads and verifies a Greenhouse-style selected dropdown whose search input stays empty', async () => {
+    document.body.innerHTML = '<label for="gender-input">Gender</label><div class="select__control"><div class="select__single-value">Male</div><input id="gender-input" role="combobox" aria-expanded="false" required><div role="listbox"></div></div>';
+    const input = document.querySelector<HTMLInputElement>('input')!;
+    const list = document.querySelector('[role="listbox"]')!;
+    input.addEventListener('click', () => {
+      const open = input.getAttribute('aria-expanded') !== 'true'; input.setAttribute('aria-expanded', String(open));
+      list.innerHTML = open ? '<div role="option">Male</div><div role="option">Female</div>' : '';
+      list.querySelectorAll<HTMLElement>('[role="option"]').forEach((option) => option.addEventListener('click', () => {
+        document.querySelector('.select__single-value')!.textContent = option.textContent; input.value = ''; input.setAttribute('aria-expanded', 'false'); list.innerHTML = '';
+      }));
+    });
+    const { fields } = await scan(); expect(fields[0].currentValue).toBe('Male');
+    expect(await fill({ [fields[0].id]: 'Female' })).toMatchObject({ filled: 1, failed: [] });
+    expect((await scan()).fields[0].currentValue).toBe('Female');
+    expect(input.value).toBe('');
+  });
+  it('captures upload context and binds the AI question label back to its original control', async () => {
+    document.body.innerHTML = '<main><h1>Engineer</h1><p>Complete modern job description.</p><fieldset><legend>Resume/CV</legend><label for="resume">Attach</label><input id="resume" type="file"></fieldset></main>';
+    const captured = await send({ type: 'APPLYAI_SCAN_FIELDS', capture: true });
+    expect(captured.captures[0].text).toContain('Complete modern job description.');
+    expect(captured.captures[0].fields[0].context).toContain('Resume/CV');
+    const source = captured.captures[0].fields[0];
+    await send({ type: 'APPLYAI_APPLY_EXTRACTION', fields: [{ ...source, label: 'Resume/CV', sourceIds: [source.id] }] });
+    expect((await scan()).fields[0]).toMatchObject({ label: 'Resume/CV', sourceIds: [source.id], type: 'file' });
+    expect(document.querySelector('input')!.getAttribute('data-applyai-field')).toBe(source.id);
+  });
   it('shows paced filling, pauses before the next question, and resumes without submitting', async () => {
     document.body.innerHTML = '<label>First<input id="first"></label><label>Second<input id="second"></label>';
     const { fields } = await scan();
@@ -278,6 +311,16 @@ describe('Ashby controls', () => {
     <label><input type="radio" name="communicationConsent" value="notGiven">No - I do not consent</label></div></div>`;
     const { fields } = await scan();
     expect(fields[1].label).toBe('Do you consent to text messages?');
+  });
+
+  it('fills native multi-selects and reads back all selected labels', async () => {
+    document.body.innerHTML = '<label>Locations<select multiple required><option value="ny">New York</option><option value="sf">San Francisco</option><option value="la">Los Angeles</option></select></label>';
+    const { fields } = await scan();
+    expect(fields[0]).toMatchObject({ type: 'select-multiple', currentValue: '' });
+    const answer = JSON.stringify(['New York', 'San Francisco']);
+    expect(await fill({ [fields[0].id]: answer })).toMatchObject({ filled: 1, failed: [] });
+    expect((await scan()).fields[0].currentValue).toBe(answer);
+    expect([...document.querySelector('select')!.selectedOptions].map((option) => option.value)).toEqual(['ny', 'sf']);
   });
 
   it('preserves successful text fills when an attachment fails', async () => {

@@ -20,7 +20,7 @@ export interface ApplicationWorkspace {
   updatedAt: number;
 }
 
-const fieldSchema = z.object({ id: z.string(), label: z.string(), type: z.string(), required: z.boolean(), options: z.array(z.string()), selector: z.string(), frameId: z.number().optional(), frameFieldId: z.string().optional(), description: z.string().optional(), section: z.string().optional(), currentValue: z.string().optional(), maxLength: z.number().optional(), min: z.string().optional(), max: z.string().optional(), pattern: z.string().optional() });
+const fieldSchema = z.object({ id: z.string(), label: z.string(), type: z.string(), required: z.boolean(), options: z.array(z.string()), selector: z.string(), frameId: z.number().optional(), frameFieldId: z.string().optional(), description: z.string().optional(), section: z.string().optional(), currentValue: z.string().optional(), maxLength: z.number().optional(), min: z.string().optional(), max: z.string().optional(), pattern: z.string().optional(), sourceIds: z.array(z.string()).optional() });
 const workspaceSchema = z.object({
   version: z.literal(2), uid: z.string(), tabId: z.number(), updatedAt: z.number(),
   scan: z.object({ fields: z.array(fieldSchema).max(200), title: z.string(), url: z.string().url(), platform: z.enum(['standard', 'greenhouse']), company: z.string(), role: z.string(), description: z.string().optional(), jobUrl: z.string().optional(), contextWarning: z.string().optional(), tabId: z.number().optional(), applicationFrameOrigins: z.array(z.string()).optional() }),
@@ -30,7 +30,7 @@ const workspaceSchema = z.object({
 let writes: Promise<unknown> = Promise.resolve();
 
 export function applicationFingerprint(application: Pick<ApplicationScan, 'fields'>) {
-  return JSON.stringify(application.fields.map(({ id, label, type, required, options, description, section, maxLength, min, max, pattern }) => ({ id, label, type, required, options: ['select', 'select-one', 'radio', 'choice', 'checkbox-group'].includes(type) ? [...options].sort() : [], description: description ?? '', section: section ?? '', maxLength, min, max, pattern })));
+  return JSON.stringify(application.fields.map(({ id, label, type, required, options, description, section, maxLength, min, max, pattern }) => ({ id, label, type, required, options: ['select', 'select-one', 'select-multiple', 'radio', 'choice', 'checkbox-group'].includes(type) ? [...options].sort() : [], description: description ?? '', section: section ?? '', maxLength, min, max, pattern })));
 }
 
 export function saveWorkspace(workspace: ApplicationWorkspace): Promise<void> {
