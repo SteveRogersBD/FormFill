@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { canPlan, type PlannerResult } from './planner';
 import type { User } from 'firebase/auth';
-import { getResumeAttachment, getResumeText, listApplications, loadPreferences, loadProfile, saveApplication, updateApplication, type ApplicationRecord } from './data';
+import { getResumeAttachment, listApplications, loadPreferences, loadProfile, saveApplication, updateApplication, type ApplicationRecord } from './data';
 import { emptyProfile, PROFILE_FIELDS, type ResumeProfile } from './profile';
 import { emptyPreferences, PREFERENCE_FIELDS, type Preferences } from './preferences';
 import { firebaseAppCheckReady } from './firebase';
@@ -37,7 +37,6 @@ function evidenceLabel(path: string) {
   const [section, key] = path.split('.');
   if (section === 'preferences') return PREFERENCE_FIELDS.find((field) => field.key === key)?.label ?? 'Saved standing answer';
   if (section === 'profile') return PROFILE_FIELDS.find((field) => field.key === key)?.label ?? 'Saved profile';
-  if (section === 'resume') return 'Full resume text';
   if (section === 'user') return 'Your edited answer';
   if (section === 'application') return 'Existing application answer';
   return 'Reviewed profile';
@@ -104,7 +103,6 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
   const [cloudConsent, setCloudConsent] = useState(false);
   const [inferenceSource, setInferenceSource] = useState('');
   const [plan, setPlan] = useState<PlannerResult | null>(null);
-  const [resumeText, setResumeText] = useState('');
   const [manualDone, setManualDone] = useState<Record<string, boolean>>({});
   const [outcomes, setOutcomes] = useState<Record<string, 'verified' | 'failed' | 'skipped'>>({});
   const [restored, setRestored] = useState(false);
@@ -112,7 +110,6 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
   const [debugSetup, setDebugSetup] = useState<Omit<AppCheckDebugDetails, 'token'> | null>(null);
   const [debugTokenFallback, setDebugTokenFallback] = useState('');
   const editedFields = useRef(new Set<string>());
-  const resumeSource = useRef('');
   const operation = useRef(0);
   const owner = useRef(user.uid);
   owner.current = user.uid;
@@ -125,25 +122,23 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     setOutcomes((current) => { const next = { ...current }; delete next[id]; return next; });
   };
 
-  const changeContext = (key: 'description' | 'resumeText', text: string) => {
+  const changeContext = (key: 'description', text: string) => {
     if (!scan) return;
     setFilled(false);
-    if (key === 'description') setScan({ ...scan, description: text, contextWarning: undefined });
-    else { setResumeText(text); resumeSource.current = profile.resumePath; }
+    setScan({ ...scan, description: text, contextWarning: undefined });
     setConfirmed({}); setOutcomes({});
     setValues((current) => Object.fromEntries(Object.entries(current).filter(([id]) => editedFields.current.has(id) || !plan?.entries.some((entry) => entry.fieldId === id && ['ON_DEVICE', 'IN_CLOUD'].includes(entry.source)))));
     setPlan((current) => current ? { ...current, warnings: ['Context changed. Analyze again to prepare new AI answers. Your edited answers remain fixed.'], entries: current.entries.map((entry) => ['ON_DEVICE', 'IN_CLOUD'].includes(entry.source) && !editedFields.current.has(entry.fieldId) ? { ...entry, value: '', status: 'needs_user', reason: 'Context changed. Analyze again or enter an answer.' } : entry) } : null);
   };
 
-  const analyze = async (application: ApplicationScan, currentProfile: ResumeProfile, currentPreferences: Preferences, fullResumeText: string) => {
+  const analyze = async (application: ApplicationScan, currentProfile: ResumeProfile, currentPreferences: Preferences) => {
     setFilled(false);
     const token = operation.current;
     const uid = user.uid;
     const input = {
       fields: application.fields, profile: currentProfile, preferences: currentPreferences,
       job: { company: application.company, role: application.role, description: application.description },
-      resumeText: fullResumeText,
-      draftsAllowed: Boolean(application.description?.trim() && (!currentProfile.resumePath || fullResumeText.trim())),
+      draftsAllowed: Boolean(application.description?.trim()),
       fixedAnswers: Object.fromEntries([...editedFields.current].map((id) => [id, values[id] ?? ''])),
       allowCloud: cloudConsent && firebaseAppCheckReady,
     };
@@ -151,7 +146,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     if (token !== operation.current || owner.current !== uid) return;
     const result = await planApplication(input, (message) => { if (token === operation.current && owner.current === uid) setNotice(message); });
     if (token !== operation.current || owner.current !== uid) return;
-    if (!input.draftsAllowed) result.warnings.push('AI can answer factual questions from the supplied profile context. Add the full job description and resume text before drafting written answers.');
+    if (!input.draftsAllowed) result.warnings.push('AI can answer factual questions from your saved profile. Add the full job description before drafting job-specific written answers.');
     setPlan(result);
     setValues((current) => ({ ...current, ...Object.fromEntries(result.entries.filter((entry) => !editedFields.current.has(entry.fieldId)).map((entry) => [entry.fieldId, entry.value])) }));
     setConfirmed({});
@@ -184,13 +179,12 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
   useEffect(() => {
     let cancelled = false;
     operation.current += 1;
-    setRestored(false); setScan(null); setPlan(null); setValues({}); setConfirmed({}); setManualDone({}); setOutcomes({}); setResumeText(''); setCloudConsent(false); setBusy(false); setStale(false); setSubmissionRequested(false); setFilled(false); editedFields.current.clear(); resumeSource.current = '';
+    setRestored(false); setScan(null); setPlan(null); setValues({}); setConfirmed({}); setManualDone({}); setOutcomes({}); setCloudConsent(false); setBusy(false); setStale(false); setSubmissionRequested(false); setFilled(false); editedFields.current.clear();
     void loadWorkspace(user.uid).then((workspace) => {
       if (cancelled || !workspace) return;
-      setScan(workspace.scan); setPlan(workspace.plan); setValues(workspace.values); setConfirmed(workspace.confirmed); setManualDone(workspace.manualDone); setResumeText(workspace.resumeText); setOutcomes(workspace.outcomes); setCompany(workspace.company); setRole(workspace.role);
+      setScan(workspace.scan); setPlan(workspace.plan); setValues(workspace.values); setConfirmed(workspace.confirmed); setManualDone(workspace.manualDone); setOutcomes(workspace.outcomes); setCompany(workspace.company); setRole(workspace.role);
       setSubmissionRequested(Boolean(workspace.submissionRequested));
       editedFields.current = new Set(workspace.edited);
-      resumeSource.current = workspace.resumePath ?? '';
       setNotice('Restored your temporary application workspace. Review it before filling.');
     }).catch(() => { if (!cancelled) setError('Could not restore the temporary workspace. You can scan the application again.'); }).finally(() => { if (!cancelled) setRestored(true); });
     return () => { cancelled = true; operation.current += 1; };
@@ -199,13 +193,13 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
   useEffect(() => {
     if (!restored || !scan || scan.tabId === undefined || busy) return;
     let cancelled = false;
-    void saveWorkspace({ version: 1, uid: user.uid, tabId: scan.tabId, scan, plan, values, confirmed, manualDone, edited: [...editedFields.current], company, role, resumeText, resumePath: resumeSource.current, outcomes, submissionRequested, updatedAt: Date.now() }).catch(() => { if (!cancelled) setError('The workspace could not be saved for this session. Keep this panel open to retain your answers.'); });
+    void saveWorkspace({ version: 2, uid: user.uid, tabId: scan.tabId, scan, plan, values, confirmed, manualDone, edited: [...editedFields.current], company, role, outcomes, submissionRequested, updatedAt: Date.now() }).catch(() => { if (!cancelled) setError('The workspace could not be saved for this session. Keep this panel open to retain your answers.'); });
     return () => { cancelled = true; };
-  }, [restored, scan, plan, values, confirmed, manualDone, company, role, resumeText, outcomes, submissionRequested, busy, user.uid]);
+  }, [restored, scan, plan, values, confirmed, manualDone, company, role, outcomes, submissionRequested, busy, user.uid]);
 
   const discard = async () => {
     operation.current += 1;
-    setScan(null); setPlan(null); setValues({}); setConfirmed({}); setManualDone({}); setResumeText(''); setOutcomes({}); setInferenceSource(''); setStale(false); editedFields.current.clear();
+    setScan(null); setPlan(null); setValues({}); setConfirmed({}); setManualDone({}); setOutcomes({}); setInferenceSource(''); setStale(false); editedFields.current.clear();
     setSubmissionRequested(false); setFilled(false);
     await clearWorkspace(user.uid);
     setNotice('Temporary application discarded.');
@@ -236,24 +230,19 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
       const currentPreferences = latestPreferences ?? emptyPreferences();
       setProfile(currentProfile); setPreferences(currentPreferences);
       const result = await completeJobContext(attempt.scan);
-      let fullResumeText = resumeSource.current === currentProfile.resumePath ? resumeText : '';
-      if (currentProfile.resumePath && !fullResumeText) {
-        try { fullResumeText = await getResumeText(currentProfile.resumePath); }
-        catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not read resume text. Paste it below.'); }
-      }
       if (token !== operation.current || owner.current !== uid) return;
       // Keep edits only for stable questions on the same application tab.
       const sameApplication = scan?.url === result.url && scan?.tabId === result.tabId;
       if (!sameApplication) { editedFields.current.clear(); setSubmissionRequested(false); }
-      setScan(result); setResumeText(fullResumeText); resumeSource.current = currentProfile.resumePath; setPlan(null); setManualDone({});
+      setScan(result); setPlan(null); setManualDone({});
       setCompany(result.company || (result.platform === 'greenhouse' ? '' : new URL(result.url).hostname.replace(/^www\./, '').split('.')[0] ?? ''));
       setRole(result.role || result.title);
       setValues((current) => Object.fromEntries(result.fields.map((field) => [field.id, editedFields.current.has(field.id) ? current[field.id] ?? '' : field.currentValue || ''])));
-      await saveWorkspace({ version: 1, uid, tabId: tab.id, scan: result, plan: null, values: Object.fromEntries(result.fields.map((field) => [field.id, editedFields.current.has(field.id) ? values[field.id] ?? '' : field.currentValue || ''])), confirmed: {}, manualDone: {}, edited: [...editedFields.current], company: result.company, role: result.role, resumeText: fullResumeText, resumePath: currentProfile.resumePath, outcomes: {}, submissionRequested: sameApplication && submissionRequested, updatedAt: Date.now() }).catch(() => setError('Could not save the temporary workspace. Keep this panel open.'));
+      await saveWorkspace({ version: 2, uid, tabId: tab.id, scan: result, plan: null, values: Object.fromEntries(result.fields.map((field) => [field.id, editedFields.current.has(field.id) ? values[field.id] ?? '' : field.currentValue || ''])), confirmed: {}, manualDone: {}, edited: [...editedFields.current], company: result.company, role: result.role, outcomes: {}, submissionRequested: sameApplication && submissionRequested, updatedAt: Date.now() }).catch(() => setError('Could not save the temporary workspace. Keep the panel open.'));
       if (token !== operation.current || owner.current !== uid) return;
       const pageType = result.platform === 'greenhouse' ? ' on this Greenhouse application' : '';
       setNotice(result.fields.length ? `Found ${result.fields.length} fields${pageType}. Review the suggestions before filling.` : 'No supported form fields were found on this page.');
-      if (result.fields.length) await analyze(result, currentProfile, currentPreferences, fullResumeText);
+      if (result.fields.length) await analyze(result, currentProfile, currentPreferences);
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not inspect this page.'); }
     finally { setBusy(false); }
   };
@@ -369,13 +358,8 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
       if (token !== operation.current || owner.current !== uid) return;
       const currentProfile = latestProfile ?? emptyProfile(); const currentPreferences = latestPreferences ?? emptyPreferences();
       setProfile(currentProfile); setPreferences(currentPreferences);
-      let text = resumeText;
-      if (currentProfile.resumePath !== resumeSource.current) {
-        text = currentProfile.resumePath ? await getResumeText(currentProfile.resumePath) : '';
-        setResumeText(text); resumeSource.current = currentProfile.resumePath;
-      }
       if (token !== operation.current || owner.current !== uid) return;
-      await analyze({ ...scan, company, role }, currentProfile, currentPreferences, text);
+      await analyze({ ...scan, company, role }, currentProfile, currentPreferences);
     }
     catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not analyze the application. Saved answers are still available.'); }
     finally { setBusy(false); }
@@ -433,7 +417,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     <section className="panel-intro"><p className="eyebrow">APPLICATION ASSISTANT</p><h1>Let’s fill this out.</h1><p className="muted">Your profile stays yours. You choose what gets filled.</p></section>
     {error && <div className="notice error compact-notice" role="alert">{error}</div>}{notice && <div className="notice success compact-notice" role="status">{notice}</div>}
     {!loading && !profile.updatedAt && <div className="notice info compact-notice">You can scan questions without a resume or saved profile. Add or enter your details to answer missing questions. After saving a profile, <button className="text-button" onClick={refreshProfile}>refresh the profile here</button>.</div>}
-    <div className="ai-settings"><label className="cloud-consent"><input type="checkbox" checked={cloudConsent} disabled={busy || !firebaseAppCheckReady} onChange={(event) => setCloudConsent(event.target.checked)} /> Allow cloud AI for this application. This sends all questions and options, the full job description, resume text, reviewed profile (including contact details), and saved answers allowed by your sharing settings to Firebase AI Logic.</label>
+    <div className="ai-settings"><label className="cloud-consent"><input type="checkbox" checked={cloudConsent} disabled={busy || !firebaseAppCheckReady} onChange={(event) => setCloudConsent(event.target.checked)} /> Allow cloud AI for this application. This sends all questions and options, the full job description, nonempty dashboard profile facts (including contact details), and saved answers allowed by your sharing settings to Firebase AI Logic. Resume text is not sent.</label>
     <p className="field-hint">Saved answers first, then on-device AI, then approved cloud AI for questions still unanswered. Each model runs at most once per analysis. If the complete request does not fit locally, approved cloud AI handles the remaining questions.{!firebaseAppCheckReady && ' Cloud AI needs Firebase App Check configured.'}</p><button className="button secondary wide" disabled={busy} onClick={checkConnection}>Check AI connection</button><p className="field-hint">Uses a small test prompt; no application or profile data is sent. No Python server is needed.</p>{import.meta.env.VITE_FIREBASE_APPCHECK_DEBUG === 'true' && <button className="button secondary wide" disabled={busy} onClick={copyDebugToken}>Copy App Check debug token</button>}{debugSetup && <div className="notice info compact-notice"><p className="field-hint">Register this token under project <strong>{debugSetup.projectId}</strong>, web app <strong>{debugSetup.appId}</strong>.</p><a href={debugSetup.consoleUrl} target="_blank" rel="noreferrer">Open this app’s App Check settings</a>{debugTokenFallback && <label className="form-field"><span>Extension debug token — paste into Firebase</span><input readOnly value={debugTokenFallback} onFocus={(event) => event.target.select()} /></label>}</div>}</div>
     {plan && <section className="notice info compact-notice" aria-label="AI analysis results">
       <strong>Analysis complete</strong>
@@ -442,7 +426,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
       {plan.coverage && <p className="field-hint">Questions sent: {plan.coverage.sent} · Results returned: {plan.coverage.returned} · Answers prepared: {plan.entries.filter((entry) => entry.value).length} · Need input: {plan.entries.filter((entry) => entry.status === 'needs_user').length} · Manual controls: {plan.entries.filter((entry) => entry.status === 'manual').length}</p>}
     </section>}
     <button className="button primary wide scan-button" onClick={scanPage} disabled={loading || !restored || busy}>{busy ? 'Working…' : scan ? 'Scan and analyze again' : 'Scan and analyze with AI'}</button>
-    {scan && <section className="panel-section" aria-label="Temporary application workspace"><div className="panel-section-heading"><h2>Application workspace</h2><button className="text-button" disabled={busy} onClick={() => { void discard().catch(() => setError('Could not discard the saved workspace. Try again.')); }}>Discard</button></div><p className="field-hint">{scan.title} · Answers stay in this browser session until discarded or signed out. Closing the panel keeps your progress.</p><details open={!scan.description || Boolean(scan.contextWarning)}><summary>Job and resume context</summary>{scan.contextWarning && <p className="field-hint">{scan.contextWarning}</p>}<label className="form-field"><span>Full job description</span><textarea rows={8} disabled={busy} value={scan.description ?? ''} onChange={(event) => changeContext('description', event.target.value)} /></label><label className="form-field"><span>Full resume text</span><textarea rows={8} disabled={busy} value={resumeText} onChange={(event) => changeContext('resumeText', event.target.value)} /></label><p className="field-hint">Check extracted text before analysis. Reviewed profile facts take precedence over older resume text. If no PDF is saved, the structured profile supplies career evidence.</p></details><p role="status">{stale ? 'Questions changed — scan again.' : blockers ? `${blockers} required question${blockers === 1 ? '' : 's'} need an answer.` : 'All required answers are prepared. Ready to fill.'}</p></section>}
+    {scan && <section className="panel-section" aria-label="Temporary application workspace"><div className="panel-section-heading"><h2>Application workspace</h2><button className="text-button" disabled={busy} onClick={() => { void discard().catch(() => setError('Could not discard the saved workspace. Try again.')); }}>Discard</button></div><p className="field-hint">{scan.title} · Answers stay in this browser session until discarded or signed out. Closing the panel keeps your progress.</p><details open={!scan.description || Boolean(scan.contextWarning)}><summary>Job and profile context</summary>{scan.contextWarning && <p className="field-hint">{scan.contextWarning}</p>}<label className="form-field"><span>Full job description</span><textarea rows={8} disabled={busy} value={scan.description ?? ''} onChange={(event) => changeContext('description', event.target.value)} /></label><p className="field-hint">Career answers use your saved dashboard profile, including work experience, skills, projects, achievements and education. Keep those details current in your profile. The PDF is used only for a resume-upload field.</p></details><p role="status">{stale ? 'Questions changed — scan again.' : blockers ? `${blockers} required question${blockers === 1 ? '' : 's'} need an answer.` : 'All required answers are prepared. Ready to fill.'}</p></section>}
     {siteAccessRequest && <section className="panel-section site-access-card"><p className="field-hint">ApplyAI needs permission to read this application page on <strong>{siteAccessRequest.hostname}</strong>.</p><button className="button secondary wide" onClick={grantSiteAccess} disabled={busy}>Allow access to {siteAccessRequest.hostname}</button><p className="field-hint">Chrome will ask you to approve access to this site only.</p></section>}
     {suggestions.length > 0 && <section className="panel-section"><div className="panel-section-heading"><h2>Review answers</h2><span>{suggestions.length} fields</span></div>{inferenceSource && <div className="inference-badge">✦ {inferenceSource}</div>}<div className="answer-list">{suggestions.map(({ field, suggested }) => {
       const planned = plan?.entries.find((entry) => entry.fieldId === field.id);
@@ -460,7 +444,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
           : 'This field type needs your attention on the page.'}</span>}
         {!suggested && !values[field.id] && !unsupported && <span className="field-hint">Add a missing fact in your <a href="dashboard.html" target="_blank">profile or standing answers ↗</a>, or type an answer here.</span>}
       </div>;
-    })}</div><button className="button secondary wide ai-button" onClick={reanalyze} disabled={busy || stale}>Analyze answers again</button><p className="field-hint">Analyzing again sends every question, the full JD, resume and saved context in one AI request. Your edited answers stay fixed.</p><button className="button primary wide fill-button" onClick={() => { void fillPage(); }} disabled={busy || stale || blockers > 0 || preparedCount === 0}>{busy ? 'Working…' : 'Fill prepared answers'}</button>{blockers > 0 && <><p className="field-hint">{blockers} required question{blockers === 1 ? '' : 's'} still need an answer. You can fill the {preparedCount} prepared answer{preparedCount === 1 ? '' : 's'} now; unanswered questions will be left unchanged.</p><button className="button secondary wide" onClick={() => { void fillPage(true); }} disabled={busy || stale || preparedCount === 0}>Fill prepared answers</button></>}<p className="fine-print center">Filling does not submit. Use the separate Submit application button when you are ready.</p></section>}
+    })}</div><button className="button secondary wide ai-button" onClick={reanalyze} disabled={busy || stale}>Analyze answers again</button><p className="field-hint">Analyzing again sends every question, the full JD, your nonempty dashboard profile and saved standing answers in one AI request. Your edited answers stay fixed.</p><button className="button primary wide fill-button" onClick={() => { void fillPage(); }} disabled={busy || stale || blockers > 0 || preparedCount === 0}>{busy ? 'Working…' : 'Fill prepared answers'}</button>{blockers > 0 && <><p className="field-hint">{blockers} required question{blockers === 1 ? '' : 's'} still need an answer. You can fill the {preparedCount} prepared answer{preparedCount === 1 ? '' : 's'} now; unanswered questions will be left unchanged.</p><button className="button secondary wide" onClick={() => { void fillPage(true); }} disabled={busy || stale || preparedCount === 0}>Fill prepared answers</button></>}<p className="fine-print center">Filling does not submit. Use the separate Submit application button when you are ready.</p></section>}
     {scan && <section className="panel-section" aria-label="Submit reviewed application"><h2>Submit application</h2><p className="field-hint">Review the filled form on the job site. This button sends the application using that site’s final submit button.</p><button className="button primary wide" onClick={submitPage} disabled={busy || stale || !filled || blockers > 0 || submissionRequested || trackedApplication?.status === 'submitted'}>{submissionRequested ? 'Submission requested' : 'Submit application'}</button><p className="field-hint">Check the job site for confirmation before marking it submitted. Unsupported forms must be submitted directly on the site.</p></section>}
     {scan && <section className="confirm-card"><p className="eyebrow">{filled ? 'AFTER YOU SUBMIT' : 'APPLICATION TRACKING'}</p><h2>{filled ? 'Applied? Save it here.' : 'Submitted this application?'}</h2><label className="form-field"><span>Company</span><input value={company} onChange={(event) => setCompany(event.target.value)} /></label><label className="form-field"><span>Role</span><input value={role} onChange={(event) => setRole(event.target.value)} /></label><button className="button secondary wide" onClick={confirmSubmitted} disabled={busy || trackedApplication?.status === 'submitted'}>{trackedApplication?.status === 'submitted' ? 'Already saved as submitted' : trackedApplication ? 'Mark this application submitted' : 'I submitted this application'}</button></section>}
     <section className="panel-section recent-applications"><div className="panel-section-heading"><h2>Recent applications</h2><a href="dashboard.html" target="_blank">View all</a></div>{applications.length === 0 ? <p className="empty-state">Your confirmed applications will appear here.</p> : applications.slice(0, 3).map((application) => <div className="mini-application" key={application.id}><span>{application.role || application.company || 'Application'}</span><i>{application.status.replace('_', ' ')}</i></div>)}</section>
