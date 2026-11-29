@@ -9,7 +9,7 @@ import { emptyPreferences } from '../preferences';
 import { SidePanel } from '../SidePanel';
 
 const mocks = vi.hoisted(() => ({ profile: vi.fn(), preferences: vi.fn(), plan: vi.fn(), connection: vi.fn(), debug: vi.fn(), message: vi.fn(), session: new Map<string, unknown>() }));
-vi.mock('../data', () => ({ loadProfile: mocks.profile, loadPreferences: mocks.preferences, listApplications: async () => [], getResumeText: async () => 'Full resume text', getResumeAttachment: vi.fn(), saveApplication: vi.fn(), updateApplication: vi.fn() }));
+vi.mock('../data', () => ({ loadProfile: mocks.profile, loadPreferences: mocks.preferences, listApplications: async () => [], getResumeAttachment: vi.fn(), saveApplication: vi.fn(), updateApplication: vi.fn() }));
 vi.mock('../firebase', () => ({ firebaseAppCheckReady: true }));
 vi.mock('../plannerModel', () => ({ planApplication: mocks.plan, checkAIConnection: mocks.connection }));
 vi.mock('../appCheckDebug', () => ({ getAppCheckDebugDetails: mocks.debug }));
@@ -67,7 +67,8 @@ describe('AI side panel workflow', () => {
     expect(button('Scan and analyze with AI').disabled).toBe(false);
     await act(async () => button('Scan and analyze with AI').click());
     expect(mocks.plan).toHaveBeenCalledOnce();
-    expect(mocks.plan.mock.calls[0][0]).toMatchObject({ profile: emptyProfile(), resumeText: '', allowCloud: false });
+    expect(mocks.plan.mock.calls[0][0]).toMatchObject({ profile: emptyProfile(), allowCloud: false, draftsAllowed: true });
+    expect(mocks.plan.mock.calls[0][0]).not.toHaveProperty('resumeText');
     expect(mocks.plan.mock.calls[0][0].fields).toHaveLength(2);
     expect(host.querySelectorAll('.answer-row')).toHaveLength(2);
     expect([...host.querySelectorAll<HTMLSelectElement>('.answer-row select')].map((select) => select.value)).toEqual(['', '']);
@@ -188,13 +189,15 @@ describe('AI side panel workflow', () => {
     expect(inject).not.toHaveBeenCalled();
     expect(mocks.message.mock.calls.filter((call) => call[1].type === 'APPLYAI_FILL_FIELDS')).toHaveLength(1);
   });
-  it('loads the saved PDF text before generation and stages it with the full JD', async () => {
+  it('uses the saved dashboard profile without reading or staging saved PDF text', async () => {
     mocks.profile.mockResolvedValue({ ...emptyProfile(), resumePath: 'resumes/user/current.pdf', updatedAt: 2 });
     await act(async () => button('Scan and analyze with AI').click());
     expect(mocks.plan).toHaveBeenCalledOnce();
-    expect(mocks.plan.mock.calls[0][0]).toMatchObject({ resumeText: 'Full resume text', job: { description: application.description } });
-    await vi.waitFor(() => expect((mocks.session.get('applyAiWorkspace:user') as any)?.resumeText).toBe('Full resume text'));
-    expect((mocks.session.get('applyAiWorkspace:user') as any).resumePath).toBe('resumes/user/current.pdf');
+    expect(mocks.plan.mock.calls[0][0]).toMatchObject({ profile: expect.objectContaining({ resumePath: 'resumes/user/current.pdf' }), job: { description: application.description } });
+    expect(mocks.plan.mock.calls[0][0]).not.toHaveProperty('resumeText');
+    await vi.waitFor(() => expect((mocks.session.get('applyAiWorkspace:user') as any)?.version).toBe(2));
+    expect(mocks.session.get('applyAiWorkspace:user')).not.toHaveProperty('resumeText');
+    expect(host.textContent).toContain('The PDF is used only for a resume-upload field.');
   });
 
   it('protects manual edits when rescanning matching questions on the same application', async () => {
