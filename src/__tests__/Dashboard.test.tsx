@@ -128,7 +128,7 @@ describe('dashboard profile editors', () => {
       const selectRace = async (label: string) => {
         const row = [...host.querySelectorAll<HTMLLabelElement>('#sa-raceEthnicity .preference-choice')].find((item) => item.textContent?.includes(label))!;
         const checkbox = row.querySelector<HTMLInputElement>('input')!;
-        await act(async () => { checkbox.checked = true; Simulate.change(checkbox, { target: { checked: true } }); });
+        await act(async () => { checkbox.checked = true; Simulate.change(checkbox); });
       };
       await selectRace('Asian');
       await selectRace('White');
