@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { runPlanner } from '../plannerGraph';
-import { makePlannerPrompt, savedPlan, validateProposal, type PlannerInput, type Proposal } from '../planner';
-import { emptyProfile, resumeProfileSchema } from '../profile';
+import { makePlannerPrompt, savedPlan, validateProposal, fitsControl, type PlannerInput, type Proposal } from '../planner';
+import { emptyProfile, resumeProfileSchema, workExperienceSchema } from '../profile';
 import { emptyPreferences } from '../preferences';
 import type { DetectedField } from '../fields';
 
@@ -11,6 +11,47 @@ function input(fields: DetectedField[], allowCloud = false): PlannerInput {
 }
 const proposal = (fieldId: string, kind: Proposal['kind'], keys: string[], draft = ''): Proposal => ({ fieldId, kind, keys, draft, reason: 'Based on saved facts.' });
 const response = (...answers: Proposal[]) => JSON.stringify({ answers });
+
+describe('complete contextual answers', () => {
+  it('accepts job-based internship interests as a single multi-select answer', () => {
+    const control = field('tracks', 'What type of internship are you interested in?', 'checkbox-group', ['iOS', 'Android']);
+    const request = input([control]); request.job.description = 'Mobile internships on iOS and Android.';
+    const answer = proposal('tracks', 'answer', ['job.description', 'profile.skills'], '["Android","iOS"]');
+    expect(validateProposal(answer, control, request, 'IN_CLOUD')).toMatchObject({ value: '["iOS","Android"]' });
+    expect(fitsControl(control, '["React Native"]')).toBe('');
+    expect(fitsControl(control, '["iOS","iOS"]')).toBe('');
+    expect(fitsControl(control, '[]')).toBe('');
+  });
+  it('applies domestic relocation willingness to all selected offered US offices', () => {
+    const control = field('cities', 'Please indicate all of the locations that you would be interested in relocating to for this position.', 'checkbox-group', ['New York, NY', 'San Francisco, CA']);
+    const request = input([control]); request.preferences.willingToRelocateUS = 'yes';
+    const answer = { ...proposal('cities', 'answer', ['preferences.willingToRelocateUS'], JSON.stringify(control.options)), relocationCountry: 'US' };
+    expect(validateProposal(answer, control, request, 'IN_CLOUD')).toMatchObject({ value: JSON.stringify(control.options), requiresConfirmation: false });
+    expect(validateProposal({ ...answer, relocationCountry: 'CA' }, control, request, 'IN_CLOUD')).toBeNull();
+  });
+  it('calculates prior internships from completed roles and preserves the count even if AI returns unknown', async () => {
+    const control = field('count', 'How many prior internships have you had?', 'radio', ['0', '1', '2', '3+']);
+    const request = input([control], true);
+    request.profile.workExperience = [0, 1, 2, 3].map((index) => workExperienceSchema.parse({ id: `intern-${index}`, jobType: 'Internship', jobTitle: 'Engineer Intern' }));
+    request.profile.workExperience.push(workExperienceSchema.parse({ id: 'current', jobType: 'Internship', current: true }), workExperienceSchema.parse({ id: 'fulltime', jobType: 'Full-time', jobTitle: 'Engineer' }));
+    const cloud = vi.fn().mockResolvedValue(response(proposal('count', 'unknown', [])));
+    const result = await runPlanner(request, { prepareDevice: async () => false, device: vi.fn(), cloud });
+    expect(result.entries[0]).toMatchObject({ value: '3+', source: 'saved', evidence: ['profile.workExperience'] });
+    expect(JSON.parse(cloud.mock.calls[0][0].split('DATA:\n')[1]).derivedFacts.priorInternshipCount).toBe(4);
+    request.profile.workExperience = [workExperienceSchema.parse({ id: 'only-job', jobType: 'Full-time', jobTitle: 'Founder' })];
+    expect(savedPlan(request)[0].value).toBe('0');
+    request.profile.workExperience = [];
+    expect(savedPlan(request)[0].value).toBe('');
+  });
+  it('preserves a valid previous answer when a new generation cannot supply it', async () => {
+    const control = field('tracks', 'What type of internship are you interested in?', 'checkbox-group', ['iOS', 'Android']);
+    const request = input([control], true); request.previousAnswers = { tracks: '["iOS","Android"]' };
+    const result = await runPlanner(request, { prepareDevice: async () => false, device: vi.fn(), cloud: async () => response(proposal('tracks', 'unknown', [])) });
+    expect(result.entries[0]).toMatchObject({ value: '["iOS","Android"]', evidence: ['workspace.answer'] });
+    request.previousAnswers = { tracks: '["Web"]' };
+    expect(savedPlan(request)[0].value).toBe('');
+  });
+});
 
 describe('saved logistics defaults', () => {
   const office = field('office', 'We work from our offices on Mondays, Tuesdays, and Thursdays (Anchor Days). If you need an accommodation, we’ll partner with you and explore reasonable options consistent with applicable law. Are you able to commit to working from one of our offices on Anchor Days each week?', 'choice', ['Yes', 'No']);

@@ -69,6 +69,7 @@ describe('sequential Firebase hybrid adapter', () => {
     expect(mocks.prompt).not.toHaveBeenCalled();
     expect(mocks.local).toHaveBeenCalledOnce(); expect(mocks.initialize).toHaveBeenCalledOnce();
     expect(mocks.getModel.mock.calls[0][1]).toMatchObject({ mode: 'device', onDeviceParams: { promptOptions: { responseConstraint: expect.any(Object) } } });
+    expect(mocks.getModel.mock.calls[0][1].onDeviceParams.createOptions.initialPrompts[0]).toMatchObject({ role: 'system', content: [{ type: 'text', value: expect.stringContaining('Complete every answerable application question') }] });
     expect(mocks.getModel.mock.calls[0][1].onDeviceParams.createOptions.signal.aborted).toBe(true);
     expect(mocks.generate).not.toHaveBeenCalled();
     expect(mocks.destroy).toHaveBeenCalledOnce();
@@ -81,6 +82,7 @@ describe('sequential Firebase hybrid adapter', () => {
     expect(mocks.prompt).not.toHaveBeenCalled();
     expect(mocks.generate).toHaveBeenCalledOnce();
     expect(mocks.getModel.mock.calls[0][1]).toMatchObject({ mode: 'cloud', inCloudParams: { generationConfig: { responseMimeType: 'application/json', responseSchema: expect.any(Object) } } });
+    expect(mocks.getModel.mock.calls[0][1].inCloudParams.systemInstruction).toContain('Every question must have exactly one result');
     expect(mocks.destroy).toHaveBeenCalledOnce();
   });
 

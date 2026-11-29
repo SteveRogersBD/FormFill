@@ -2,7 +2,7 @@ import { getGenerativeModel, InferenceMode, Schema } from 'firebase/ai';
 import { z } from 'zod';
 import { firebaseAppCheckReady, getFirebaseAI, getFirebaseServices, verifyAppCheck } from './firebase';
 import { runPlanner } from './plannerGraph';
-import { proposalSchema, type PlannerInput } from './planner';
+import { APPLICATION_SYSTEM_PROMPT, proposalSchema, type PlannerInput } from './planner';
 
 export const responseSchema = Schema.object({ properties: {
   answers: Schema.array({ items: Schema.object({ properties: {
@@ -74,7 +74,7 @@ export async function planApplication(input: PlannerInput, progress?: (message: 
   const constraint = z.toJSONSchema(proposalSchema.extend({
     answers: z.array(proposalSchema.shape.answers.element.extend({ kind: z.enum(['answer', 'unknown']) })).max(200),
   }));
-  const options = { expectedInputs: [{ type: 'text' as const, languages: ['en'] }], expectedOutputs: [{ type: 'text' as const, languages: ['en'] }] };
+  const options = { expectedInputs: [{ type: 'text' as const, languages: ['en'] }], expectedOutputs: [{ type: 'text' as const, languages: ['en'] }], initialPrompts: [{ role: 'system' as const, content: [{ type: 'text' as const, value: APPLICATION_SYSTEM_PROMPT }] }] };
   try { return await runPlanner(input, {
     prepareDevice: async (prompt) => {
       const provider = (globalThis as typeof globalThis & { LanguageModel?: DeviceProvider }).LanguageModel;
@@ -114,7 +114,7 @@ export async function planApplication(input: PlannerInput, progress?: (message: 
       await getFirebaseServices();
       const model = getGenerativeModel(await getFirebaseAI(), {
         mode: InferenceMode.ONLY_IN_CLOUD,
-        inCloudParams: { model: import.meta.env.VITE_FIREBASE_AI_MODEL || 'gemini-3.5-flash-lite', generationConfig: { responseMimeType: 'application/json', responseSchema, maxOutputTokens: 32768 } },
+        inCloudParams: { model: import.meta.env.VITE_FIREBASE_AI_MODEL || 'gemini-3.5-flash-lite', systemInstruction: APPLICATION_SYSTEM_PROMPT, generationConfig: { responseMimeType: 'application/json', responseSchema, maxOutputTokens: 32768 } },
       });
       const result = await deadline(model.generateContent(prompt), 60_000);
       return result.response.text();
