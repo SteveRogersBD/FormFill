@@ -20,7 +20,7 @@ const State = Annotation.Root({
 export async function runPlanner(input: PlannerInput, models: PlannerModels, progress: (message: string) => void = () => {}): Promise<PlannerResult> {
   const graph = new StateGraph(State)
     .addNode('prepare', () => {
-      progress('Preparing every question and the complete job, resume and profile context…');
+      progress('Preparing every question, the complete job description and dashboard profile…');
       const entries = savedPlan(input);
       return { entries, prompt: makePlannerPrompt(input, input.fields.map((field) => field.id), entries), attempts: [], warnings: [] };
     })
