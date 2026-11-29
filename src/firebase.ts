@@ -9,6 +9,7 @@ const firebaseConfig = {
 export const firebaseReady = Object.values(firebaseConfig).every(Boolean);
 const appCheckSiteKey = import.meta.env.VITE_FIREBASE_APPCHECK_SITE_KEY;
 const appCheckDebug = import.meta.env.VITE_FIREBASE_APPCHECK_DEBUG === 'true';
+const appCheckDebugToken = import.meta.env.VITE_FIREBASE_APPCHECK_DEBUG_TOKEN?.trim();
 export const firebaseAppCheckReady = Boolean(appCheckSiteKey || appCheckDebug);
 
 let services: { auth: import('firebase/auth').Auth; db: import('firebase/firestore').Firestore; storage: import('firebase/storage').FirebaseStorage } | undefined;
@@ -22,7 +23,7 @@ export async function getFirebaseServices() {
     ]);
     const app = initializeApp(firebaseConfig);
     if (appCheckSiteKey || appCheckDebug) {
-      if (appCheckDebug) (globalThis as typeof globalThis & { FIREBASE_APPCHECK_DEBUG_TOKEN?: boolean }).FIREBASE_APPCHECK_DEBUG_TOKEN = true;
+      if (appCheckDebug) (globalThis as typeof globalThis & { FIREBASE_APPCHECK_DEBUG_TOKEN?: boolean | string }).FIREBASE_APPCHECK_DEBUG_TOKEN = appCheckDebugToken || true;
       const { initializeAppCheck, ReCaptchaV3Provider, CustomProvider } = await import('firebase/app-check');
       // The SDK exchanges its registered debug token before calling provider.getToken().
       // ReCaptchaV3Provider still loads a remote script during initialize(), even in
