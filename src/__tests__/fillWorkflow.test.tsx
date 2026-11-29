@@ -25,7 +25,21 @@ const roots: Root[] = [];
 
 beforeEach(() => {
   vi.clearAllMocks(); vi.resetModules(); modelWork.current = null; modelWork.fill = null; modelWork.appCheck = false;
-  modelWork.prepare.mockResolvedValue(false);
+  modelWork.prepare.mockResolvedValue(true);
+  modelWork.device.mockImplementation(async (prompt: string) => {
+    const data = JSON.parse(prompt.split('DATA:\n')[1]);
+    const answers: Record<string, [string, string]> = {
+      'Full name': ['Riley Example', 'profile.fullName'], 'First name': ['Riley', 'profile.fullName'], 'Last name': ['Example', 'profile.fullName'],
+      Email: ['riley@example.test', 'profile.email'], Phone: ['+15550101234', 'profile.phone'], 'Zip code': ['60601', 'profile.postalCode'],
+      LinkedIn: ['https://linkedin.com/in/riley-example', 'profile.linkedin'], Gender: ['Man', 'preferences.gender'], 'Veteran status': ['I am not a veteran', 'preferences.veteranStatus'],
+      'Preferred work arrangement': ['Hybrid', 'preferences.remotePreference'], 'Networking profile': ['https://linkedin.com/in/riley-example', 'profile.linkedin'], 'Mail routing code': ['60601', 'profile.postalCode'],
+    };
+    return JSON.stringify({ answers: data.fields.map((field: any) => {
+      const answer = answers[field.label];
+      return { fieldId: field.id, kind: answer ? 'answer' : 'unknown', keys: answer ? [answer[1]] : [], draft: answer?.[0] ?? '', option: field.options.includes(answer?.[0]) ? answer[0] : '', reason: answer ? 'Supported by context.' : 'Please describe your interest.' };
+    }) });
+  });
+  modelWork.cloud.mockImplementation(modelWork.device.getMockImplementation()!);
 });
 
 function ControlledChoices() {
