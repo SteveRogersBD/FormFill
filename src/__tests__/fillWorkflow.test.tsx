@@ -22,6 +22,13 @@ vi.mock('../plannerModel', async () => {
   const { runPlanner } = await import('../plannerGraph');
   return { planApplication: (input: Parameters<typeof runPlanner>[0]) => { modelWork.current = runPlanner(input, { prepareDevice: modelWork.prepare, device: modelWork.device, cloud: modelWork.cloud }); return modelWork.current; } };
 });
+vi.mock('../applicationExtraction', async (original) => {
+  const actual = await original<typeof import('../applicationExtraction')>();
+  return { ...actual, extractApplication: (scan: Parameters<typeof actual.extractApplication>[0], allow: boolean, progress: (text: string) => void) => actual.extractApplication(scan, allow, progress, async (prompt) => {
+    const data = JSON.parse(prompt.split('DATA:\n')[1]);
+    return { company: '', role: '', description: data.text.includes('fixture job context') ? 'Build test and automation tools using TypeScript. This is fixture job context.' : '', fields: data.candidates.map((candidate: any) => ({ sourceIds: [candidate.sourceId], label: candidate.label, required: candidate.required, description: '' })) };
+  }) };
+});
 
 const roots: Root[] = [];
 

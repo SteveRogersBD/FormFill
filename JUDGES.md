@@ -8,7 +8,7 @@ This package is ready to run. Firebase and AI are already configured; you do not
 4. Open ApplyAI from Chrome's Extensions menu and sign in with your Google account.
 5. Add and review your profile, resume, and standing answers in the dashboard.
 6. Open a job application and click the ApplyAI toolbar icon. Approve access to that job site when Chrome asks.
-7. Enable **Allow cloud AI** if you want to send your application context to Gemini, then click **Autofill**. It scans, prepares answers, and fills the form in one action.
+7. Enable **Allow cloud AI** if you want to send your application context to Gemini, then click **Autofill**. It captures the page, uses an AI extraction stage to understand its job description and questions, prepares the answer plan, and fills the form. Large pages are extracted in sections. Available on-device AI is used when the section fits; otherwise approved cloud AI handles it.
 8. Check the filled application on the job site. Questions needing attention have a thin outline; expand **unresolved questions** in ApplyAI to see only those questions and their reasons. Submission is a separate action.
 
 Enable **Show steps** before Autofill to watch the extension scroll, type, open choices and select answers. Pause/Resume and Stop take effect between questions.

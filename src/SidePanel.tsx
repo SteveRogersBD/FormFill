@@ -25,19 +25,19 @@ async function getActiveApplicationTab() {
   return { ...tab, id: tabId, url, pattern, hasSiteAccess: await chrome.permissions.contains({ origins: [pattern] }) };
 }
 
-async function scanFrame(tabId: number, frameId: number): Promise<ApplicationScan> {
+async function scanFrame(tabId: number, frameId: number, capture = false): Promise<ApplicationScan> {
   try {
-    return await chrome.tabs.sendMessage(tabId, { type: 'APPLYAI_SCAN_FIELDS' }, { frameId }) as ApplicationScan;
+    return await chrome.tabs.sendMessage(tabId, { type: 'APPLYAI_SCAN_FIELDS', capture }, { frameId }) as ApplicationScan;
   } catch {
     await chrome.scripting.executeScript({ target: { tabId, frameIds: [frameId] }, files: ['content.js'] });
-    return await chrome.tabs.sendMessage(tabId, { type: 'APPLYAI_SCAN_FIELDS' }, { frameId }) as ApplicationScan;
+    return await chrome.tabs.sendMessage(tabId, { type: 'APPLYAI_SCAN_FIELDS', capture }, { frameId }) as ApplicationScan;
   }
 }
 
 type ScanAttempt = { scan: ApplicationScan } | { permissionOrigin: string };
 
 async function scanActivePage(tabId: number): Promise<ScanAttempt> {
-  const topScan = await scanFrame(tabId, 0);
+  const topScan = await scanFrame(tabId, 0, true);
   for (const origin of topScan.applicationFrameOrigins ?? []) {
     if (!await chrome.permissions.contains({ origins: [hostPermissionPattern(origin)] })) return { permissionOrigin: origin };
   }
@@ -46,7 +46,7 @@ async function scanActivePage(tabId: number): Promise<ScanAttempt> {
   const frameIds = [...new Set(injections.map((injection) => injection.frameId))];
   const frameScans = await Promise.all(frameIds.map(async (frameId) => ({
     frameId,
-    scan: await chrome.tabs.sendMessage(tabId, { type: 'APPLYAI_SCAN_FIELDS' }, { frameId }) as ApplicationScan,
+    scan: await chrome.tabs.sendMessage(tabId, { type: 'APPLYAI_SCAN_FIELDS', capture: true }, { frameId }) as ApplicationScan,
   })));
   const primary = frameScans.find((frame) => frame.frameId === 0)?.scan ?? topScan;
   const applicationFrame = frameScans.find((frame) => frame.frameId !== 0 && frame.scan.fields.length > 0);
@@ -60,6 +60,7 @@ async function scanActivePage(tabId: number): Promise<ScanAttempt> {
     scan: {
       ...primary,
       fields,
+      captures: frameScans.flatMap(({ frameId, scan }) => (scan.captures ?? []).map((capture) => ({ ...capture, frameId }))),
       platform: applicationFrame?.scan.platform ?? primary.platform,
       company: applicationFrame?.scan.company || primary.company,
       role: applicationFrame?.scan.role || primary.role,
@@ -231,6 +232,15 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
       const currentPreferences = latestPreferences ?? preferences;
       setProfile(currentProfile); setPreferences(currentPreferences);
       let application = await completeJobContext(attempt.scan);
+      const { extractApplication } = await import('./applicationExtraction');
+      application = await extractApplication(application, cloudConsent, setNotice);
+      for (const frameId of new Set(application.fields.map((field) => field.frameId ?? 0))) {
+        const response = await chrome.tabs.sendMessage(tab.id, { type: 'APPLYAI_APPLY_EXTRACTION', fields: application.fields.filter((field) => (field.frameId ?? 0) === frameId).map((field) => ({ ...field, id: field.frameFieldId ?? field.id })) }, { frameId }) as { fields?: ApplicationScan['fields'] };
+        if (!response?.fields) throw new Error('The application page could not bind the extracted questions. Refresh the page and retry.');
+        const expected = application.fields.filter((field) => (field.frameId ?? 0) === frameId);
+        if (expected.some((field) => !response.fields!.some((actual) => actual.id === (field.frameFieldId ?? field.id)))) throw new Error('The application changed during extraction. Retry Autofill.');
+      }
+      application = await rescanApplicationFrames(tab.id, application);
       if (token !== operation.current || owner.current !== uid) return;
       const sameApplication = scan?.url === application.url && scan?.tabId === application.tabId;
       // Keep a reviewed JD when this page cannot supply it on a subsequent scan.
@@ -462,8 +472,8 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     {unanswered.length > 0 && <details className="notice info compact-notice" aria-label="Questions needing attention"><summary>{unanswered.length} unresolved question{unanswered.length === 1 ? '' : 's'}</summary><ul>{unanswered.map((field) => <li key={`${field.frameId ?? 0}-${field.id}`}><strong>{field.label}</strong><p className="field-hint">{field.reason}</p></li>)}</ul></details>}
     {!loading && !profile.updatedAt && <div className="notice info compact-notice">You can scan questions without a resume or saved profile. Add or enter your details to answer missing questions. After saving a profile, <button className="text-button" onClick={refreshProfile}>refresh the profile here</button>.</div>}
     <div className="ai-settings">
-      <label className="cloud-consent"><input type="checkbox" checked={cloudConsent} disabled={busy || !firebaseAppCheckReady} onChange={(event) => setCloudConsent(event.target.checked)} /> Allow cloud AI for this application. This sends all questions and options, the full job description, nonempty dashboard profile facts (including contact details), and saved answers allowed by your sharing settings to Firebase AI Logic. Resume text is not sent.</label>
-      <p className="field-hint">Saved answers are tried first, then on-device AI, then approved cloud AI for anything still unanswered. Unresolved questions are marked on the application page.</p>
+      <label className="cloud-consent"><input type="checkbox" checked={cloudConsent} disabled={busy || !firebaseAppCheckReady} onChange={(event) => setCloudConsent(event.target.checked)} /> Allow cloud AI for this application. This sends captured application page text, questions and options for extraction, then the full job description, nonempty dashboard profile facts (including contact details), and permitted saved answers for answering. Resume text is not sent.</label>
+      <p className="field-hint">AI first extracts the application questions and job description. Answers use your saved information, on-device AI, and approved cloud AI. Filling is verified and unresolved questions are marked on the application page.</p>
       {import.meta.env.VITE_FIREBASE_APPCHECK_DEBUG === 'true' && <button className="button secondary wide" disabled={busy} onClick={copyDebugToken}>Copy App Check debug token</button>}
       {debugSetup && <div className="notice info compact-notice"><p className="field-hint">Register this token under project <strong>{debugSetup.projectId}</strong>, web app <strong>{debugSetup.appId}</strong>.</p><a href={debugSetup.consoleUrl} target="_blank" rel="noreferrer">Open this app’s App Check settings</a>{debugTokenFallback && <label className="form-field"><span>Extension debug token — paste into Firebase</span><input readOnly value={debugTokenFallback} onFocus={(event) => event.target.select()} /></label>}</div>}
       <button className="button secondary wide" disabled={busy} onClick={checkConnection}>Check AI Connection</button>
