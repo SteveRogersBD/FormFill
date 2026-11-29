@@ -18,6 +18,15 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('application staging workspace', () => {
+  it('restores complete question coverage with the temporary AI plan and full context', async () => {
+    const plan = { entries: [{ fieldId: 'name', value: 'Jordan', status: 'needs_review' as const, source: 'IN_CLOUD' as const, evidence: ['profile.fullName'], reason: 'From supplied profile.', requiresConfirmation: true }], attempts: ['IN_CLOUD' as const], warnings: [], coverage: { sent: 2, returned: 2 } };
+    await saveWorkspace({ ...workspace, plan });
+    const restored = await loadWorkspace('owner');
+    expect(restored?.plan).toEqual(plan);
+    expect(restored?.scan.fields).toEqual(workspace.scan.fields);
+    expect(restored?.scan.description).toBe(workspace.scan.description);
+    expect(restored?.resumeText).toBe(workspace.resumeText);
+  });
   it('keeps contact answers fillable when another dropdown changes its options', () => {
     const scan = { ...workspace.scan, fields: [...workspace.scan.fields, { id: 'choice', label: 'Preferred arrangement', type: 'select', required: true, selector: '', options: ['Remote', 'Hybrid'] }] };
     const current = { ...scan, fields: scan.fields.map((field) => field.id === 'choice' ? { ...field, options: ['Onsite'] } : field) };
