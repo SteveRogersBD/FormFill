@@ -8,13 +8,13 @@ This package is ready to run. Firebase and AI are already configured; you do not
 4. Open ApplyAI from Chrome's Extensions menu and sign in with your Google account.
 5. Add and review your profile, resume, and standing answers in the dashboard.
 6. Open a job application and click the ApplyAI toolbar icon. Approve access to that job site when Chrome asks.
-7. Enable **Allow cloud AI** if you want to send your application context to Gemini, then click **Scan and analyze with AI**.
-8. Review all answers and any missing facts, then click **Fill prepared answers**. Check the filled application on the job site. Submission is a separate action.
+7. Enable **Allow cloud AI** if you want to send your application context to Gemini, then click **Autofill**. It scans, prepares answers, and fills the form in one action.
+8. Check the filled application on the job site. Questions needing attention have a thin outline; expand **unresolved questions** in ApplyAI to see only those questions and their reasons. Submission is a separate action.
 
 App Check registration is already included for this private demo. No copy-token or Firebase setup step is needed. If a connection fails, use **Check AI connection** and share its error message with the demo organizer.
 
-If the job description was not extracted, paste it under **Job and profile context** and analyze again. Keep career facts such as work history, skills and projects in your dashboard profile; application AI uses those reviewed facts and does not send resume text. Questions needing facts you have not supplied are flagged for your input. A saved PDF is used only for a resume-upload field; cover letters and other uploads may need manual completion on the application page.
+Keep career facts such as work history, skills and projects in your dashboard profile; application AI uses those reviewed facts and does not send resume text. If the full job description is unavailable, job-specific written answers need manual completion. Questions needing facts you have not supplied are flagged for your input. Enable voluntary-answer sharing in the profile if you want saved pronouns or demographic answers filled. A saved PDF is used only for a resume-upload field; cover letters and other uploads may need manual completion on the application page.
 
-For an update, replace the files in the same extracted `dist` folder, then click **Reload** on ApplyAI in `chrome://extensions`.
+For an update, replace the files in the same extracted folder containing `manifest.json`, then click **Reload** on ApplyAI in `chrome://extensions`. Refresh the application page before trying Autofill again so Chrome uses the updated page script.
 
 This is a private hackathon demo build containing a development App Check credential. Share it directly with judges; do not publish the ZIP or its compiled files. The organizer can revoke that credential after judging.
