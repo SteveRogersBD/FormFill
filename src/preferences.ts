@@ -28,6 +28,8 @@ export const preferencesSchema = z.object({
   earliestStartDate: z.string().max(40).default(''),
   noticePeriod: z.string().max(120).default(''),
   willingToRelocate: z.enum(['', 'yes', 'no', 'case_by_case']).default(''),
+  requiredOfficeAttendance: yesNo,
+  willingToRelocateUS: yesNo,
   remotePreference: z.enum(['', 'remote', 'hybrid', 'onsite', 'flexible']).default(''),
   travelWillingness: z.string().max(60).default(''),
   shiftAvailability: z.string().max(200).default(''),
@@ -133,6 +135,8 @@ export const PREFERENCE_GROUPS: PreferenceGroup[] = [
     fields: [
       { key: 'earliestStartDate', label: 'Earliest start date', hint: 'YYYY-MM-DD' },
       { key: 'noticePeriod', label: 'Notice period', hint: 'For example 2 weeks, 1 month, immediate' },
+      { key: 'requiredOfficeAttendance', label: 'Willing to attend the office on the employer’s required days?', hint: 'Used automatically for office schedules, including Anchor Days. This records your willingness to attend, not a request for medical accommodation.', choices: YES_NO },
+      { key: 'willingToRelocateUS', label: 'Willing to relocate within the United States?', hint: 'Used automatically for relocation to the advertised US office. International relocation is a separate decision.', choices: YES_NO },
       {
         key: 'willingToRelocate',
         label: 'Willing to relocate?',

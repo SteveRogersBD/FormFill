@@ -18,6 +18,12 @@ beforeEach(() => {
 });
 
 describe('Equal Employment persistence', () => {
+  it('keeps logistics defaults unset for new users and persists an applicant’s explicit choices', async () => {
+    expect(emptyPreferences()).toMatchObject({ requiredOfficeAttendance: '', willingToRelocateUS: '' });
+    await savePreferences({ ...emptyPreferences(), requiredOfficeAttendance: 'yes', willingToRelocateUS: 'yes' }, 'owner');
+    expect(await loadPreferences('owner')).toMatchObject({ requiredOfficeAttendance: 'yes', willingToRelocateUS: 'yes' });
+    expect(await loadPreferences('another-user')).toBeNull();
+  });
   it('explains missing PDF buckets and can save the reviewed profile independently', async () => {
     mocks.upload.mockRejectedValueOnce({ code: 'storage/unknown', serverResponse: '{"error":{"code":404}}' });
     const profile = { ...emptyProfile(), fullName: 'Riley Example' };
