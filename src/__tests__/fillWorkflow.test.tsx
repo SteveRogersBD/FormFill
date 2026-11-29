@@ -5,17 +5,17 @@ import { createRoot, type Root } from 'react-dom/client';
 import { createPortal, flushSync } from 'react-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { User } from 'firebase/auth';
-import { emptyProfile } from '../profile';
+import { emptyProfile, workExperienceSchema } from '../profile';
 import { emptyPreferences } from '../preferences';
 import { SidePanel } from '../SidePanel';
 
-const modelWork = vi.hoisted(() => ({ current: null as Promise<unknown> | null, fill: null as Promise<unknown> | null, prepare: vi.fn(), device: vi.fn(), cloud: vi.fn(), submit: vi.fn(), appCheck: false, sharing: true }));
+const modelWork = vi.hoisted(() => ({ current: null as Promise<unknown> | null, fill: null as Promise<unknown> | null, prepare: vi.fn(), device: vi.fn(), cloud: vi.fn(), submit: vi.fn(), appCheck: false, sharing: true, notionQuestions: false }));
 const pronounsQuestion = 'What pronouns would you like our team to use when addressing you?';
 const anchorQuestion = 'We work from our offices on Mondays, Tuesdays, and Thursdays (Anchor Days). If you need an accommodation, we’ll partner with you and explore reasonable options consistent with applicable law. Are you able to commit to working from one of our offices on Anchor Days each week?';
 
 vi.mock('../firebase', () => ({ get firebaseAppCheckReady() { return modelWork.appCheck; } }));
 vi.mock('../data', () => ({
-  loadProfile: async () => ({ ...emptyProfile(), updatedAt: 1, fullName: 'Riley Example', email: 'riley@example.test', phone: '+15550101234', postalCode: '60601', linkedin: 'https://linkedin.com/in/riley-example', skills: ['TypeScript'] }),
+  loadProfile: async () => ({ ...emptyProfile(), updatedAt: 1, fullName: 'Riley Example', email: 'riley@example.test', phone: '+15550101234', postalCode: '60601', linkedin: 'https://linkedin.com/in/riley-example', skills: ['TypeScript'], workExperience: modelWork.notionQuestions ? [workExperienceSchema.parse({ id: 'founder', jobType: 'Full-time', jobTitle: 'Founder', current: true })] : [] }),
   loadPreferences: async () => ({ ...emptyPreferences(), requiredOfficeAttendance: 'yes', willingToRelocateUS: 'yes', eeoOptIn: modelWork.sharing, pronouns: 'He/Him', gender: 'Male', veteranStatus: 'I am not a veteran', remotePreference: 'hybrid' }), listApplications: async () => [], getResumeAttachment: vi.fn(), saveApplication: vi.fn(), updateApplication: vi.fn(),
 }));
 vi.mock('../plannerModel', async () => {
@@ -26,7 +26,7 @@ vi.mock('../plannerModel', async () => {
 const roots: Root[] = [];
 
 beforeEach(() => {
-  vi.clearAllMocks(); vi.resetModules(); modelWork.current = null; modelWork.fill = null; modelWork.appCheck = false; modelWork.sharing = true;
+  vi.clearAllMocks(); vi.resetModules(); modelWork.current = null; modelWork.fill = null; modelWork.appCheck = false; modelWork.sharing = true; modelWork.notionQuestions = false;
   modelWork.prepare.mockResolvedValue(true);
   modelWork.device.mockImplementation(async (prompt: string) => {
     const data = JSON.parse(prompt.split('DATA:\n')[1]);
@@ -79,6 +79,11 @@ function ControlledApplication({ withAiQuestions = false, withStandingQuestions 
     <output aria-label="Accepted application values">{JSON.stringify(values)}</output>
     <ControlledChoices />
     {withStandingQuestions && <ControlledStandingChoices />}
+    {modelWork.notionQuestions && <>
+      <fieldset className="ashby-application-form-input-checkbox-group" aria-required="true"><legend>What type of internship are you interested in?</legend>{['iOS', 'Android'].map((track) => <label key={track}><input type="checkbox" />{track}</label>)}</fieldset>
+      <fieldset className="ashby-application-form-input-checkbox-group" aria-required="true"><legend>Please indicate all of the locations that you would be interested in relocating to for this position.</legend>{['New York, NY', 'San Francisco, CA'].map((city) => <label key={city}><input type="checkbox" />{city}</label>)}</fieldset>
+      <fieldset><legend>How many prior internships have you had?</legend>{['0', '1', '2', '3+'].map((count) => <label key={count}><input type="radio" name="internship-count" value={count} />{count}</label>)}</fieldset>
+    </>}
   </form>;
 }
 afterEach(async () => {
@@ -114,6 +119,25 @@ async function mountWorkflow(withAiQuestions = false, withStandingQuestions = fa
 }
 
 describe('complete contact autofill integration', () => {
+  it('fills the three reported Notion questions together from one complete answer plan', async () => {
+    modelWork.notionQuestions = true;
+    const original = modelWork.device.getMockImplementation()!;
+    modelWork.device.mockImplementation(async (prompt: string) => {
+      const data = JSON.parse(prompt.split('DATA:\n')[1]);
+      const result = JSON.parse(await original(prompt));
+      const groups = data.fields.filter((field: any) => field.type === 'checkbox-group');
+      expect(groups.map((field: any) => field.options)).toEqual([['iOS', 'Android'], ['New York, NY', 'San Francisco, CA']]);
+      for (const field of groups) Object.assign(result.answers.find((answer: any) => answer.fieldId === field.id), { kind: 'answer', keys: field.label.startsWith('What type') ? ['job.description', 'profile.skills'] : ['preferences.willingToRelocateUS'], draft: JSON.stringify(field.options), option: '', relocationCountry: field.label.startsWith('What type') ? '' : 'US' });
+      return JSON.stringify(result);
+    });
+    const { job, panel } = await mountWorkflow();
+    await act(async () => [...panel.querySelectorAll('button')].find((button) => button.textContent === 'Autofill')!.click());
+    await vi.waitFor(async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 25)); }); expect(panel.textContent).toContain('Autofilled 13 fields'); }, { timeout: 5000 });
+    expect([...job.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].every((box) => box.checked)).toBe(true);
+    expect(job.querySelector<HTMLInputElement>('input[name="internship-count"]:checked')!.value).toBe('0');
+    expect(modelWork.device).toHaveBeenCalledOnce();
+    expect(modelWork.submit).not.toHaveBeenCalled();
+  });
   it('reports a page-highlighting problem separately after successful filling', async () => {
     const { job, panel } = await mountWorkflow();
     const sendMessage = chrome.tabs.sendMessage;

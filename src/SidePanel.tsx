@@ -124,7 +124,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
   const owner = useRef(user.uid);
   owner.current = user.uid;
 
-  const analyze = async (application: ApplicationScan, currentProfile: ResumeProfile, currentPreferences: Preferences): Promise<PlannerResult | null> => {
+  const analyze = async (application: ApplicationScan, currentProfile: ResumeProfile, currentPreferences: Preferences, previousAnswers: Record<string, string> = {}): Promise<PlannerResult | null> => {
     setFilled(false);
     const token = operation.current;
     const uid = user.uid;
@@ -133,6 +133,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
       job: { company: application.company, role: application.role, description: application.description },
       draftsAllowed: Boolean(application.description?.trim()),
       fixedAnswers: Object.fromEntries([...editedFields.current].map((id) => [id, values[id] ?? ''])),
+      previousAnswers,
       allowCloud: cloudConsent && firebaseAppCheckReady,
     };
     const { planApplication } = await import('./plannerModel');
@@ -228,6 +229,8 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
       const sameApplication = scan?.url === application.url && scan?.tabId === application.tabId;
       // Keep a reviewed JD when this page cannot supply it on a subsequent scan.
       if (sameApplication && !application.description?.trim() && scan?.description?.trim()) application = { ...application, description: scan.description, contextWarning: undefined };
+      const unchangedContext = sameApplication && scan && scan.description === application.description && JSON.stringify(profile) === JSON.stringify(currentProfile) && JSON.stringify(preferences) === JSON.stringify(currentPreferences);
+      const rememberedAnswers = unchangedContext ? Object.fromEntries(prepareFill(scan, application, plan, values, {}).targets.map(({ field, value }) => [field.id, value])) : {};
       if (!sameApplication) { editedFields.current.clear(); setSubmissionRequested(false); }
       setScan(application); setPlan(null); setManualDone({});
       const nextCompany = application.company || (application.platform === 'greenhouse' ? '' : new URL(application.url).hostname.replace(/^www\./, '').split('.')[0] ?? '');
@@ -242,7 +245,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
         setNotice('No application fields were found on this page. Open the application form and press Autofill again.');
         return;
       }
-      const analyzed = await analyze(application, currentProfile, currentPreferences);
+      const analyzed = await analyze(application, currentProfile, currentPreferences, rememberedAnswers);
       if (!analyzed || token !== operation.current || owner.current !== uid) return;
       const answerValues = Object.fromEntries(analyzed.entries.map((entry) => [entry.fieldId, entry.value]));
       await fillApplication(tab.id, application, analyzed, answerValues, currentProfile, currentPreferences, token, uid);
