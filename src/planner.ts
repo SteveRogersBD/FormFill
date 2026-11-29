@@ -139,7 +139,8 @@ export function validateProposal(proposal: Proposal, field: DetectedField, input
     });
     if (!proposal.keys.length || !supported) return null;
     if (confirmation && !proposal.keys.some((key) => key.startsWith('preferences.'))) return null;
-    if (question?.answerFrom === 'llm' && input.draftsAllowed === false) return null;
+    const careerEvidence = proposal.keys.some((key) => key === 'resumeText' || (key.startsWith('profile.') && careerKeys.has(key.slice('profile.'.length))));
+    if (input.draftsAllowed === false && (question?.answerFrom === 'llm' || (['text', 'textarea'].includes(field.type) && careerEvidence && !proposal.keys.some((key) => key.startsWith('preferences.'))))) return null;
     value = fitsControl(field, proposal.option || proposal.draft.trim());
     if (!value) return null;
     evidence = proposal.keys.map((key) => key === 'resumeText' ? 'resume.text' : key);
