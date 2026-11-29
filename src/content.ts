@@ -574,8 +574,12 @@ function currentFieldHasAnswer(id: string) {
   if (!elements.length) return false;
   if (elements.some((element) => element instanceof HTMLInputElement && element.type === 'checkbox')) return elements.some((element) => element instanceof HTMLInputElement && element.type === 'checkbox' && element.checked);
   if (elements.some((element) => element instanceof HTMLInputElement && element.type === 'radio')) return elements.some((element) => element instanceof HTMLInputElement && element.type === 'radio' && element.checked);
-  if (elements.some((element) => element.matches('button, [role="radio"]'))) return elements.some(selectedChoice);
+  const choiceElements = elements.filter((element) => element.matches('button, [role="radio"]') && element.getAttribute('role') !== 'combobox' && element.getAttribute('aria-haspopup') !== 'listbox');
+  if (choiceElements.length) return choiceElements.some(selectedChoice);
   const control = elements[0];
+  if (control.getAttribute('role') === 'combobox' || control.hasAttribute('aria-autocomplete') || control.getAttribute('aria-haspopup') === 'listbox') {
+    return Boolean(control.getAttribute('data-applyai-current') || control.getAttribute('aria-valuetext') || [...control.querySelectorAll('[aria-selected="true"], [aria-checked="true"], [data-state="checked"]')].length);
+  }
   if (control instanceof HTMLSelectElement || control instanceof HTMLInputElement || control instanceof HTMLTextAreaElement) {
     if (control instanceof HTMLInputElement && control.type === 'file') return Boolean(control.files?.length);
     return Boolean(control.value.trim()) && control.checkValidity() && control.getAttribute('aria-invalid') !== 'true';
@@ -594,7 +598,7 @@ if (!contentWorld.__applyAiPageListenerInstalled) {
   contentWorld.__applyAiPageListenerInstalled = true;
   document.addEventListener('input', clearAnsweredMarker, true);
   document.addEventListener('change', clearAnsweredMarker, true);
-  document.addEventListener('click', clearAnsweredMarker, true);
+  document.addEventListener('click', clearAnsweredMarker);
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (message?.type === 'APPLYAI_SCAN_FIELDS') {
       const title = document.title;
