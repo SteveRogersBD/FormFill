@@ -29,6 +29,7 @@ beforeEach(() => {
   vi.resetModules(); vi.clearAllMocks(); mocks.providerOptions = undefined;
   for (const name of ['API_KEY', 'AUTH_DOMAIN', 'PROJECT_ID', 'STORAGE_BUCKET', 'APP_ID']) vi.stubEnv(`VITE_FIREBASE_${name}`, 'test-config');
   vi.stubEnv('VITE_FIREBASE_APPCHECK_SITE_KEY', 'test-site-key');
+  vi.stubEnv('VITE_FIREBASE_APPCHECK_DEBUG_TOKEN', '');
   vi.stubEnv('VITE_FIREBASE_AI_BACKEND', 'google');
   vi.stubEnv('VITE_FIREBASE_AI_LOCATION', 'global');
   delete (globalThis as any).FIREBASE_APPCHECK_DEBUG_TOKEN;
@@ -37,6 +38,15 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllEnvs(); delete (globalThis as any).FIREBASE_APPCHECK_DEBUG_TOKEN; });
 
 describe('App Check initialization', () => {
+  it('reuses a configured token before SDK initialization without loading reCAPTCHA', async () => {
+    vi.stubEnv('VITE_FIREBASE_APPCHECK_DEBUG', 'true');
+    vi.stubEnv('VITE_FIREBASE_APPCHECK_DEBUG_TOKEN', ' fixed-development-token ');
+    const firebase = await import('../firebase');
+    await firebase.getFirebaseServices();
+    expect((globalThis as any).FIREBASE_APPCHECK_DEBUG_TOKEN).toBe('fixed-development-token');
+    expect(mocks.custom).toHaveBeenCalledOnce();
+    expect(mocks.recaptcha).not.toHaveBeenCalled();
+  });
   it('selects the configured AI provider and location and rejects an invalid provider', async () => {
     vi.stubEnv('VITE_FIREBASE_APPCHECK_DEBUG', 'true');
     const firebase = await import('../firebase');
