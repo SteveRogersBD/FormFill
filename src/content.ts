@@ -21,7 +21,7 @@ function cleanLabelText(value: string | null | undefined) {
   return (value ?? '').replace(/\s+/g, ' ').trim();
 }
 
-const questionContainer = '.ashby-application-form-field-entry, .ashby-application-form-input-radio-group, [data-field-path]';
+const questionContainer = '.ashby-application-form-field-entry, .ashby-application-form-input-radio-group, .ashby-application-form-input-checkbox-group, [data-field-path]';
 
 function questionTitle(element: HTMLElement) {
   return cleanLabelText(element.closest(questionContainer)?.querySelector('.ashby-application-form-question-title, label')?.textContent);
@@ -207,8 +207,32 @@ function scanFields(): DetectedField[] {
     }
   }
   const handledGroups = new Set<string>();
+  const checkboxGroups = new Map<HTMLElement, HTMLInputElement[]>();
+  for (const element of elements) {
+    if (!(element instanceof HTMLInputElement) || element.type !== 'checkbox') continue;
+    const group = element.closest<HTMLElement>('.ashby-application-form-input-checkbox-group, fieldset, [role="group"]');
+    if (!group || !(groupLabel(element) || questionTitle(element))) continue;
+    if ([...group.querySelectorAll('input, textarea, select')].some((control) => !(control instanceof HTMLInputElement) || control.type !== 'checkbox')) continue;
+    checkboxGroups.set(group, [...(checkboxGroups.get(group) ?? []), element]);
+  }
+  const handledCheckboxGroups = new Set<HTMLElement>();
   const fields: DetectedField[] = [];
   for (const element of elements) {
+    const checkboxGroup = element instanceof HTMLInputElement && element.type === 'checkbox' ? element.closest<HTMLElement>('.ashby-application-form-input-checkbox-group, fieldset, [role="group"]') : null;
+    const checkboxes = checkboxGroup ? checkboxGroups.get(checkboxGroup) ?? [] : [];
+    if (checkboxGroup && checkboxes.length > 1) {
+      if (handledCheckboxGroups.has(checkboxGroup)) continue;
+      handledCheckboxGroups.add(checkboxGroup);
+      const label = groupLabel(element) || questionTitle(element);
+      const id = stableFieldId(label, checkboxGroup.id || checkboxes[0].name || 'checkbox-group', fields.filter((field) => field.label === label).length);
+      checkboxes.forEach((member) => member.setAttribute('data-applyai-field', id));
+      const selected = checkboxes.filter((member) => member.checked).map(optionLabel);
+      fields.push({ id, label, type: 'checkbox-group', options: checkboxes.map(optionLabel), description: descriptionFor(element),
+        required: checkboxes.some((member) => member.required) || checkboxGroup.getAttribute('aria-required') === 'true' || Boolean(checkboxGroup.querySelector('.ashby-application-form-question-title[class*="_required_"]')),
+        currentValue: selected.length || checkboxGroup.hasAttribute('data-applyai-selection-set') ? JSON.stringify(selected) : '',
+        selector: `[data-applyai-field="${id}"]` });
+      continue;
+    }
     const groupKey = element instanceof HTMLInputElement && element.type === 'radio' && element.name ? element.name : '';
     if (groupKey && handledGroups.has(groupKey)) continue;
     const label = labelFor(element);
@@ -430,6 +454,17 @@ async function fillFields(values: Record<string, string>, resume?: { fieldId: st
         continue;
       }
       if (first instanceof HTMLInputElement && first.type === 'checkbox') {
+        if (elements.length > 1) {
+          const selected: unknown = JSON.parse(value);
+          const boxes = elements.filter((element): element is HTMLInputElement => element instanceof HTMLInputElement && element.type === 'checkbox');
+          if (!Array.isArray(selected) || !selected.every((item) => typeof item === 'string' && boxes.some((box) => optionLabel(box) === item)) || new Set(selected).size !== selected.length) continue;
+          for (const box of boxes) if (box.checked !== selected.includes(optionLabel(box))) box.click();
+          const group = first.closest<HTMLElement>('.ashby-application-form-input-checkbox-group, fieldset, [role="group"]');
+          group?.setAttribute('data-applyai-selection-set', 'true');
+          checks.set(id, () => boxes.every((box) => box.isConnected && box.checked === selected.includes(optionLabel(box)) && box.getAttribute('aria-invalid') !== 'true') && group?.getAttribute('aria-invalid') !== 'true');
+          filled += 1;
+          continue;
+        }
         if (!['true', 'false'].includes(value)) continue;
         if (first.checked !== (value === 'true')) first.click();
         checks.set(id, () => first.isConnected && first.checked === (value === 'true') && first.checkValidity());
@@ -572,7 +607,7 @@ function markUnansweredFields(fields: UnansweredField[]) {
     const checkboxGroup = first instanceof HTMLInputElement && first.type === 'checkbox'
       ? first.closest<HTMLElement>('.ashby-application-form-input-checkbox-group, fieldset, [role="group"]') : null;
     // Unchecked alternatives are expected when another answer in this group is selected.
-    if (checkboxGroup?.querySelector('input[type="checkbox"]:checked')) continue;
+    if (elements.length === 1 && checkboxGroup?.querySelector('input[type="checkbox"]:checked')) continue;
     const root = checkboxGroup ?? unansweredFieldRoot(first);
     if (markedRoots.has(root)) continue;
     markedRoots.add(root);

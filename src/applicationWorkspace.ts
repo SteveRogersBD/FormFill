@@ -30,7 +30,7 @@ const workspaceSchema = z.object({
 let writes: Promise<unknown> = Promise.resolve();
 
 export function applicationFingerprint(application: Pick<ApplicationScan, 'fields'>) {
-  return JSON.stringify(application.fields.map(({ id, label, type, required, options, description, section, maxLength, min, max, pattern }) => ({ id, label, type, required, options: ['select', 'select-one', 'radio', 'choice'].includes(type) ? [...options].sort() : [], description: description ?? '', section: section ?? '', maxLength, min, max, pattern })));
+  return JSON.stringify(application.fields.map(({ id, label, type, required, options, description, section, maxLength, min, max, pattern }) => ({ id, label, type, required, options: ['select', 'select-one', 'radio', 'choice', 'checkbox-group'].includes(type) ? [...options].sort() : [], description: description ?? '', section: section ?? '', maxLength, min, max, pattern })));
 }
 
 export function saveWorkspace(workspace: ApplicationWorkspace): Promise<void> {

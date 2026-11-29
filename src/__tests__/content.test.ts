@@ -29,6 +29,19 @@ beforeEach(async () => {
 });
 
 describe('Ashby controls', () => {
+  it('scans and fills internship tracks and relocation cities as complete multi-select questions', async () => {
+    document.body.innerHTML = '<form><fieldset class="ashby-application-form-input-checkbox-group" aria-required="true"><legend>What type of internship are you interested in?</legend><label><input type="checkbox">iOS</label><label><input type="checkbox">Android</label></fieldset><fieldset class="ashby-application-form-input-checkbox-group" aria-required="true"><legend>Please indicate all of the locations that you would be interested in relocating to for this position.</legend><label><input type="checkbox">New York, NY</label><label><input type="checkbox">San Francisco, CA</label></fieldset></form>';
+    const { fields } = await scan();
+    expect(fields).toHaveLength(2);
+    expect(fields[0]).toMatchObject({ type: 'checkbox-group', required: true, options: ['iOS', 'Android'] });
+    expect(fields[1].options).toEqual(['New York, NY', 'San Francisco, CA']);
+    expect(await fill({ [fields[0].id]: '["iOS","Android"]', [fields[1].id]: '["New York, NY","San Francisco, CA"]' })).toMatchObject({ filled: 2, failed: [] });
+    expect([...document.querySelectorAll<HTMLInputElement>('input')].every((box) => box.checked)).toBe(true);
+    expect((await scan()).fields.map((field: any) => field.currentValue)).toEqual(['["iOS","Android"]', '["New York, NY","San Francisco, CA"]']);
+    expect(await fill({ [fields[0].id]: '["Android"]' })).toMatchObject({ filled: 1, failed: [] });
+    expect(document.querySelector<HTMLInputElement>('input')!.checked).toBe(false);
+    expect(await fill({ [fields[0].id]: '["Unknown"]' })).toMatchObject({ filled: 0, failed: [fields[0].id] });
+  });
   it('keeps question identities and options unchanged after marking unanswered controls', async () => {
     document.body.innerHTML = '<form><label>Full name<input></label><label>Resume<input type="file"></label><fieldset><legend>Work arrangement</legend><label><input type="radio" name="arrangement" value="remote">Remote</label><label><input type="radio" name="arrangement" value="hybrid">Hybrid</label></fieldset></form>';
     const before = await scan();
@@ -43,7 +56,9 @@ describe('Ashby controls', () => {
   it('does not flag unchecked degree alternatives after a degree has been selected', async () => {
     document.body.innerHTML = '<fieldset class="ashby-application-form-input-checkbox-group"><legend>Degree Type</legend><label><input type="checkbox" checked>Undergraduate/Bachelors</label><label><input type="checkbox">Master\'s</label><label><input type="checkbox">PhD</label><label><input type="checkbox">MBA</label></fieldset>';
     const { fields } = await scan();
-    const marked = await send({ type: 'APPLYAI_MARK_UNANSWERED', fields: fields.slice(1) });
+    expect(fields).toHaveLength(1);
+    expect(fields[0]).toMatchObject({ label: 'Degree Type', type: 'checkbox-group', options: ['Undergraduate/Bachelors', 'Master\'s', 'PhD', 'MBA'], currentValue: '["Undergraduate/Bachelors"]' });
+    const marked = await send({ type: 'APPLYAI_MARK_UNANSWERED', fields: fields.filter((field: any) => !field.currentValue) });
     expect(marked).toEqual({ marked: true, fields: [] });
     expect(document.querySelector('[data-applyai-unanswered-id]')).toBeNull();
     expect(document.querySelector('input')!.checked).toBe(true);
@@ -52,9 +67,9 @@ describe('Ashby controls', () => {
   it('groups missing checkbox choices into one question and removes legacy injected text before scanning', async () => {
     document.body.innerHTML = '<fieldset class="ashby-application-form-input-checkbox-group"><legend>Degree Type</legend><label><input type="checkbox">Undergraduate/Bachelors</label><label><input type="checkbox">Master\'s</label></fieldset><label>Name<input><div data-applyai-unanswered-note>ApplyAI couldn’t fill Name</div></label>';
     const { fields } = await scan();
-    expect(fields[2].label).toBe('Name');
+    expect(fields[1].label).toBe('Name');
     expect(document.querySelector('[data-applyai-unanswered-note]')).toBeNull();
-    const marked = await send({ type: 'APPLYAI_MARK_UNANSWERED', fields: fields.slice(0, 2) });
+    const marked = await send({ type: 'APPLYAI_MARK_UNANSWERED', fields: fields.slice(0, 1) });
     expect(marked.fields).toEqual([expect.objectContaining({ label: 'Degree Type' })]);
     expect(document.querySelector('fieldset')!.textContent).toBe('Degree TypeUndergraduate/BachelorsMaster\'s');
   });
