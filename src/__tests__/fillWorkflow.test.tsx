@@ -9,12 +9,14 @@ import { emptyProfile } from '../profile';
 import { emptyPreferences } from '../preferences';
 import { SidePanel } from '../SidePanel';
 
-const modelWork = vi.hoisted(() => ({ current: null as Promise<unknown> | null, fill: null as Promise<unknown> | null, prepare: vi.fn(), device: vi.fn(), cloud: vi.fn(), submit: vi.fn(), appCheck: false }));
+const modelWork = vi.hoisted(() => ({ current: null as Promise<unknown> | null, fill: null as Promise<unknown> | null, prepare: vi.fn(), device: vi.fn(), cloud: vi.fn(), submit: vi.fn(), appCheck: false, sharing: true }));
+const pronounsQuestion = 'What pronouns would you like our team to use when addressing you?';
+const anchorQuestion = 'We work from our offices on Mondays, Tuesdays, and Thursdays (Anchor Days). If you need an accommodation, we’ll partner with you and explore reasonable options consistent with applicable law. Are you able to commit to working from one of our offices on Anchor Days each week?';
 
 vi.mock('../firebase', () => ({ get firebaseAppCheckReady() { return modelWork.appCheck; } }));
 vi.mock('../data', () => ({
   loadProfile: async () => ({ ...emptyProfile(), updatedAt: 1, fullName: 'Riley Example', email: 'riley@example.test', phone: '+15550101234', postalCode: '60601', linkedin: 'https://linkedin.com/in/riley-example', skills: ['TypeScript'] }),
-  loadPreferences: async () => ({ ...emptyPreferences(), eeoOptIn: true, gender: 'Male', veteranStatus: 'I am not a veteran', remotePreference: 'hybrid' }), listApplications: async () => [], getResumeAttachment: vi.fn(), saveApplication: vi.fn(), updateApplication: vi.fn(),
+  loadPreferences: async () => ({ ...emptyPreferences(), eeoOptIn: modelWork.sharing, pronouns: 'He/Him', gender: 'Male', veteranStatus: 'I am not a veteran', remotePreference: 'hybrid' }), listApplications: async () => [], getResumeAttachment: vi.fn(), saveApplication: vi.fn(), updateApplication: vi.fn(),
 }));
 vi.mock('../plannerModel', async () => {
   const { runPlanner } = await import('../plannerGraph');
@@ -24,7 +26,7 @@ vi.mock('../plannerModel', async () => {
 const roots: Root[] = [];
 
 beforeEach(() => {
-  vi.clearAllMocks(); vi.resetModules(); modelWork.current = null; modelWork.fill = null; modelWork.appCheck = false;
+  vi.clearAllMocks(); vi.resetModules(); modelWork.current = null; modelWork.fill = null; modelWork.appCheck = false; modelWork.sharing = true;
   modelWork.prepare.mockResolvedValue(true);
   modelWork.device.mockImplementation(async (prompt: string) => {
     const data = JSON.parse(prompt.split('DATA:\n')[1]);
@@ -33,7 +35,9 @@ beforeEach(() => {
       Email: ['riley@example.test', 'profile.email'], Phone: ['+15550101234', 'profile.phone'], 'Zip code': ['60601', 'profile.postalCode'],
       LinkedIn: ['https://linkedin.com/in/riley-example', 'profile.linkedin'], Gender: ['Man', 'preferences.gender'], 'Veteran status': ['I am not a veteran', 'preferences.veteranStatus'],
       'Preferred work arrangement': ['Hybrid', 'preferences.remotePreference'], 'Networking profile': ['https://linkedin.com/in/riley-example', 'profile.linkedin'], 'Mail routing code': ['60601', 'profile.postalCode'],
+      [anchorQuestion]: ['Yes', 'preferences.remotePreference'],
     };
+    if (data.preferences.pronouns) answers[pronounsQuestion] = ['He/Him', 'preferences.pronouns'];
     return JSON.stringify({ answers: data.fields.map((field: any) => {
       const answer = answers[field.label];
       return { fieldId: field.id, kind: answer ? 'answer' : 'unknown', keys: answer ? [answer[1]] : [], draft: answer?.[0] ?? '', option: field.options.includes(answer?.[0]) ? answer[0] : '', reason: answer ? 'Supported by context.' : 'Please describe your interest.' };
@@ -56,7 +60,15 @@ function ControlledChoices() {
   </>;
 }
 
-function ControlledApplication({ withAiQuestions = false }: { withAiQuestions?: boolean }) {
+function ControlledStandingChoices() {
+  const [anchor, setAnchor] = useState('');
+  return <>
+    <fieldset><legend>{pronounsQuestion}</legend>{['He/Him', 'She/Her', 'They/Them', 'Prefer not to say'].map((value) => <label key={value}><input type="radio" required name="pronouns" value={value} />{value}</label>)}</fieldset>
+    <div className="ashby-application-form-field-entry"><label className="ashby-application-form-question-title">{anchorQuestion}</label><div className="ashby-application-form-input-yesno">{['Yes', 'No'].map((value) => <button type="button" key={value} aria-pressed={anchor === value} onClick={() => setAnchor(value)}>{value}</button>)}</div></div>
+  </>;
+}
+
+function ControlledApplication({ withAiQuestions = false, withStandingQuestions = false }: { withAiQuestions?: boolean; withStandingQuestions?: boolean }) {
   const [values, setValues] = useState<Record<string, string>>({});
   return <form onSubmit={(event) => { event.preventDefault(); modelWork.submit(); }}>
     <div data-job-description>Build test and automation tools using TypeScript. This is fixture job context.</div>
@@ -66,6 +78,7 @@ function ControlledApplication({ withAiQuestions = false }: { withAiQuestions?: 
     <button type="submit">Submit application</button>
     <output aria-label="Accepted application values">{JSON.stringify(values)}</output>
     <ControlledChoices />
+    {withStandingQuestions && <ControlledStandingChoices />}
   </form>;
 }
 afterEach(async () => {
@@ -74,7 +87,7 @@ afterEach(async () => {
   delete (globalThis as any).__applyAiPageListenerInstalled;
 });
 
-async function mountWorkflow(withAiQuestions = false) {
+async function mountWorkflow(withAiQuestions = false, withStandingQuestions = false) {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
   const job = document.createElement('div'); const panel = document.createElement('div');
   document.body.append(job, panel);
@@ -85,7 +98,7 @@ async function mountWorkflow(withAiQuestions = false) {
   vi.stubGlobal('CSS', { escape: (value: string) => value });
   vi.stubGlobal('chrome', {
     runtime: { onMessage: { addListener: (value: typeof listener) => { listener = value; } } },
-    tabs: { query: async () => [{ id: 1, url: location.href }], sendMessage: async (_tab: number, message: unknown) => {
+    tabs: { query: async () => [{ id: 1, url: location.href }], get: async () => ({ id: 1, url: location.href }), sendMessage: async (_tab: number, message: unknown) => {
       messages.push(message); panel.hidden = true;
       const response = new Promise((resolve) => listener(message, {}, resolve));
       if ((message as { type: string }).type === 'APPLYAI_FILL_FIELDS') modelWork.fill = response;
@@ -96,11 +109,45 @@ async function mountWorkflow(withAiQuestions = false) {
     storage: { session: { get: async (key: string) => ({ [key]: session.get(key) }), set: async (data: Record<string, unknown>) => { for (const [key, value] of Object.entries(data)) session.set(key, value); }, remove: async (key: string) => { session.delete(key); } } },
   });
   await import('../content');
-  await act(async () => { jobRoot.render(<ControlledApplication withAiQuestions={withAiQuestions} />); panelRoot.render(<SidePanel user={{ uid: 'fixture-user' } as User} onLogout={async () => {}} />); });
+  await act(async () => { jobRoot.render(<ControlledApplication withAiQuestions={withAiQuestions} withStandingQuestions={withStandingQuestions} />); panelRoot.render(<SidePanel user={{ uid: 'fixture-user' } as User} onLogout={async () => {}} />); });
   return { job, panel, messages, session };
 }
 
 describe('complete contact autofill integration', () => {
+  it('reports a page-highlighting problem separately after successful filling', async () => {
+    const { job, panel } = await mountWorkflow();
+    const sendMessage = chrome.tabs.sendMessage;
+    chrome.tabs.sendMessage = (async (...args: Parameters<typeof chrome.tabs.sendMessage>) => {
+      if ((args[1] as { type: string }).type === 'APPLYAI_MARK_UNANSWERED') return { marked: false };
+      return sendMessage(...args);
+    }) as typeof chrome.tabs.sendMessage;
+    await act(async () => [...panel.querySelectorAll('button')].find((button) => button.textContent === 'Autofill')!.click());
+    await vi.waitFor(async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 25)); }); expect(panel.textContent).toContain('page highlighting was unavailable'); }, { timeout: 5000 });
+    expect(job.querySelector<HTMLInputElement>('input[type="email"]')!.value).toBe('riley@example.test');
+    expect(panel.textContent).toContain('Autofilled 10 fields');
+    expect(panel.textContent).not.toContain('Some fields could not be completed automatically');
+  });
+
+  it('fills the exact Notion pronouns and Anchor Days controls in one click when supported by shared facts', async () => {
+    const { job, panel } = await mountWorkflow(false, true);
+    await act(async () => [...panel.querySelectorAll('button')].find((button) => button.textContent === 'Autofill')!.click());
+    await vi.waitFor(async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 25)); }); expect(panel.textContent).toContain('Autofilled 12 fields'); }, { timeout: 5000 });
+    expect(job.querySelector<HTMLInputElement>('input[name="pronouns"]:checked')!.value).toBe('He/Him');
+    expect(job.querySelector('button[aria-pressed="true"]')!.textContent).toBe('Yes');
+    expect(panel.querySelector('[aria-label="Questions needing attention"]')!.textContent).not.toContain(pronounsQuestion);
+    expect(modelWork.device).toHaveBeenCalledOnce();
+  });
+
+  it('explains withheld pronouns without claiming that the radio fill failed', async () => {
+    modelWork.sharing = false;
+    const { job, panel } = await mountWorkflow(false, true);
+    await act(async () => [...panel.querySelectorAll('button')].find((button) => button.textContent === 'Autofill')!.click());
+    await vi.waitFor(async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 25)); }); expect(panel.textContent).toContain('Voluntary-answer sharing is off'); }, { timeout: 5000 });
+    expect(job.querySelector('input[name="pronouns"]:checked')).toBeNull();
+    expect(panel.textContent).not.toContain('Some fields could not be completed automatically');
+    expect(modelWork.device).toHaveBeenCalledOnce();
+  });
+
   it('scans every question, makes one cloud generation, fills, and submits only on the separate click', async () => {
     modelWork.appCheck = true; modelWork.prepare.mockResolvedValue(false);
     const answerBatch = modelWork.cloud.getMockImplementation()!;
@@ -113,7 +160,7 @@ describe('complete contact autofill integration', () => {
     });
     const { job, panel, messages, session } = await mountWorkflow(true);
     await act(async () => panel.querySelector<HTMLInputElement>('.cloud-consent input')!.click());
-    await act(async () => [...panel.querySelectorAll('button')].find((button) => button.textContent === 'Scan and analyze with AI')!.click());
+    await act(async () => [...panel.querySelectorAll('button')].find((button) => button.textContent === 'Autofill')!.click());
     await act(async () => { await vi.waitFor(() => expect(modelWork.current, panel.textContent ?? '').toBeTruthy(), { timeout: 5000 }); await modelWork.current; });
     expect(modelWork.device).not.toHaveBeenCalled(); expect(modelWork.cloud).toHaveBeenCalledOnce();
     const cloudData = JSON.parse(modelWork.cloud.mock.calls[0][0].split('DATA:\n')[1]);
@@ -121,10 +168,10 @@ describe('complete contact autofill integration', () => {
     expect(cloudData.fields).toHaveLength(13);
     expect(cloudData.profile.fullName).toBe('Riley Example');
     expect(cloudData.job.description).toContain('fixture job context');
-    expect(panel.textContent).toContain('Attempted: cloud');
+    await vi.waitFor(async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 25)); }); expect(panel.textContent).toContain('Autofilled 13 fields'); }, { timeout: 5000 });
+    expect(panel.querySelector('[role="alert"]')).toBeNull();
+    expect(panel.textContent).not.toContain('Review answers');
     const submit = [...panel.querySelectorAll('button')].find((button) => button.textContent === 'Submit application')!;
-    expect(submit.disabled).toBe(true);
-    await act(async () => [...panel.querySelectorAll('button')].find((button) => button.textContent === 'Fill prepared answers')!.click());
     await act(async () => { await modelWork.fill; });
     expect(modelWork.submit).not.toHaveBeenCalled();
     expect(submit.disabled, panel.textContent ?? '').toBe(false);
@@ -141,18 +188,18 @@ describe('complete contact autofill integration', () => {
 
   it('fills the complete AI plan through real controlled inputs while reporting a missing required essay', async () => {
     const { job, panel, messages } = await mountWorkflow();
-    const scan = [...panel.querySelectorAll('button')].find((button) => button.textContent === 'Scan and analyze with AI')!;
+    const scan = [...panel.querySelectorAll('button')].find((button) => button.textContent === 'Autofill')!;
     await act(async () => scan.click());
     await act(async () => { await vi.waitFor(() => expect(modelWork.current, panel.textContent ?? '').toBeTruthy(), { timeout: 5000 }); await modelWork.current; });
-    const partial = [...panel.querySelectorAll('button')].find((button) => button.textContent === 'Fill prepared answers' && !button.disabled)!;
-    expect(partial).toBeTruthy(); expect(partial.disabled, panel.textContent ?? '').toBe(false);
-    await act(async () => partial.click());
     await act(async () => { await vi.waitFor(() => expect(modelWork.fill).toBeTruthy(), { timeout: 5000 }); expect(await modelWork.fill).toMatchObject({ filled: 10, failed: [] }); });
     const accepted = JSON.parse(job.querySelector('output')!.textContent!);
     expect(accepted).toMatchObject({ 'Full name': 'Riley Example', 'First name': 'Riley', 'Last name': 'Example', Email: 'riley@example.test', Phone: '+15550101234', 'Zip code': '60601', LinkedIn: 'https://linkedin.com/in/riley-example' });
     expect(job.querySelector('textarea')!.value).toBe('');
     expect(JSON.parse(job.querySelector('output[aria-label="Accepted choice values"]')!.textContent!)).toEqual({ gender: 'Man', veteran: 'none', arrangement: 'Hybrid' });
-    expect(panel.textContent).toContain('Verified 10 fields');
+    await vi.waitFor(async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 25)); }); expect(panel.textContent).toContain('Autofilled 10 fields'); }, { timeout: 5000 });
+    expect(job.querySelectorAll('[data-applyai-unanswered-note]')).toHaveLength(0);
+    expect(panel.querySelector('[aria-label="Questions needing attention"]')!.textContent).toContain('Why are you interested?');
+    expect(panel.querySelector('[role="alert"]')).toBeNull();
     expect(messages.filter((message: any) => message.type === 'APPLYAI_FILL_FIELDS')).toHaveLength(1);
     expect(modelWork.submit).not.toHaveBeenCalled();
   });

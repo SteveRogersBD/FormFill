@@ -8,6 +8,9 @@ import { firebaseAppCheckReady } from './firebase';
 import { completeJobContext, hostPermissionPattern, type ApplicationScan } from './applicationPage';
 import { applicationFingerprint, clearWorkspace, loadWorkspace, prepareFill, saveWorkspace } from './applicationWorkspace';
 import type { AppCheckDebugDetails } from './appCheckDebug';
+import { matchQuestion } from './questions';
+
+type UnansweredQuestion = { id: string; label: string; reason: string; frameId?: number };
 
 async function getActiveApplicationTab() {
   const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
@@ -75,21 +78,21 @@ async function rescanApplicationFrames(tabId: number, previous: ApplicationScan)
   return { ...previous, fields: frames.flatMap(({ frameId, scan }) => scan.fields.map((field) => ({ ...field, id: `frame-${frameId}-${field.id}`, frameId, frameFieldId: field.id }))) };
 }
 
-async function markUnansweredOnPage(tabId: number, fields: ApplicationScan['fields'], unanswered: ApplicationScan['fields']) {
+async function markUnansweredOnPage(tabId: number, fields: ApplicationScan['fields'], unanswered: (ApplicationScan['fields'][number] & { reason: string })[]) {
   const frames = new Set([...fields, ...unanswered].map((field) => field.frameId ?? 0));
   if (!frames.size) frames.add(0);
-  const unresolvedByFrame = new Map<number, { id: string; label: string }[]>();
+  const unresolvedByFrame = new Map<number, UnansweredQuestion[]>();
   for (const field of unanswered) {
     const frameId = field.frameId ?? 0;
-    unresolvedByFrame.set(frameId, [...(unresolvedByFrame.get(frameId) ?? []), { id: field.frameFieldId ?? field.id, label: field.label }]);
+    unresolvedByFrame.set(frameId, [...(unresolvedByFrame.get(frameId) ?? []), { id: field.frameFieldId ?? field.id, label: field.label, reason: field.reason }]);
   }
   const results = await Promise.all([...frames].map(async (frameId) => {
     try {
-      const response = await chrome.tabs.sendMessage(tabId, { type: 'APPLYAI_MARK_UNANSWERED', fields: unresolvedByFrame.get(frameId) ?? [] }, { frameId }) as { marked?: boolean };
-      return response?.marked === true;
-    } catch { return false; }
+      const response = await chrome.tabs.sendMessage(tabId, { type: 'APPLYAI_MARK_UNANSWERED', fields: unresolvedByFrame.get(frameId) ?? [] }, { frameId }) as { marked?: boolean; fields?: UnansweredQuestion[] };
+      return { marked: response?.marked === true, fields: (response?.fields ?? unresolvedByFrame.get(frameId) ?? []).map((field) => ({ ...field, frameId })) };
+    } catch { return { marked: false, fields: (unresolvedByFrame.get(frameId) ?? []).map((field) => ({ ...field, frameId })) }; }
   }));
-  return results.every(Boolean);
+  return { marked: results.every((result) => result.marked), fields: results.flatMap((result) => result.fields) };
 }
 
 export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Promise<void> }) {
@@ -105,6 +108,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [unanswered, setUnanswered] = useState<UnansweredQuestion[]>([]);
   const [filled, setFilled] = useState(false);
   const [submissionRequested, setSubmissionRequested] = useState(false);
   const [cloudConsent, setCloudConsent] = useState(false);
@@ -168,6 +172,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     let cancelled = false;
     operation.current += 1;
     setRestored(false); setScan(null); setPlan(null); setValues({}); setConfirmed({}); setManualDone({}); setOutcomes({}); setCloudConsent(false); setBusy(false); setStale(false); setSubmissionRequested(false); setFilled(false); editedFields.current.clear();
+    setUnanswered([]);
     void loadWorkspace(user.uid).then((workspace) => {
       if (cancelled || !workspace) return;
       setScan(workspace.scan); setPlan(workspace.plan); setValues(workspace.values); setConfirmed(workspace.confirmed); setManualDone(workspace.manualDone); setOutcomes(workspace.outcomes); setCompany(workspace.company); setRole(workspace.role);
@@ -189,6 +194,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     operation.current += 1;
     setScan(null); setPlan(null); setValues({}); setConfirmed({}); setManualDone({}); setOutcomes({}); setStale(false); editedFields.current.clear();
     setSubmissionRequested(false); setFilled(false);
+    setUnanswered([]);
     await clearWorkspace(user.uid);
     setNotice('Temporary application discarded.');
   };
@@ -197,7 +203,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     const uid = user.uid;
     const token = ++operation.current;
     setBusy(true); setError(''); setNotice(''); setFilled(false);
-    setConfirmed({}); setOutcomes({}); setStale(false);
+    setConfirmed({}); setOutcomes({}); setStale(false); setUnanswered([]);
     try {
       const tab = await getActiveApplicationTab();
       if (!tab.hasSiteAccess) {
@@ -214,12 +220,14 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
       }
       if ('permissionOrigin' in attempt) throw new Error('The application needs access to another page frame. Allow the Chrome permission request and press Autofill again.');
       const [latestProfile, latestPreferences] = await Promise.all([loadProfile(uid).catch(() => { setError('Saved profile details could not be loaded. You can still autofill using the profile facts already loaded.'); return null; }), loadPreferences(uid).catch(() => { setError('Saved standing answers could not be loaded. Available profile facts can still be used.'); return null; })]);
-      const currentProfile = latestProfile ?? emptyProfile();
-      const currentPreferences = latestPreferences ?? emptyPreferences();
+      const currentProfile = latestProfile ?? profile;
+      const currentPreferences = latestPreferences ?? preferences;
       setProfile(currentProfile); setPreferences(currentPreferences);
-      const application = await completeJobContext(attempt.scan);
+      let application = await completeJobContext(attempt.scan);
       if (token !== operation.current || owner.current !== uid) return;
       const sameApplication = scan?.url === application.url && scan?.tabId === application.tabId;
+      // Keep a reviewed JD when this page cannot supply it on a subsequent scan.
+      if (sameApplication && !application.description?.trim() && scan?.description?.trim()) application = { ...application, description: scan.description, contextWarning: undefined };
       if (!sameApplication) { editedFields.current.clear(); setSubmissionRequested(false); }
       setScan(application); setPlan(null); setManualDone({});
       const nextCompany = application.company || (application.platform === 'greenhouse' ? '' : new URL(application.url).hostname.replace(/^www\./, '').split('.')[0] ?? '');
@@ -237,12 +245,12 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
       const analyzed = await analyze(application, currentProfile, currentPreferences);
       if (!analyzed || token !== operation.current || owner.current !== uid) return;
       const answerValues = Object.fromEntries(analyzed.entries.map((entry) => [entry.fieldId, entry.value]));
-      await fillApplication(tab.id, application, analyzed, answerValues, currentProfile, token, uid);
+      await fillApplication(tab.id, application, analyzed, answerValues, currentProfile, currentPreferences, token, uid);
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not autofill this page. Try again.'); }
     finally { setBusy(false); }
   };
 
-  const fillApplication = async (tabId: number, application: ApplicationScan, applicationPlan: PlannerResult, answerValues: Record<string, string>, currentProfile: ResumeProfile, token: number, uid: string) => {
+  const fillApplication = async (tabId: number, application: ApplicationScan, applicationPlan: PlannerResult, answerValues: Record<string, string>, currentProfile: ResumeProfile, currentPreferences: Preferences, token: number, uid: string) => {
     const targetTab = await chrome.tabs.get(tabId);
     if (targetTab.url !== application.url) throw new Error('The application page changed while answers were being prepared. Press Autofill again on the job application.');
     const before = await rescanApplicationFrames(tabId, application);
@@ -298,15 +306,27 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
       if (outcomeMap[field.id] === 'failed' || outcomeMap[field.id] === 'skipped') return true;
       if (field.currentValue?.trim()) return false;
       return !(field.type === 'checkbox' && outcomeMap[field.id] === 'verified');
+    }).map((field) => {
+      const target = prepared.targets.find((target) => target.field.id === field.id);
+      const originalId = target?.originalId ?? field.id;
+      const entry = applicationPlan.entries.find((entry) => entry.fieldId === originalId);
+      const reason = outcomeMap[originalId] === 'failed' ? 'An answer was prepared, but the page did not accept or confirm it. Please complete this control on the page.'
+        : prepared.skipped.find((item) => item.fieldId === originalId)?.reason
+          || (matchQuestion(field.label)?.sensitivity === 'eeo' && !currentPreferences.eeoOptIn ? 'Voluntary-answer sharing is off. Enable it in your profile to use saved pronouns or demographic answers, or answer directly on the page.' : entry?.reason)
+          || 'No answer was prepared for this question. Complete it on the page or add the missing fact to your profile.';
+      return { ...field, reason };
     });
-    const markingsApplied = await markUnansweredOnPage(tabId, after.fields, unresolved);
+    const markings = await markUnansweredOnPage(tabId, after.fields, unresolved);
+    setUnanswered(markings.fields);
     const changed = applicationFingerprint(after) !== applicationFingerprint(before);
     setStale(changed);
-    if (failedCount || prepared.skipped.length || resumeError || transportErrors.length || !markingsApplied) {
-      setError('Some fields could not be completed automatically. Review the highlighted fields on the application page.');
-    }
+    const details = [resumeError, ...transportErrors, ...applicationPlan.warnings];
+    if (failedCount) details.push(`${failedCount} control(s) rejected an answer or could not be verified.`);
+    if (prepared.skipped.length) details.push(`${prepared.skipped.length} prepared answer(s) no longer matched a current control.`);
+    if (!markings.marked) details.push('Answers were filled, but page highlighting was unavailable. Refresh the application page after reloading the extension.');
+    if (details.length) setError([...new Set(details)].join(' '));
     const resultText = filledCount ? `Autofilled ${filledCount} field${filledCount === 1 ? '' : 's'}.` : 'No fields could be filled automatically.';
-    const unresolvedText = unresolved.length ? ` ${unresolved.length} unanswered field${unresolved.length === 1 ? ' is' : 's are'} highlighted on the application page.` : ' All scanned fields have answers.';
+    const unresolvedText = markings.fields.length ? ` ${markings.fields.length} question${markings.fields.length === 1 ? ' needs' : 's need'} attention${markings.marked ? ' (outlined on the page)' : ''}.` : ' All scanned questions are resolved.';
     const changedText = changed ? ' New questions appeared; press Autofill again to scan them.' : '';
     setNotice(`${resultText}${unresolvedText}${changedText}`);
   };
@@ -386,6 +406,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     <header className="panel-header"><a className="brand" href="dashboard.html" target="_blank"><span className="brand-mark small">A</span><span>apply<span className="brand-accent">ai</span></span></a><a className="button quiet compact" href="dashboard.html" target="_blank">{profile.updatedAt ? 'Edit profile' : 'Set up profile'}</a><button className="button quiet compact" onClick={async () => { await discard(); await onLogout(); }}>Sign out</button></header>
     <section className="panel-intro"><p className="eyebrow">APPLICATION ASSISTANT</p><h1>Let’s fill this out.</h1><p className="muted">Your profile stays yours. You choose what gets filled.</p></section>
     {error && <div className="notice error compact-notice" role="alert">{error}</div>}{notice && <div className="notice success compact-notice" role="status">{notice}</div>}
+    {unanswered.length > 0 && <details className="notice info compact-notice" aria-label="Questions needing attention"><summary>{unanswered.length} unresolved question{unanswered.length === 1 ? '' : 's'}</summary><ul>{unanswered.map((field) => <li key={`${field.frameId ?? 0}-${field.id}`}><strong>{field.label}</strong><p className="field-hint">{field.reason}</p></li>)}</ul></details>}
     {!loading && !profile.updatedAt && <div className="notice info compact-notice">You can scan questions without a resume or saved profile. Add or enter your details to answer missing questions. After saving a profile, <button className="text-button" onClick={refreshProfile}>refresh the profile here</button>.</div>}
     <div className="ai-settings">
       <label className="cloud-consent"><input type="checkbox" checked={cloudConsent} disabled={busy || !firebaseAppCheckReady} onChange={(event) => setCloudConsent(event.target.checked)} /> Allow cloud AI for this application. This sends all questions and options, the full job description, nonempty dashboard profile facts (including contact details), and saved answers allowed by your sharing settings to Firebase AI Logic. Resume text is not sent.</label>
