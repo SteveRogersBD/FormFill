@@ -1,0 +1,20 @@
+# Try ApplyAI
+
+This package is ready to run. Firebase and AI are already configured; you do not need API keys, Firebase Console access, Node.js, or a Python server.
+
+1. Extract the ZIP and keep the extracted folder on your computer.
+2. Open `chrome://extensions` in desktop Chrome and enable **Developer mode**.
+3. Click **Load unpacked** and select the extracted `dist` folder containing `manifest.json`.
+4. Open ApplyAI from Chrome's Extensions menu and sign in with your Google account.
+5. Add and review your profile, resume, and standing answers in the dashboard.
+6. Open a job application and click the ApplyAI toolbar icon. Approve access to that job site when Chrome asks.
+7. Enable **Allow cloud AI** if you want to send your application context to Gemini, then click **Scan and analyze with AI**.
+8. Review all answers and any missing facts, then click **Fill prepared answers**. Check the filled application on the job site. Submission is a separate action.
+
+App Check registration is already included for this private demo. No copy-token or Firebase setup step is needed. If a connection fails, use **Check AI connection** and share its error message with the demo organizer.
+
+If a job description or resume text was not extracted, paste it under **Job and resume context** and analyze again. Questions needing facts you have not supplied are flagged for your input. Resume uploads and cover letters may need manual completion on the application page.
+
+For an update, replace the files in the same extracted `dist` folder, then click **Reload** on ApplyAI in `chrome://extensions`.
+
+This is a private hackathon demo build containing a development App Check credential. Share it directly with judges; do not publish the ZIP or its compiled files. The organizer can revoke that credential after judging.
