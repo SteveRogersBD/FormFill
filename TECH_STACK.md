@@ -9,10 +9,10 @@
 | UI | React + Vite | Sign-in, resume upload, editable profile dashboard, side panel, review and history |
 | Styling | CSS | UI components and layout |
 | Form access | Chrome content scripts + DOM APIs | Detect, inspect and fill application fields on user activation |
-| Workflow | LangGraph.js + LangChain Core runnables | Coordinate saved facts, local AI, approved cloud AI and review |
-| Hybrid AI | Firebase AI Logic | Generate locally first, then resolve remaining questions in approved cloud AI |
+| Workflow | LangGraph.js + LangChain Core runnables | Prepare full context, select one provider, generate once, validate and review |
+| Hybrid AI | Firebase AI Logic | Select a capable device or approved cloud model before one generation |
 | On-device model | Firebase AI Logic `ONLY_ON_DEVICE`, Chrome capacity measurement | Private semantic matching and grounded drafting |
-| Cloud model | Gemini via Firebase AI Logic | Resolve questions left unanswered by local AI |
+| Cloud model | Gemini via Firebase AI Logic | Prepare the entire answer plan when selected before generation |
 | Validation | Zod | Validate extracted profile and AI output schemas |
 | Resume parsing | PDF.js (`pdfjs-dist`) | Extract text from uploaded PDF |
 | Cloud file storage | Google Cloud Storage for Firebase | Store original resume PDFs in user-scoped paths |
@@ -40,14 +40,14 @@ Use a grounded workflow:
 1. Extract PDF text with PDF.js, then structure it into profile fields; use AI for interpretation when useful, not for reading raw PDF bytes.
 2. Show extracted fields in the dashboard and require user review/correction before treating them as verified facts.
 3. Inspect supported application fields using DOM metadata, not screenshots.
-4. Match known fields to the reviewed profile using deterministic rules first.
-5. Retrieve relevant resume evidence or approved answers for ambiguous and open-ended fields.
-6. Use the on-device model for structured, evidence-grounded mappings or drafts when available; cloud inference requires explanation and explicit consent.
+4. Assemble every question, full JD, full resume, reviewed profile and permitted standing answers.
+5. Select one provider that can handle the complete prompt and response schema.
+6. Generate one complete plan with final answers, exact options and source references; missing facts need applicant input. Cloud inference requires explicit consent.
 7. Validate output against the expected schema and allowed field IDs, then fill or flag fields for review.
 
 Cover-letter drafts use the pasted job description and relevant reviewed career facts. Exclude direct contact details, reject ungrounded claims, and require review before writing the draft into the page. Cloud cover-letter generation has its own consent step.
 
-Exact facts such as name, email, phone, university, and graduation date should use direct profile lookup. Start with structured metadata and local keyword retrieval; a vector database is not required for the prototype. Never invent facts or execute model-generated code. Use typed output contracts; do not depend on native on-device function calling.
+Dashboard facts and complete resume text supply the model context for names, contact information, education and career narratives. The planner no longer chooses answers through local keyword lookup. A vector database is not required for this workflow. Never invent facts or execute model-generated code. Use typed output contracts; do not depend on native on-device function calling.
 
 ## Hybrid inference policy
 
@@ -70,9 +70,9 @@ Exact facts such as name, email, phone, university, and graduation date should u
 
 - The application planner runs in the extension using `src/plannerGraph.ts`, with Firebase AI Logic on-device and cloud adapters in `src/plannerModel.ts` and fact/evidence validation in `src/planner.ts`. No custom backend is required. The Python session API remains a separate prototype.
 - Build sign-in, PDF upload, profile extraction/review/dashboard, and a controlled test form before expanding platform coverage.
-- Device selection checks Prompt API availability and measures the complete request and response schema against session capacity, with output reserve. Unready or too-small device models route to approved cloud before generation. Missing or invalid local answers and local failures continue once to approved cloud AI. Earlier saved and accepted local answers remain fixed; neither model retries automatically. Live availability still needs verification on the target Chrome/Firebase installation.
+- Device selection checks Prompt API availability and measures the complete request and response schema against session capacity, with output reserve. Unready or too-small device models route to approved cloud before generation. Only the selected provider generates. Failures and incomplete results require explicit reanalysis or applicant input. Applicant edits and page answers remain fixed. An opt-in live test verifies all Apex question results and local control filling with a real Gemini request.
 - `src/applicationWorkspace.ts` validates account-scoped Chrome session snapshots, serializes writes, restores edits/approvals/context and submission-request state, and checks required-answer readiness. Filling compares stable question snapshots and verifies accepted widget state. The separate Submit application action rechecks current answers and form validity, targets one identifiable final submit button, and requires site confirmation before recording success.
-- Prompts include the full extracted JD and resume, reviewed profile and permitted standing facts. Saved EEO facts require sharing opt-in. Factual values resolve from saved keys; drafts and semantic option mappings require review.
+- Prompts include the full extracted JD and resume, reviewed profile and permitted standing facts. Saved EEO facts require sharing opt-in. AI returns final values with supporting context references. Invalid choices and unsupported evidence are rejected, and missing or duplicate results are reported. The complete plan and question coverage persist in temporary session memory for review.
 - Verify App Check and Firestore/Storage rules in the target extension deployment before enabling cloud features.
 - Pin dependencies at implementation time. Keep the AI provider behind a typed interface so the workflow can be tested without a live model.
 
