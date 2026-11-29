@@ -170,6 +170,7 @@ describe('AI side panel workflow', () => {
     mocks.preferences.mockRejectedValue({ code: 'permission-denied' });
     mocks.profile.mockResolvedValue({ ...emptyProfile(), fullName: 'Riley Example', email: 'riley@example.test', updatedAt: 1 });
     const fields = [{ id: 'name', label: 'Full name', type: 'text', required: true, options: [], selector: '' }, { id: 'essay', label: 'Why interested?', type: 'textarea', required: true, options: [], selector: '' }];
+    mocks.plan.mockResolvedValue({ entries: [{ fieldId: 'frame-0-name', value: 'Riley Example', status: 'needs_review', source: 'IN_CLOUD', evidence: ['profile.fullName'], reason: 'From supplied profile context.', requiresConfirmation: true }, { fieldId: 'frame-0-essay', value: '', status: 'needs_user', source: 'IN_CLOUD', evidence: [], reason: 'Full JD required.', requiresConfirmation: false }], attempts: ['IN_CLOUD'], warnings: [] });
     mocks.message.mockImplementation(async (_tab: number, message: { type: string }) => message.type === 'APPLYAI_SCAN_FIELDS' ? { ...application, description: '', fields } : { filled: 1, failed: [] });
     await act(async () => button('Scan and analyze with AI').click());
     expect(host.textContent).toContain('Profile details are still available');
