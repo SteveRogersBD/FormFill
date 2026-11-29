@@ -80,7 +80,7 @@ export async function planApplication(input: PlannerInput, progress?: (message: 
       const provider = (globalThis as typeof globalThis & { LanguageModel?: DeviceProvider }).LanguageModel;
       if (!provider || await deadline(provider.availability(options), 5_000) !== 'available') return false;
       // This preflight measures the full request plus output schema without generating.
-      // Never silently shorten the JD, resume or questions to fit a smaller model.
+      // Never silently shorten the JD, dashboard profile or questions to fit a smaller model.
       const controller = new AbortController();
       try { session = await deadline(provider.create({ ...options, signal: controller.signal }), 25_000); }
       catch (error) { controller.abort(); throw error; }
