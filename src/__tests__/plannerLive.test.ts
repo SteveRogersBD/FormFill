@@ -49,6 +49,7 @@ it.skipIf(env.APPLYAI_LIVE_AI !== '1')('returns a complete real Gemini plan for 
     }, { prepareDevice: async () => false, device: vi.fn(), cloud });
     expect(cloud).toHaveBeenCalledOnce();
     const proposals = parseProposals(raw);
+    console.info('Synthetic live answer evidence:', proposals.map(({ fieldId, kind, keys, draft, option }) => ({ question: scan.fields.find((field) => field.id === fieldId)?.label, kind, keys, draft, option })));
     expect(proposals).toHaveLength(scan.fields.length);
     expect(new Set(proposals.map((answer) => answer.fieldId))).toEqual(new Set(scan.fields.map((field) => field.id)));
     expect(result.warnings).toEqual([]);
