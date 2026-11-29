@@ -200,11 +200,15 @@ export function parseProposals(text: string) {
 }
 
 export function makePlannerPrompt(input: PlannerInput, targetIds = input.fields.map((field) => field.id), entries = savedPlan(input)): string {
-  const facts = Object.fromEntries(PROFILE_FIELDS.flatMap(({ key }) => {
+  const profileFacts: [ProfileField, string | string[]][] = [];
+  for (const { key } of PROFILE_FIELDS) {
     const value = profileFieldValue(input.profile, key);
-    const compact = Array.isArray(value) ? value.filter((item) => item.trim()) : value.trim();
-    return Array.isArray(compact) ? compact.length ? [[key, compact]] : [] : compact ? [[key, compact]] : [];
-  }));
+    if (Array.isArray(value)) {
+      const compact = value.filter((item) => item.trim());
+      if (compact.length) profileFacts.push([key, compact]);
+    } else if (value.trim()) profileFacts.push([key, value.trim()]);
+  }
+  const facts = Object.fromEntries(profileFacts);
   const preferences = Object.fromEntries(PREFERENCE_FIELDS.flatMap(({ key }) => {
     const value = eeoKeys.has(key) && !input.preferences.eeoOptIn ? '' : preferenceAnswer(input.preferences[key]);
     return value ? [[key, value]] : [];
