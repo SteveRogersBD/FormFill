@@ -6,6 +6,7 @@ dist/
 *.tsbuildinfo
 .firebase/
 screenshots/
+releases/
 sa_creds.json
 
 # python service
