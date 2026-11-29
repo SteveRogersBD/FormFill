@@ -4,7 +4,7 @@ import type { DetectedField } from './fields';
 import { canPlan, fitsControl, type PlannerResult } from './planner';
 
 export interface ApplicationWorkspace {
-  version: 1;
+  version: 2;
   uid: string;
   tabId: number;
   scan: ApplicationScan;
@@ -15,8 +15,6 @@ export interface ApplicationWorkspace {
   edited: string[];
   company: string;
   role: string;
-  resumeText: string;
-  resumePath?: string;
   outcomes: Record<string, 'verified' | 'failed' | 'skipped'>;
   submissionRequested?: boolean;
   updatedAt: number;
@@ -24,10 +22,10 @@ export interface ApplicationWorkspace {
 
 const fieldSchema = z.object({ id: z.string(), label: z.string(), type: z.string(), required: z.boolean(), options: z.array(z.string()), selector: z.string(), frameId: z.number().optional(), frameFieldId: z.string().optional(), description: z.string().optional(), section: z.string().optional(), currentValue: z.string().optional(), maxLength: z.number().optional(), min: z.string().optional(), max: z.string().optional(), pattern: z.string().optional() });
 const workspaceSchema = z.object({
-  version: z.literal(1), uid: z.string(), tabId: z.number(), updatedAt: z.number(),
+  version: z.literal(2), uid: z.string(), tabId: z.number(), updatedAt: z.number(),
   scan: z.object({ fields: z.array(fieldSchema).max(200), title: z.string(), url: z.string().url(), platform: z.enum(['standard', 'greenhouse']), company: z.string(), role: z.string(), description: z.string().optional(), jobUrl: z.string().optional(), contextWarning: z.string().optional(), tabId: z.number().optional(), applicationFrameOrigins: z.array(z.string()).optional() }),
   plan: z.object({ entries: z.array(z.object({ fieldId: z.string(), value: z.string(), status: z.enum(['ready', 'needs_review', 'needs_user', 'manual']), source: z.enum(['saved', 'user', 'ON_DEVICE', 'IN_CLOUD']), evidence: z.array(z.string()), reason: z.string(), requiresConfirmation: z.boolean() })), warnings: z.array(z.string()), attempts: z.array(z.enum(['ON_DEVICE', 'IN_CLOUD'])), coverage: z.object({ sent: z.number().int().nonnegative(), returned: z.number().int().nonnegative() }).optional() }).nullable(),
-  values: z.record(z.string(), z.string()), confirmed: z.record(z.string(), z.boolean()), manualDone: z.record(z.string(), z.boolean()), edited: z.array(z.string()), company: z.string(), role: z.string(), resumeText: z.string(), resumePath: z.string().optional(), outcomes: z.record(z.string(), z.enum(['verified', 'failed', 'skipped'])), submissionRequested: z.boolean().optional(),
+  values: z.record(z.string(), z.string()), confirmed: z.record(z.string(), z.boolean()), manualDone: z.record(z.string(), z.boolean()), edited: z.array(z.string()), company: z.string(), role: z.string(), outcomes: z.record(z.string(), z.enum(['verified', 'failed', 'skipped'])), submissionRequested: z.boolean().optional(),
 });
 let writes: Promise<unknown> = Promise.resolve();
 
@@ -49,8 +47,20 @@ export async function loadWorkspace(uid: string): Promise<ApplicationWorkspace |
   const key = `applyAiWorkspace:${uid}`;
   const data = await chrome.storage.session.get(key);
   const parsed = workspaceSchema.safeParse(data[key]);
-  if (!parsed.success || parsed.data.uid !== uid) return null;
-  return parsed.data;
+  if (parsed.success && parsed.data.uid === uid) return parsed.data;
+  const legacy = data[key];
+  if (legacy && typeof legacy === 'object' && !Array.isArray(legacy) && (legacy as Record<string, unknown>).version === 1 && (legacy as Record<string, unknown>).uid === uid) {
+    const migrated = { ...(legacy as Record<string, unknown>), version: 2, plan: null };
+    delete migrated.resumeText;
+    delete migrated.resumePath;
+    const compatible = workspaceSchema.safeParse(migrated);
+    if (compatible.success) {
+      await saveWorkspace(compatible.data);
+      return compatible.data;
+    }
+  }
+  if (data[key] !== undefined) await chrome.storage.session.remove(key);
+  return null;
 }
 
 export function clearWorkspace(uid: string): Promise<void> {
