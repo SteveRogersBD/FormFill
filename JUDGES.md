@@ -13,7 +13,7 @@ This package is ready to run. Firebase and AI are already configured; you do not
 
 App Check registration is already included for this private demo. No copy-token or Firebase setup step is needed. If a connection fails, use **Check AI connection** and share its error message with the demo organizer.
 
-If a job description or resume text was not extracted, paste it under **Job and resume context** and analyze again. Questions needing facts you have not supplied are flagged for your input. Resume uploads and cover letters may need manual completion on the application page.
+If the job description was not extracted, paste it under **Job and profile context** and analyze again. Keep career facts such as work history, skills and projects in your dashboard profile; application AI uses those reviewed facts and does not send resume text. Questions needing facts you have not supplied are flagged for your input. A saved PDF is used only for a resume-upload field; cover letters and other uploads may need manual completion on the application page.
 
 For an update, replace the files in the same extracted `dist` folder, then click **Reload** on ApplyAI in `chrome://extensions`.
 
