@@ -109,6 +109,8 @@ The scanner supports accessible native controls and Ashby question containers, Y
 
 For cloud AI, register the web app with Firebase App Check and configure its reCAPTCHA v3 site key as `VITE_FIREBASE_APPCHECK_SITE_KEY`. For local development only, set `VITE_FIREBASE_APPCHECK_DEBUG=true`, run the extension, and register the generated debug token in Firebase App Check. Never ship the debug setting or token.
 
+To reuse a registration across unpacked reinstalls, set `VITE_FIREBASE_APPCHECK_DEBUG_TOKEN` in ignored `.env.local` to one registered token. Debug builds pass that string to Firebase before App Check initializes and the copy button returns that configured token. With this setting blank, Firebase uses its browser-stored token as before. Keep the resulting debug bundle private: the token is embedded in the built extension. For ordinary updates, rebuild and click **Reload** on the existing extension in `chrome://extensions`, using the same `dist` directory. Reinstalling is unnecessary.
+
 Unpacked extension development uses an App Check custom provider while debug mode is enabled. Firebase still exchanges the registered debug token with its App Check service; the custom provider prevents reCAPTCHA's remote script from loading inside the extension, where Manifest V3 blocks it. If the console reports a rejected debug token, register that extension's token under **Firebase Console → App Check → your web app → Manage debug tokens**, then reload. Keep the token private. Turning debug mode off for a public extension release requires an extension-compatible production attestation flow; direct reCAPTCHA initialization is for hosted web pages.
 
 
