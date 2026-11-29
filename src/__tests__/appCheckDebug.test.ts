@@ -9,6 +9,7 @@ const transaction = vi.fn();
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv('VITE_FIREBASE_APPCHECK_DEBUG', 'true');
+  vi.stubEnv('VITE_FIREBASE_APPCHECK_DEBUG_TOKEN', '');
   vi.stubEnv('VITE_FIREBASE_PROJECT_ID', 'fixture-project');
   vi.stubEnv('VITE_FIREBASE_APP_ID', 'fixture-web-app');
   delete (globalThis as any).FIREBASE_APPCHECK_DEBUG_TOKEN;
@@ -27,6 +28,11 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); delete (globalThis as any).FIREBASE_APPCHECK_DEBUG_TOKEN; });
 
 describe('extension debug-token copying', () => {
+  it('returns the configured token even when IndexedDB is empty or holds an older token', async () => {
+    vi.stubEnv('VITE_FIREBASE_APPCHECK_DEBUG_TOKEN', ' fixed-development-token ');
+    expect((await getAppCheckDebugDetails()).token).toBe('fixed-development-token');
+    expect(indexedDB.open).not.toHaveBeenCalled();
+  });
   it('reads the SDK token without replacing it and identifies the correct app', async () => {
     expect(await getAppCheckDebugDetails()).toEqual({ token: 'fixture-debug-secret', projectId: 'fixture-project', appId: 'fixture-web-app', consoleUrl: 'https://console.firebase.google.com/project/fixture-project/appcheck/apps?selectedAppId=fixture-web-app' });
     expect(indexedDB.open).toHaveBeenCalledWith('firebase-app-check-database');
