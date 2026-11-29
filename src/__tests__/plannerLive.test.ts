@@ -54,6 +54,23 @@ it.skipIf(env.APPLYAI_LIVE_AI !== '1')('returns a complete real Gemini plan for 
     expect(result.warnings).toEqual([]);
     expect(result.entries.filter((entry) => entry.status !== 'manual').map((entry) => ({ question: scan.fields.find((field) => field.id === entry.fieldId)?.label, value: entry.value, reason: entry.reason }))).toEqual(expect.arrayContaining([expect.objectContaining({ question: 'Gender', value: 'Male' }), expect.objectContaining({ question: 'Race', value: 'Asian (Not Hispanic or Latino)' }), expect.objectContaining({ question: 'Veteran Status', value: 'I am not a protected veteran' })]));
     expect(result.entries.filter((entry) => entry.status !== 'manual' && !entry.value).map((entry) => ({ label: scan.fields.find((field) => field.id === entry.fieldId)?.label, reason: entry.reason }))).toEqual([]);
+    expect(result.coverage).toEqual({ sent: 15, returned: 15 });
+    // Reproduce the site's selection handlers in the local fixture, without submitting to an employer.
+    const location = document.querySelector<HTMLInputElement>('[role="combobox"]')!;
+    location.addEventListener('input', () => {
+      const list = document.createElement('div'); list.setAttribute('role', 'listbox');
+      const option = document.createElement('div'); option.setAttribute('role', 'option'); option.textContent = 'Chicago, Illinois, United States';
+      option.addEventListener('click', () => { location.value = option.textContent!; location.setAttribute('aria-expanded', 'false'); list.remove(); });
+      list.append(option); document.body.append(list); location.setAttribute('aria-expanded', 'true');
+    });
+    const buttons = [...document.querySelectorAll<HTMLElement>('.ashby-application-form-input-yesno button')];
+    buttons.forEach((button) => button.addEventListener('click', () => buttons.forEach((peer) => peer.setAttribute('aria-pressed', String(peer === button)))));
+    vi.stubGlobal('CSS', { escape: (value: string) => value });
+    const values = Object.fromEntries(result.entries.filter((entry) => entry.value).map((entry) => [entry.fieldId, entry.value]));
+    const filled = await new Promise((resolve) => listener({ type: 'APPLYAI_FILL_FIELDS', values }, {}, resolve));
+    expect(filled).toMatchObject({ filled: 13, failed: [] });
+    expect([...document.querySelectorAll<HTMLInputElement>('input[type="radio"]:checked')].map((radio) => radio.labels?.[0].textContent)).toEqual(['Male', 'Asian (Not Hispanic or Latino)', 'I am not a protected veteran']);
+    expect(buttons.find((button) => button.getAttribute('aria-pressed') === 'true')?.textContent).toBe('No');
     console.info(`Live Gemini verification: ${scan.fields.length} questions sent, ${proposals.length} results received, ${result.entries.filter((entry) => entry.value).length} answers, ${result.entries.filter((entry) => entry.status === 'manual').length} manual uploads/cover letters.`);
   } finally { await deleteApp(app); vi.unstubAllGlobals(); }
 }, 120_000);
