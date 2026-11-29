@@ -1,11 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { canPlan, savedPlan, type PlannerResult } from './planner';
+import { canPlan, type PlannerResult } from './planner';
 import type { User } from 'firebase/auth';
-import { findProfileValue } from './fields';
 import { getResumeAttachment, getResumeText, listApplications, loadPreferences, loadProfile, saveApplication, updateApplication, type ApplicationRecord } from './data';
 import { emptyProfile, PROFILE_FIELDS, type ResumeProfile } from './profile';
 import { emptyPreferences, PREFERENCE_FIELDS, type Preferences } from './preferences';
-import { matchQuestion, questionAnswer } from './questions';
 import { firebaseAppCheckReady } from './firebase';
 import { completeJobContext, hostPermissionPattern, type ApplicationScan } from './applicationPage';
 import { applicationFingerprint, applicationReadiness, clearWorkspace, loadWorkspace, prepareFill, saveWorkspace } from './applicationWorkspace';
@@ -34,11 +32,6 @@ async function scanFrame(tabId: number, frameId: number): Promise<ApplicationSca
 }
 
 type ScanAttempt = { scan: ApplicationScan } | { permissionOrigin: string };
-
-function savedAnswer(label: string, profile: ResumeProfile, preferences: Preferences) {
-  const question = matchQuestion(label);
-  return question ? questionAnswer(question, preferences) : findProfileValue(label, profile) ?? '';
-}
 
 function evidenceLabel(path: string) {
   const [section, key] = path.split('.');
@@ -158,7 +151,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     if (token !== operation.current || owner.current !== uid) return;
     const result = await planApplication(input, (message) => { if (token === operation.current && owner.current === uid) setNotice(message); });
     if (token !== operation.current || owner.current !== uid) return;
-    if (!input.draftsAllowed) result.warnings.push('Saved facts and AI field matching are available. Add the full job description and resume text before drafting written answers.');
+    if (!input.draftsAllowed) result.warnings.push('AI can answer factual questions from the supplied profile context. Add the full job description and resume text before drafting written answers.');
     setPlan(result);
     setValues((current) => ({ ...current, ...Object.fromEntries(result.entries.filter((entry) => !editedFields.current.has(entry.fieldId)).map((entry) => [entry.fieldId, entry.value])) }));
     setConfirmed({});
@@ -218,12 +211,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     setNotice('Temporary application discarded.');
   };
 
-  const answerFor = useCallback((label: string) => {
-    // A taxonomy hit is authoritative: an open-ended question must not be answered with a
-    // profile list just because no standing answer exists yet.
-    return savedAnswer(label, profile, preferences);
-  }, [preferences, profile]);
-  const suggestions = useMemo(() => scan?.fields.map((field) => ({ field, suggested: answerFor(field.label) })) ?? [], [scan, answerFor]);
+  const suggestions = useMemo(() => scan?.fields.map((field) => ({ field, suggested: values[field.id] ?? '' })) ?? [], [scan, values]);
   const scanPage = async () => {
     const uid = user.uid;
     const token = ++operation.current;
@@ -260,8 +248,8 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
       setScan(result); setResumeText(fullResumeText); resumeSource.current = currentProfile.resumePath; setPlan(null); setManualDone({});
       setCompany(result.company || (result.platform === 'greenhouse' ? '' : new URL(result.url).hostname.replace(/^www\./, '').split('.')[0] ?? ''));
       setRole(result.role || result.title);
-      setValues((current) => Object.fromEntries(result.fields.map((field) => [field.id, editedFields.current.has(field.id) ? current[field.id] ?? '' : field.currentValue || savedAnswer(field.label, currentProfile, currentPreferences)])));
-      await saveWorkspace({ version: 1, uid, tabId: tab.id, scan: result, plan: null, values: Object.fromEntries(result.fields.map((field) => [field.id, editedFields.current.has(field.id) ? values[field.id] ?? '' : field.currentValue || savedAnswer(field.label, currentProfile, currentPreferences)])), confirmed: {}, manualDone: {}, edited: [...editedFields.current], company: result.company, role: result.role, resumeText: fullResumeText, resumePath: currentProfile.resumePath, outcomes: {}, submissionRequested: sameApplication && submissionRequested, updatedAt: Date.now() }).catch(() => setError('Could not save the temporary workspace. Keep this panel open.'));
+      setValues((current) => Object.fromEntries(result.fields.map((field) => [field.id, editedFields.current.has(field.id) ? current[field.id] ?? '' : field.currentValue || ''])));
+      await saveWorkspace({ version: 1, uid, tabId: tab.id, scan: result, plan: null, values: Object.fromEntries(result.fields.map((field) => [field.id, editedFields.current.has(field.id) ? values[field.id] ?? '' : field.currentValue || ''])), confirmed: {}, manualDone: {}, edited: [...editedFields.current], company: result.company, role: result.role, resumeText: fullResumeText, resumePath: currentProfile.resumePath, outcomes: {}, submissionRequested: sameApplication && submissionRequested, updatedAt: Date.now() }).catch(() => setError('Could not save the temporary workspace. Keep this panel open.'));
       if (token !== operation.current || owner.current !== uid) return;
       const pageType = result.platform === 'greenhouse' ? ' on this Greenhouse application' : '';
       setNotice(result.fields.length ? `Found ${result.fields.length} fields${pageType}. Review the suggestions before filling.` : 'No supported form fields were found on this page.');
@@ -462,8 +450,8 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
         {field.description && <p className="field-hint">{field.description}</p>}<p className="field-hint">{outcomes[field.id] === 'verified' ? 'Filled and verified' : outcomes[field.id] === 'skipped' ? 'Left unchanged: the answer is invalid or this control changed' : outcomes[field.id] === 'failed' ? 'Could not verify on the page — review this control' : readiness.find((item) => item.fieldId === field.id)?.status}</p>
         {['radio', 'select', 'select-one', 'choice'].includes(field.type) && field.options.length > 0 ? <select id={`answer-${field.id}`} disabled={busy} value={values[field.id] ?? ''} onChange={(event) => editAnswer(field.id, event.target.value)}><option value="">Choose an option</option>{field.options.map((option) => <option key={option}>{option}</option>)}</select>
           : field.type === 'checkbox' ? <select id={`answer-${field.id}`} disabled={busy} value={values[field.id] ?? ''} onChange={(event) => editAnswer(field.id, event.target.value)}><option value="">Leave unchanged</option><option value="true">Check this box</option><option value="false">Leave unchecked</option></select>
-          : field.type === 'textarea' ? <textarea id={`answer-${field.id}`} rows={4} value={values[field.id] ?? ''} disabled={unsupported || busy} onChange={(event) => editAnswer(field.id, event.target.value)} placeholder={unsupported ? 'Review on the page' : suggested ? 'Suggested from your profile' : 'No saved answer'} />
-          : <input id={`answer-${field.id}`} value={values[field.id] ?? ''} disabled={unsupported || busy} onChange={(event) => editAnswer(field.id, event.target.value)} placeholder={unsupported ? 'Review on the page' : suggested ? 'Suggested from your profile' : 'No saved answer'} />}
+          : field.type === 'textarea' ? <textarea id={`answer-${field.id}`} rows={4} value={values[field.id] ?? ''} disabled={unsupported || busy} onChange={(event) => editAnswer(field.id, event.target.value)} placeholder={unsupported ? 'Review on the page' : suggested ? 'Prepared AI answer' : 'Enter a missing answer'} />
+          : <input id={`answer-${field.id}`} value={values[field.id] ?? ''} disabled={unsupported || busy} onChange={(event) => editAnswer(field.id, event.target.value)} placeholder={unsupported ? 'Review on the page' : suggested ? 'Prepared AI answer' : 'Enter a missing answer'} />}
         {planned && <p className="field-hint">{editedFields.current.has(field.id) ? 'Edited by you.' : planned.reason}{planned.evidence.length > 0 && !editedFields.current.has(field.id) ? ` Source: ${planned.evidence.map(evidenceLabel).join(', ')}` : ''}</p>}
         {unsupported && <label className="confirm-sensitive"><input type="checkbox" disabled={busy} checked={Boolean(manualDone[field.id])} onChange={(event) => setManualDone((current) => ({ ...current, [field.id]: event.target.checked }))} /> I completed this control on the application page.</label>}
         {unsupported && <span className="field-hint">{field.type === 'file'
@@ -471,7 +459,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
           : 'This field type needs your attention on the page.'}</span>}
         {!suggested && !values[field.id] && !unsupported && <span className="field-hint">Add a missing fact in your <a href="dashboard.html" target="_blank">profile or standing answers ↗</a>, or type an answer here.</span>}
       </div>;
-    })}</div><button className="button secondary wide ai-button" onClick={reanalyze} disabled={busy || stale}>Analyze answers again</button><p className="field-hint">Analyzing again checks saved answers, then on-device AI, then cloud AI for remaining answerable questions. Your edited answers stay fixed.</p><button className="button primary wide fill-button" onClick={() => { void fillPage(); }} disabled={busy || stale || blockers > 0 || preparedCount === 0}>{busy ? 'Working…' : 'Fill prepared answers'}</button>{blockers > 0 && <><p className="field-hint">{blockers} required question{blockers === 1 ? '' : 's'} still need an answer. You can fill the {preparedCount} prepared answer{preparedCount === 1 ? '' : 's'} now; unanswered questions will be left unchanged.</p><button className="button secondary wide" onClick={() => { void fillPage(true); }} disabled={busy || stale || preparedCount === 0}>Fill prepared answers</button></>}<p className="fine-print center">Filling does not submit. Use the separate Submit application button when you are ready.</p></section>}
+    })}</div><button className="button secondary wide ai-button" onClick={reanalyze} disabled={busy || stale}>Analyze answers again</button><p className="field-hint">Analyzing again sends every question, the full JD, resume and saved context in one AI request. Your edited answers stay fixed.</p><button className="button primary wide fill-button" onClick={() => { void fillPage(); }} disabled={busy || stale || blockers > 0 || preparedCount === 0}>{busy ? 'Working…' : 'Fill prepared answers'}</button>{blockers > 0 && <><p className="field-hint">{blockers} required question{blockers === 1 ? '' : 's'} still need an answer. You can fill the {preparedCount} prepared answer{preparedCount === 1 ? '' : 's'} now; unanswered questions will be left unchanged.</p><button className="button secondary wide" onClick={() => { void fillPage(true); }} disabled={busy || stale || preparedCount === 0}>Fill prepared answers</button></>}<p className="fine-print center">Filling does not submit. Use the separate Submit application button when you are ready.</p></section>}
     {scan && <section className="panel-section" aria-label="Submit reviewed application"><h2>Submit application</h2><p className="field-hint">Review the filled form on the job site. This button sends the application using that site’s final submit button.</p><button className="button primary wide" onClick={submitPage} disabled={busy || stale || !filled || blockers > 0 || submissionRequested || trackedApplication?.status === 'submitted'}>{submissionRequested ? 'Submission requested' : 'Submit application'}</button><p className="field-hint">Check the job site for confirmation before marking it submitted. Unsupported forms must be submitted directly on the site.</p></section>}
     {scan && <section className="confirm-card"><p className="eyebrow">{filled ? 'AFTER YOU SUBMIT' : 'APPLICATION TRACKING'}</p><h2>{filled ? 'Applied? Save it here.' : 'Submitted this application?'}</h2><label className="form-field"><span>Company</span><input value={company} onChange={(event) => setCompany(event.target.value)} /></label><label className="form-field"><span>Role</span><input value={role} onChange={(event) => setRole(event.target.value)} /></label><button className="button secondary wide" onClick={confirmSubmitted} disabled={busy || trackedApplication?.status === 'submitted'}>{trackedApplication?.status === 'submitted' ? 'Already saved as submitted' : trackedApplication ? 'Mark this application submitted' : 'I submitted this application'}</button></section>}
     <section className="panel-section recent-applications"><div className="panel-section-heading"><h2>Recent applications</h2><a href="dashboard.html" target="_blank">View all</a></div>{applications.length === 0 ? <p className="empty-state">Your confirmed applications will appear here.</p> : applications.slice(0, 3).map((application) => <div className="mini-application" key={application.id}><span>{application.role || application.company || 'Application'}</span><i>{application.status.replace('_', ' ')}</i></div>)}</section>
