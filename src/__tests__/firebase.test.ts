@@ -90,6 +90,7 @@ describe('App Check initialization', () => {
 
   it('keeps the configured reCAPTCHA provider for non-debug web builds', async () => {
     vi.stubEnv('VITE_FIREBASE_APPCHECK_DEBUG', 'false');
+    vi.stubEnv('VITE_FIREBASE_APPCHECK_DEBUG_TOKEN', 'ignored-development-token');
     const firebase = await import('../firebase');
     await firebase.getFirebaseServices();
     expect(mocks.recaptcha).toHaveBeenCalledWith('test-site-key');
