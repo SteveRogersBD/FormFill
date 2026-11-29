@@ -48,7 +48,7 @@ export const preferencesSchema = z.object({
   transgenderStatus: yesNoDecline,
   sexualOrientation: z.string().max(120).default(''),
   lgbtqIdentity: yesNoDecline,
-  raceEthnicity: z.string().max(120).default(''),
+  raceEthnicity: z.string().max(1000).default(''),
   hispanicLatino: yesNoDecline,
   veteranStatus: z.string().max(120).default(''),
   disabilityStatus: yesNoDecline,
