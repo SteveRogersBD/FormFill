@@ -16,82 +16,60 @@ const State = Annotation.Root({
   prompt: Annotation<string>(),
 });
 
-function unresolvedIds(input: PlannerInput, entries: PlanEntry[]) {
-  return entries.filter((entry) => !entry.value && canPlan(input.fields.find((field) => field.id === entry.fieldId)!)).map((entry) => entry.fieldId);
-}
-
 export async function runPlanner(input: PlannerInput, models: PlannerModels, progress: (message: string) => void = () => {}): Promise<PlannerResult> {
-  const chains = {
-    ON_DEVICE: RunnableLambda.from(models.device).pipe(RunnableLambda.from(parseProposals)),
-    IN_CLOUD: RunnableLambda.from(models.cloud).pipe(RunnableLambda.from(parseProposals)),
-  };
-  const infer = (source: InferenceSource) => async (state: typeof State.State) => {
-    progress(source === 'ON_DEVICE' ? 'Analyzing this application on your device…' : 'Analyzing unresolved questions in the approved cloud model…');
-    const targets = unresolvedIds(input, state.entries);
-    if (!targets.length) return {};
-    const attempts = [...state.attempts, source];
-    try {
-      const proposals = await chains[source].invoke(state.prompt, { runName: `ApplyAI ${source} plan` });
-      const entries = new Map(state.entries.map((entry) => [entry.fieldId, entry]));
-      const seen = new Set<string>();
-      for (const proposal of proposals) {
-        if (!targets.includes(proposal.fieldId) || seen.has(proposal.fieldId)) continue;
-        seen.add(proposal.fieldId);
-        const field = input.fields.find((item) => item.id === proposal.fieldId)!;
-        const accepted = validateProposal(proposal, field, input, source);
-        if (accepted) entries.set(proposal.fieldId, accepted);
-        else if (entries.get(proposal.fieldId)?.status === 'needs_user') {
-          entries.set(proposal.fieldId, { ...entries.get(proposal.fieldId)!, reason: proposal.kind === 'unknown' ? proposal.reason || 'Add the missing fact or answer this question yourself.' : 'The proposed answer could not be verified against your saved facts. Please answer or edit your profile.' });
-        }
-      }
-      for (const id of targets.filter((id) => !seen.has(id))) {
-        entries.set(id, { ...entries.get(id)!, reason: 'AI did not return an answer for this question. Enter the missing answer here.' });
-      }
-      return { entries: [...entries.values()], attempts };
-    } catch (reason) {
-      const setup = reason instanceof Error && reason.name === 'AISetupError' ? `${reason.message} ` : '';
-      return { attempts, warnings: [...state.warnings, `${setup}${source === 'ON_DEVICE' ? 'On-device' : 'Cloud'} AI failed or returned an invalid plan. Previously prepared answers remain available.${source === 'ON_DEVICE' && input.allowCloud ? ' Approved cloud AI will try the remaining questions.' : ' Enter missing answers yourself or use “Analyze answers again” to retry.'}`] };
-    }
-  };
   const graph = new StateGraph(State)
-    .addNode('saved_facts', () => {
-      progress('Loading reviewed facts and checking the form…');
-      return { entries: savedPlan(input), attempts: [], warnings: [] };
+    .addNode('prepare', () => {
+      progress('Preparing every question and the complete job, resume and profile context…');
+      const entries = savedPlan(input);
+      return { entries, prompt: makePlannerPrompt(input, input.fields.map((field) => field.id), entries), attempts: [], warnings: [] };
     })
     .addNode('select_provider', async (state) => {
-      const targets = unresolvedIds(input, state.entries);
-      if (!targets.length) return { source: null };
-      const prompt = makePlannerPrompt(input, targets, state.entries);
+      if (!input.fields.length) return { source: null };
       progress('Checking whether the complete application fits the on-device model…');
       let ready = false;
-      try { ready = await models.prepareDevice(prompt); } catch { /* Choose before any generation. */ }
-      if (ready) return { source: 'ON_DEVICE' as const, prompt };
-      if (input.allowCloud) return { source: 'IN_CLOUD' as const, prompt };
-      return { source: null, warnings: ['The on-device model is unavailable or cannot fit the complete application. Allow cloud AI and analyze again, or enter the missing answers yourself. No AI generation was made.'] };
+      try { ready = await models.prepareDevice(state.prompt); } catch { /* Select before generating. */ }
+      if (ready) return { source: 'ON_DEVICE' as const };
+      if (input.allowCloud) return { source: 'IN_CLOUD' as const };
+      return { source: null, warnings: ['No AI request was made. The complete application does not fit an available on-device model. Allow cloud AI and analyze again.'] };
     })
-    .addNode('on_device', infer('ON_DEVICE'))
-    .addNode('select_cloud', (state) => {
-      const targets = unresolvedIds(input, state.entries);
-      if (!targets.length) return { source: null };
-      if (input.allowCloud) return { source: 'IN_CLOUD' as const, prompt: makePlannerPrompt(input, targets, state.entries) };
-      if (state.warnings.length) return { source: null };
-      return { source: null, warnings: [...state.warnings, 'Some questions remain unanswered after on-device AI. Allow cloud AI and analyze again, or enter the missing answers yourself.'] };
+    .addNode('generate', async (state) => {
+      const source = state.source!;
+      progress(`Sending all ${input.fields.length} questions and complete context to ${source === 'ON_DEVICE' ? 'on-device' : 'cloud'} AI in one request…`);
+      try {
+        const chain = RunnableLambda.from(source === 'ON_DEVICE' ? models.device : models.cloud).pipe(RunnableLambda.from(parseProposals));
+        const proposals = await chain.invoke(state.prompt, { runName: 'ApplyAI complete application plan' });
+        const ids = new Set(input.fields.map((field) => field.id));
+        const counts = new Map<string, number>();
+        for (const proposal of proposals) counts.set(proposal.fieldId, (counts.get(proposal.fieldId) ?? 0) + 1);
+        const warnings: string[] = [];
+        if (proposals.some((proposal) => !ids.has(proposal.fieldId))) warnings.push('AI returned unknown question IDs. Those results were ignored.');
+        const entries = state.entries.map((entry) => {
+          const field = input.fields.find((field) => field.id === entry.fieldId)!;
+          const count = counts.get(entry.fieldId) ?? 0;
+          if (count !== 1) {
+            warnings.push(`${field.label}: AI ${count ? 'returned duplicate answers' : 'omitted this question'}. Review or enter this answer.`);
+            return { ...entry, reason: count ? 'AI returned conflicting duplicate results.' : 'AI did not return this question. Enter an answer or analyze again.' };
+          }
+          if (entry.value || !canPlan(field)) return entry;
+          const proposal = proposals.find((proposal) => proposal.fieldId === entry.fieldId)!;
+          return validateProposal(proposal, field, input, source) ?? {
+            ...entry, source, reason: proposal.kind === 'unknown' ? proposal.reason || 'Add the missing fact or answer this question yourself.' : 'The AI answer lacked supporting context or did not fit this control. Review and enter an answer.',
+          };
+        });
+        return { entries, warnings, attempts: [source] };
+      } catch (reason) {
+        const detail = reason instanceof Error && reason.name === 'AISetupError' ? `${reason.message} ` : '';
+        return { attempts: [source], warnings: [`${detail}AI failed or returned an invalid plan. No second generation was made. Your edited and existing application answers are preserved. Analyze again to retry or enter missing answers.`] };
+      }
     })
-    .addNode('cloud', infer('IN_CLOUD'))
-    .addNode('review', (state) => {
-      progress('Checking evidence and preparing answers for review…');
-      const warnings = [...state.warnings];
-      return { warnings };
-    })
-    .addEdge(START, 'saved_facts')
-    .addEdge('saved_facts', 'select_provider')
-    .addConditionalEdges('select_provider', (state) => state.source === 'ON_DEVICE' ? 'on_device' : state.source === 'IN_CLOUD' ? 'cloud' : 'review', ['on_device', 'cloud', 'review'])
-    .addEdge('on_device', 'select_cloud')
-    .addConditionalEdges('select_cloud', (state) => state.source === 'IN_CLOUD' ? 'cloud' : 'review', ['cloud', 'review'])
-    .addEdge('cloud', 'review')
+    .addNode('review', () => { progress('Checking evidence and preparing answers for review…'); return {}; })
+    .addEdge(START, 'prepare')
+    .addEdge('prepare', 'select_provider')
+    .addConditionalEdges('select_provider', (state) => state.source ? 'generate' : 'review', ['generate', 'review'])
+    .addEdge('generate', 'review')
     .addEdge('review', END)
     .compile();
-  // No remote checkpointer or tracing service: graph state stays in this panel session.
+  // Graph state and the complete answer plan stay in the panel's session workspace.
   const result = await graph.invoke({ input, entries: [], warnings: [], attempts: [], source: null, prompt: '' }, { recursionLimit: 10 });
   return { entries: result.entries, warnings: result.warnings, attempts: result.attempts };
 }
