@@ -101,30 +101,27 @@ async function mountWorkflow(withAiQuestions = false) {
 }
 
 describe('complete contact autofill integration', () => {
-  it('scans once, resolves database then local then cloud, fills, and submits only on the separate click', async () => {
-    modelWork.appCheck = true; modelWork.prepare.mockResolvedValue(true);
-    modelWork.device.mockImplementation(async (prompt: string) => {
-      const data = JSON.parse(prompt.split('DATA:\n')[1]);
-      const localId = data.fields.find((field: any) => field.label === 'Networking profile').id;
-      return JSON.stringify({ answers: [{ fieldId: localId, kind: 'profile', keys: ['linkedin'], draft: '', reason: 'Saved networking link.' }] });
-    });
+  it('scans every question, makes one cloud generation, fills, and submits only on the separate click', async () => {
+    modelWork.appCheck = true; modelWork.prepare.mockResolvedValue(false);
+    const answerBatch = modelWork.cloud.getMockImplementation()!;
     modelWork.cloud.mockImplementation(async (prompt: string) => {
       const data = JSON.parse(prompt.split('DATA:\n')[1]);
-      return JSON.stringify({ answers: data.targetIds.map((fieldId: string) => {
-        const field = data.fields.find((item: any) => item.id === fieldId);
-        return field.label === 'Mail routing code'
-          ? { fieldId, kind: 'profile', keys: ['postalCode'], draft: '', reason: 'Saved postal code.' }
-          : { fieldId, kind: 'draft', keys: ['skills'], draft: 'My TypeScript skills align with the role.', reason: 'Reviewed career evidence.' };
-      }) });
+      const batch = JSON.parse(await answerBatch(prompt));
+      const essay = batch.answers.find((answer: any) => data.fields.find((field: any) => field.id === answer.fieldId).label === 'Why are you interested?');
+      Object.assign(essay, { kind: 'answer', keys: ['profile.skills'], draft: 'My TypeScript skills align with the role.' });
+      return JSON.stringify(batch);
     });
     const { job, panel, messages, session } = await mountWorkflow(true);
     await act(async () => panel.querySelector<HTMLInputElement>('.cloud-consent input')!.click());
     await act(async () => [...panel.querySelectorAll('button')].find((button) => button.textContent === 'Scan and analyze with AI')!.click());
     await act(async () => { await vi.waitFor(() => expect(modelWork.current, panel.textContent ?? '').toBeTruthy(), { timeout: 5000 }); await modelWork.current; });
-    expect(modelWork.device).toHaveBeenCalledOnce(); expect(modelWork.cloud).toHaveBeenCalledOnce();
+    expect(modelWork.device).not.toHaveBeenCalled(); expect(modelWork.cloud).toHaveBeenCalledOnce();
     const cloudData = JSON.parse(modelWork.cloud.mock.calls[0][0].split('DATA:\n')[1]);
-    expect(cloudData.targetIds.map((id: string) => cloudData.fields.find((field: any) => field.id === id).label)).toEqual(['Why are you interested?', 'Mail routing code']);
-    expect(panel.textContent).toContain('Attempted: on-device → cloud');
+    expect(cloudData.targetIds).toEqual(cloudData.fields.map((field: any) => field.id));
+    expect(cloudData.fields).toHaveLength(13);
+    expect(cloudData.profile.fullName).toBe('Riley Example');
+    expect(cloudData.job.description).toContain('fixture job context');
+    expect(panel.textContent).toContain('Attempted: cloud');
     const submit = [...panel.querySelectorAll('button')].find((button) => button.textContent === 'Submit application')!;
     expect(submit.disabled).toBe(true);
     await act(async () => [...panel.querySelectorAll('button')].find((button) => button.textContent === 'Fill prepared answers')!.click());
@@ -139,10 +136,10 @@ describe('complete contact autofill integration', () => {
     expect(panel.textContent).toContain('Submission requested');
     expect(submit.disabled).toBe(true);
     expect((session.get('applyAiWorkspace:fixture-user') as any).submissionRequested).toBe(true);
-    expect(modelWork.device).toHaveBeenCalledOnce(); expect(modelWork.cloud).toHaveBeenCalledOnce();
+    expect(modelWork.device).not.toHaveBeenCalled(); expect(modelWork.cloud).toHaveBeenCalledOnce();
   }, 10000);
 
-  it('prepares saved facts through the real graph and fills real controlled inputs despite an unanswered required essay', async () => {
+  it('fills the complete AI plan through real controlled inputs while reporting a missing required essay', async () => {
     const { job, panel, messages } = await mountWorkflow();
     const scan = [...panel.querySelectorAll('button')].find((button) => button.textContent === 'Scan and analyze with AI')!;
     await act(async () => scan.click());
