@@ -12,6 +12,14 @@ function input(fields: DetectedField[], allowCloud = false): PlannerInput {
 const proposal = (fieldId: string, kind: Proposal['kind'], keys: string[], draft = ''): Proposal => ({ fieldId, kind, keys, draft, reason: 'Based on saved facts.' });
 const response = (...answers: Proposal[]) => JSON.stringify({ answers });
 
+it('withholds opted-out sensitive page values and incomplete-context career prose', () => {
+  const request = input([{ ...field('1', 'Gender', 'radio', ['Male', 'Female']), currentValue: 'Male' }]);
+  const data = JSON.parse(makePlannerPrompt(request).split('DATA:\n')[1]);
+  expect(data.fixedAnswers[0].value).not.toBe('Male');
+  request.draftsAllowed = false;
+  expect(validateProposal(proposal('2', 'answer', ['profile.skills'], 'I develop TypeScript tools.'), field('2', 'Share an example of relevant work', 'textarea'), request, 'IN_CLOUD')).toBeNull();
+});
+
 it('includes optional, manual and fixed questions with all control constraints in the same request', async () => {
   const fields = [field('1', 'Full name'), { ...field('2', 'Optional narrative', 'textarea'), required: false, maxLength: 400, description: 'Explain your experience', section: 'Career' }, field('3', 'Resume', 'file'), field('4', 'Cover letter', 'textarea')];
   const request = input(fields, true); request.fixedAnswers = { '1': 'Reviewed name' };
