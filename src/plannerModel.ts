@@ -6,7 +6,7 @@ import { proposalSchema, type PlannerInput } from './planner';
 
 const responseSchema = Schema.object({ properties: {
   answers: Schema.array({ items: Schema.object({ properties: {
-    fieldId: Schema.string(), kind: Schema.enumString({ enum: ['profile', 'preference', 'draft', 'unknown'] }),
+    fieldId: Schema.string(), kind: Schema.enumString({ enum: ['answer', 'profile', 'preference', 'draft', 'unknown'] }),
     keys: Schema.array({ items: Schema.string() }), draft: Schema.string(), option: Schema.string(), reason: Schema.string(),
   } }) }),
 } });
