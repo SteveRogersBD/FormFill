@@ -3,9 +3,9 @@ import { applicationReadiness, clearWorkspace, loadWorkspace, prepareFill, saveW
 
 const documents = new Map<string, unknown>();
 const workspace: ApplicationWorkspace = {
-  version: 1, uid: 'owner', tabId: 7, updatedAt: 1,
+  version: 2, uid: 'owner', tabId: 7, updatedAt: 1,
   scan: { fields: [{ id: 'name', label: 'Name', type: 'text', required: true, selector: '', options: [] }, { id: 'optional', label: 'Website', type: 'url', required: false, selector: '', options: [] }], title: 'Engineer', url: 'https://jobs.example.com/apply', platform: 'standard', company: 'Example', role: 'Engineer', description: 'Entire job description', tabId: 7 },
-  values: { name: 'Jordan' }, confirmed: {}, manualDone: {}, edited: ['name'], company: 'Example', role: 'Engineer', resumeText: 'Complete resume', plan: null, outcomes: { name: 'verified' },
+  values: { name: 'Jordan' }, confirmed: {}, manualDone: {}, edited: ['name'], company: 'Example', role: 'Engineer', plan: null, outcomes: { name: 'verified' },
 };
 beforeEach(() => {
   documents.clear();
@@ -18,14 +18,22 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('application staging workspace', () => {
-  it('restores complete question coverage with the temporary AI plan and full context', async () => {
+  it('restores complete question coverage with the temporary AI plan and job context', async () => {
     const plan = { entries: [{ fieldId: 'name', value: 'Jordan', status: 'needs_review' as const, source: 'IN_CLOUD' as const, evidence: ['profile.fullName'], reason: 'From supplied profile.', requiresConfirmation: true }], attempts: ['IN_CLOUD' as const], warnings: [], coverage: { sent: 2, returned: 2 } };
     await saveWorkspace({ ...workspace, plan });
     const restored = await loadWorkspace('owner');
     expect(restored?.plan).toEqual(plan);
     expect(restored?.scan.fields).toEqual(workspace.scan.fields);
     expect(restored?.scan.description).toBe(workspace.scan.description);
-    expect(restored?.resumeText).toBe(workspace.resumeText);
+  });
+  it('removes legacy resume text and invalidates plans generated from it while preserving edited answers', async () => {
+    const oldPlan = { entries: [], attempts: ['IN_CLOUD'], warnings: [] };
+    documents.set('applyAiWorkspace:owner', { ...workspace, version: 1, resumeText: 'PRIVATE OLD RESUME TEXT', resumePath: 'private/resume.pdf', plan: oldPlan });
+    const restored = await loadWorkspace('owner');
+    expect(restored).toMatchObject({ version: 2, values: { name: 'Jordan' }, edited: ['name'], plan: null });
+    expect(restored).not.toHaveProperty('resumeText');
+    expect(restored).not.toHaveProperty('resumePath');
+    expect(documents.get('applyAiWorkspace:owner')).not.toHaveProperty('resumeText');
   });
   it('keeps contact answers fillable when another dropdown changes its options', () => {
     const scan = { ...workspace.scan, fields: [...workspace.scan.fields, { id: 'choice', label: 'Preferred arrangement', type: 'select', required: true, selector: '', options: ['Remote', 'Hybrid'] }] };
