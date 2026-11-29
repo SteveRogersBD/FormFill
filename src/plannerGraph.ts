@@ -14,6 +14,7 @@ const State = Annotation.Root({
   attempts: Annotation<InferenceSource[]>(),
   source: Annotation<InferenceSource | null>(),
   prompt: Annotation<string>(),
+  returned: Annotation<number>(),
 });
 
 export async function runPlanner(input: PlannerInput, models: PlannerModels, progress: (message: string) => void = () => {}): Promise<PlannerResult> {
@@ -56,7 +57,7 @@ export async function runPlanner(input: PlannerInput, models: PlannerModels, pro
             ...entry, source, reason: proposal.kind === 'unknown' ? proposal.reason || 'Add the missing fact or answer this question yourself.' : 'The AI answer lacked supporting context or did not fit this control. Review and enter an answer.',
           };
         });
-        return { entries, warnings, attempts: [source] };
+        return { entries, warnings, attempts: [source], returned: [...ids].filter((id) => counts.get(id) === 1).length };
       } catch (reason) {
         const detail = reason instanceof Error && reason.name === 'AISetupError' ? `${reason.message} ` : '';
         return { attempts: [source], warnings: [`${detail}AI failed or returned an invalid plan. No second generation was made. Your edited and existing application answers are preserved. Analyze again to retry or enter missing answers.`] };
@@ -70,6 +71,6 @@ export async function runPlanner(input: PlannerInput, models: PlannerModels, pro
     .addEdge('review', END)
     .compile();
   // Graph state and the complete answer plan stay in the panel's session workspace.
-  const result = await graph.invoke({ input, entries: [], warnings: [], attempts: [], source: null, prompt: '' }, { recursionLimit: 10 });
-  return { entries: result.entries, warnings: result.warnings, attempts: result.attempts };
+  const result = await graph.invoke({ input, entries: [], warnings: [], attempts: [], source: null, prompt: '', returned: 0 }, { recursionLimit: 10 });
+  return { entries: result.entries, warnings: result.warnings, attempts: result.attempts, coverage: { sent: result.attempts.length ? input.fields.length : 0, returned: result.returned } };
 }
