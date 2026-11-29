@@ -13,39 +13,24 @@ const proposal = (fieldId: string, kind: Proposal['kind'], keys: string[], draft
 const response = (...answers: Proposal[]) => JSON.stringify({ answers });
 
 describe('application planning graph', () => {
-  it('resolves all three layers in order and protects earlier answers from later proposals', async () => {
-    const request = input([field('db', 'Email'), field('local', 'Networking profile'), field('cloud', 'Mail routing code'), field('unknown', 'Unfamiliar missing fact')], true);
-    const order: string[] = [];
-    const device = vi.fn().mockImplementation(async () => {
-      order.push('local');
-      return response(proposal('db', 'profile', ['city']), proposal('local', 'profile', ['linkedin']), proposal('cloud', 'profile', ['inventedKey']), proposal('unknown', 'unknown', []));
-    });
-    const cloud = vi.fn().mockImplementation(async () => {
-      order.push('cloud');
-      return response(proposal('db', 'profile', ['state']), proposal('local', 'profile', ['city']), proposal('cloud', 'profile', ['postalCode']), proposal('unknown', 'unknown', []));
-    });
-    const result = await runPlanner(request, { prepareDevice: async () => true, device, cloud });
-    expect(order).toEqual(['local', 'cloud']);
-    expect(result.attempts).toEqual(['ON_DEVICE', 'IN_CLOUD']);
-    expect(result.entries.map(({ value, source }) => [value, source])).toEqual([
-      ['jordan@example.com', 'saved'], ['https://linkedin.com/in/jordan', 'ON_DEVICE'], ['60601', 'IN_CLOUD'], ['', 'saved'],
-    ]);
-    const localData = JSON.parse(device.mock.calls[0][0].split('DATA:\n')[1]);
-    const cloudData = JSON.parse(cloud.mock.calls[0][0].split('DATA:\n')[1]);
-    expect(localData.targetIds).toEqual(['local', 'cloud', 'unknown']);
-    expect(cloudData.targetIds).toEqual(['cloud', 'unknown']);
-    expect(cloudData.fields).toHaveLength(4);
-    expect(cloudData.fixedAnswers.map(({ fieldId }: { fieldId: string }) => fieldId)).toEqual(['db', 'local']);
-    expect(device).toHaveBeenCalledOnce(); expect(cloud).toHaveBeenCalledOnce();
-  });
-
-  it('uses saved answers for equivalent dropdown and Yes/No option wording without AI', async () => {
-    const request = input([field('1', 'Gender', 'select', ['Man', 'Woman']), field('2', 'Country', 'select', ['USA', 'Canada']), field('3', 'Do you require sponsorship?', 'choice', ['Yes, I require sponsorship', 'No, I do not require sponsorship'])]);
-    request.profile.country = 'United States'; request.preferences.gender = 'Male'; request.preferences.eeoOptIn = true;
-    const prepareDevice = vi.fn(); const device = vi.fn(); const cloud = vi.fn();
-    const result = await runPlanner(request, { prepareDevice, device, cloud });
-    expect(result.entries.map((entry) => entry.value)).toEqual(['Man', 'USA', 'No, I do not require sponsorship']);
-    expect(prepareDevice).not.toHaveBeenCalled(); expect(device).not.toHaveBeenCalled(); expect(cloud).not.toHaveBeenCalled();
+  it('sends all fields to one provider even when saved facts cover the form', async () => {
+    const request = input([field('name', 'Full name'), field('email', 'Email'), field('gender', 'Gender', 'radio', ['Man', 'Woman'])], true);
+    request.preferences.gender = 'Male'; request.preferences.eeoOptIn = true;
+    const cloud = vi.fn().mockResolvedValue(response(
+      { ...proposal('name', 'answer', ['profile.fullName'], 'Jordan Lee') },
+      { ...proposal('email', 'answer', ['profile.email'], 'jordan@example.com') },
+      { ...proposal('gender', 'answer', ['preferences.gender']), option: 'Man' },
+    ));
+    const device = vi.fn();
+    const result = await runPlanner(request, { prepareDevice: async () => false, device, cloud });
+    expect(cloud).toHaveBeenCalledOnce(); expect(device).not.toHaveBeenCalled();
+    expect(result.attempts).toEqual(['IN_CLOUD']);
+    expect(result.entries.map((entry) => entry.value)).toEqual(['Jordan Lee', 'jordan@example.com', 'Man']);
+    expect(result.entries.every((entry) => entry.source === 'IN_CLOUD')).toBe(true);
+    const data = JSON.parse(cloud.mock.calls[0][0].split('DATA:\n')[1]);
+    expect(data.targetIds).toEqual(['name', 'email', 'gender']);
+    expect(data.fixedAnswers).toEqual([]);
+    expect(data.fields).toHaveLength(3);
   });
 
   it('maps factual answers with incomplete job context while withholding narrative drafts', async () => {
@@ -74,12 +59,12 @@ describe('application planning graph', () => {
     expect(data.resumeText).toBe(request.resumeText);
     expect(data.profile.projects).toEqual(request.profile.projects);
     expect(data.fields).toHaveLength(3);
-    expect(data.targetIds).toEqual(['2', '3']);
+    expect(data.targetIds).toEqual(['1', '2', '3']);
     expect(result.entries.slice(1).every((entry) => entry.value && entry.requiresConfirmation && entry.status === 'needs_review')).toBe(true);
     expect(device).toHaveBeenCalledOnce(); expect(cloud).not.toHaveBeenCalled();
   });
 
-  it('keeps manual edits fixed and passes omitted answers to approved cloud', async () => {
+  it('keeps manual edits fixed and reports omissions without another generation', async () => {
     const request = input([field('1', 'Preferred city'), field('2', 'Unfamiliar field')], true);
     request.fixedAnswers = { '1': 'My reviewed answer' };
     const device = vi.fn().mockResolvedValue(response(proposal('1', 'profile', ['state'])));
@@ -87,8 +72,8 @@ describe('application planning graph', () => {
     const result = await runPlanner(request, { prepareDevice: async () => true, device, cloud });
     expect(result.entries[0]).toMatchObject({ value: 'My reviewed answer', source: 'user' });
     expect(result.entries[1]).toMatchObject({ status: 'needs_user', value: '' });
-    expect(device).toHaveBeenCalledOnce(); expect(cloud).toHaveBeenCalledOnce();
-    expect(JSON.parse(cloud.mock.calls[0][0].split('DATA:\n')[1]).targetIds).toEqual(['2']);
+    expect(device).toHaveBeenCalledOnce(); expect(cloud).not.toHaveBeenCalled();
+    expect(result.warnings.join(' ')).toContain('omitted');
   });
 
   it('maps equivalent demographic option wording only from opted-in saved facts and holds it for review', () => {
@@ -100,24 +85,10 @@ describe('application planning graph', () => {
     expect(validateProposal(selected, control, request, 'ON_DEVICE')).toBeNull();
   });
 
-  it('skips all model work when saved facts cover the form', async () => {
-    const prepareDevice = vi.fn(); const device = vi.fn(); const cloud = vi.fn();
-    const result = await runPlanner(input([field('1', 'Email')], true), { prepareDevice, device, cloud });
-    expect(result.attempts).toEqual([]);
-    expect(prepareDevice).not.toHaveBeenCalled(); expect(device).not.toHaveBeenCalled(); expect(cloud).not.toHaveBeenCalled();
-  });
-  it('resolves both Illumio answers from dashboard preferences without model inference', () => {
-    const request = input([
-      field('1', 'Are you authorized to work lawfully in the country for the position in which you are applying?', 'choice', ['Yes', 'No']),
-      field('2', 'Will you now or in the future require Illumio to commence (‘sponsor’) an immigration case in order to employ you?', 'choice', ['Yes', 'No']),
-    ]);
-    request.preferences.workAuthorized = 'yes';
-    request.preferences.sponsorshipNowOrFuture = 'yes';
-    const entries = savedPlan(request);
-    expect(entries.map((entry) => [entry.value, entry.requiresConfirmation, entry.evidence])).toEqual([
-      ['Yes', true, ['preferences.workAuthorized']],
-      ['Yes', true, ['preferences.sponsorshipNowOrFuture']],
-    ]);
+  it('prepares no keyword answers and preserves only applicant edits and page values', () => {
+    const request = input([field('1', 'Email'), { ...field('2', 'Location'), currentValue: 'Existing city' }, field('3', 'Custom question')]);
+    request.fixedAnswers = { '3': 'Explicit answer' };
+    expect(savedPlan(request).map((entry) => entry.value)).toEqual(['', 'Existing city', 'Explicit answer']);
   });
   it('runs real LangGraph nodes and maps unfamiliar labels to existing facts on device', async () => {
     const request = input([field('1', 'Where should we consider you based?'), field('2', 'Professional networking page'), field('3', 'Mail routing code')]);
@@ -133,34 +104,34 @@ describe('application planning graph', () => {
 
   it('chooses approved cloud before generation and preserves fixed saved answers', async () => {
     const device = vi.fn();
-    const cloud = vi.fn().mockResolvedValue(response(proposal('1', 'profile', ['state']), proposal('2', 'profile', ['postalCode'])));
+    const cloud = vi.fn().mockResolvedValue(response(proposal('1', 'profile', ['email']), proposal('2', 'profile', ['postalCode'])));
     const result = await runPlanner(input([field('1', 'Email'), field('2', 'Mail routing code')], true), { prepareDevice: async () => false, device, cloud });
     expect(result.attempts).toEqual(['IN_CLOUD']);
     expect(device).not.toHaveBeenCalled();
     expect(cloud).toHaveBeenCalledOnce();
-    expect(result.entries.map((entry) => [entry.value, entry.source])).toEqual([['jordan@example.com', 'saved'], ['60601', 'IN_CLOUD']]);
+    expect(result.entries.map((entry) => [entry.value, entry.source])).toEqual([['jordan@example.com', 'IN_CLOUD'], ['60601', 'IN_CLOUD']]);
     const data = JSON.parse(cloud.mock.calls[0][0].split('DATA:\n')[1]);
-    expect(data.targetIds).toEqual(['2']);
-    expect(data.fixedAnswers).toContainEqual(expect.objectContaining({ fieldId: '1', value: 'jordan@example.com', fixed: true }));
+    expect(data.targetIds).toEqual(['1', '2']);
+    expect(data.fixedAnswers).toEqual([]);
     expect(data.fields).toHaveLength(2);
   });
 
   it('never calls the cloud without approval, even after local failure', async () => {
     const cloud = vi.fn();
     const result = await runPlanner(input([field('1', 'Email'), field('2', 'Unfamiliar question')]), { prepareDevice: async () => true, device: vi.fn().mockRejectedValue(new Error('unavailable')), cloud });
-    expect(result.entries[0].value).toBe('jordan@example.com');
+    expect(result.entries[0].value).toBe('');
     expect(result.entries[1].status).toBe('needs_user');
     expect(result.warnings).toHaveLength(1);
     expect(cloud).not.toHaveBeenCalled();
   });
 
-  it('continues to approved cloud after invalid local JSON and preserves saved answers if both fail', async () => {
+  it('does not generate again after invalid local JSON', async () => {
     const cloud = vi.fn().mockRejectedValue(new Error('offline'));
     const result = await runPlanner(input([field('1', 'Email'), field('2', 'Unknown')], true), { prepareDevice: async () => true, device: vi.fn().mockResolvedValue('not JSON'), cloud });
-    expect(cloud).toHaveBeenCalledOnce();
-    expect(result.entries[0].value).toBe('jordan@example.com');
-    expect(result.attempts).toEqual(['ON_DEVICE', 'IN_CLOUD']);
-    expect(result.warnings).toHaveLength(2);
+    expect(cloud).not.toHaveBeenCalled();
+    expect(result.entries[0].value).toBe('');
+    expect(result.attempts).toEqual(['ON_DEVICE']);
+    expect(result.warnings).toHaveLength(1);
   });
 
   it('does not call cloud when the local plan resolves all answerable fields', async () => {
