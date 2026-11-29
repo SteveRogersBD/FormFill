@@ -19,7 +19,7 @@ function PreferenceControl({ field, value, onChange }: { field: PreferenceField;
     const setSelected = (next: string[]) => onChange(next.length ? JSON.stringify(next) : '');
     const toggle = (answer: string, checked: boolean) => {
       if (answer === CUSTOM_PREFERENCE_OPTION) {
-        setSelected(checked ? [...selected.filter((item) => !customAnswers.includes(item)), withCustomPreferenceAnswer('')] : selected.filter((item) => !customAnswers.includes(item)));
+        setSelected(checked ? [...selected.filter((item) => item !== 'decline' && !customAnswers.includes(item)), withCustomPreferenceAnswer('')] : selected.filter((item) => !customAnswers.includes(item)));
         return;
       }
       if (answer === 'decline') { setSelected(checked ? ['decline'] : selected.filter((item) => item !== 'decline')); return; }
