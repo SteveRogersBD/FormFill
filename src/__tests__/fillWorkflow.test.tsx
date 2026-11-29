@@ -16,7 +16,7 @@ const anchorQuestion = 'We work from our offices on Mondays, Tuesdays, and Thurs
 vi.mock('../firebase', () => ({ get firebaseAppCheckReady() { return modelWork.appCheck; } }));
 vi.mock('../data', () => ({
   loadProfile: async () => ({ ...emptyProfile(), updatedAt: 1, fullName: 'Riley Example', email: 'riley@example.test', phone: '+15550101234', postalCode: '60601', linkedin: 'https://linkedin.com/in/riley-example', skills: ['TypeScript'] }),
-  loadPreferences: async () => ({ ...emptyPreferences(), eeoOptIn: modelWork.sharing, pronouns: 'He/Him', gender: 'Male', veteranStatus: 'I am not a veteran', remotePreference: 'hybrid' }), listApplications: async () => [], getResumeAttachment: vi.fn(), saveApplication: vi.fn(), updateApplication: vi.fn(),
+  loadPreferences: async () => ({ ...emptyPreferences(), requiredOfficeAttendance: 'yes', willingToRelocateUS: 'yes', eeoOptIn: modelWork.sharing, pronouns: 'He/Him', gender: 'Male', veteranStatus: 'I am not a veteran', remotePreference: 'hybrid' }), listApplications: async () => [], getResumeAttachment: vi.fn(), saveApplication: vi.fn(), updateApplication: vi.fn(),
 }));
 vi.mock('../plannerModel', async () => {
   const { runPlanner } = await import('../plannerGraph');
@@ -35,7 +35,7 @@ beforeEach(() => {
       Email: ['riley@example.test', 'profile.email'], Phone: ['+15550101234', 'profile.phone'], 'Zip code': ['60601', 'profile.postalCode'],
       LinkedIn: ['https://linkedin.com/in/riley-example', 'profile.linkedin'], Gender: ['Man', 'preferences.gender'], 'Veteran status': ['I am not a veteran', 'preferences.veteranStatus'],
       'Preferred work arrangement': ['Hybrid', 'preferences.remotePreference'], 'Networking profile': ['https://linkedin.com/in/riley-example', 'profile.linkedin'], 'Mail routing code': ['60601', 'profile.postalCode'],
-      [anchorQuestion]: ['Yes', 'preferences.remotePreference'],
+      [anchorQuestion]: ['Yes', 'preferences.requiredOfficeAttendance'],
     };
     if (data.preferences.pronouns) answers[pronounsQuestion] = ['He/Him', 'preferences.pronouns'];
     return JSON.stringify({ answers: data.fields.map((field: any) => {

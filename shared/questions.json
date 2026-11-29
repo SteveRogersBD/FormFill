@@ -292,6 +292,20 @@
     ]
   },
   {
+    "id": "requiredOfficeAttendance",
+    "label": "Can you attend the office on the employer's required days?",
+    "fieldType": "yesno",
+    "answerFrom": "preferences",
+    "prefKey": "requiredOfficeAttendance",
+    "sensitivity": "standard",
+    "patterns": [
+      "\\banchor days\\b",
+      "\\b(commit|able|willing|can you)\\b.{0,90}\\b(attend|work|working|come|be)\\b.{0,70}\\b(office|offices|in person|on site)\\b",
+      "\\b(required|mandatory) office (attendance|days|schedule)\\b"
+    ],
+    "negative": ["\\b(sponsor|citizen|disabilit|work authoriz)\\b"]
+  },
+  {
     "id": "willingToRelocate",
     "label": "Are you willing to relocate?",
     "fieldType": "yesno",

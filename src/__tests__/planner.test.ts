@@ -12,6 +12,46 @@ function input(fields: DetectedField[], allowCloud = false): PlannerInput {
 const proposal = (fieldId: string, kind: Proposal['kind'], keys: string[], draft = ''): Proposal => ({ fieldId, kind, keys, draft, reason: 'Based on saved facts.' });
 const response = (...answers: Proposal[]) => JSON.stringify({ answers });
 
+describe('saved logistics defaults', () => {
+  const office = field('office', 'We work from our offices on Mondays, Tuesdays, and Thursdays (Anchor Days). If you need an accommodation, we’ll partner with you and explore reasonable options consistent with applicable law. Are you able to commit to working from one of our offices on Anchor Days each week?', 'choice', ['Yes', 'No']);
+  const relocation = field('move', 'This role requires that you are willing to relocate to one of the following locations New York, NY, USA or San Francisco, CA, USA. Please confirm that you are willing to relocate for this role?', 'choice', ['Yes', 'No']);
+  it('passes both saved defaults in the single request and accepts automatic Yes answers', async () => {
+    const request = input([office, relocation], true);
+    request.preferences.requiredOfficeAttendance = 'yes';
+    request.preferences.willingToRelocateUS = 'yes';
+    const cloud = vi.fn().mockResolvedValue(response(proposal('office', 'answer', ['preferences.requiredOfficeAttendance'], 'Yes'), { ...proposal('move', 'answer', ['preferences.willingToRelocateUS'], 'Yes'), relocationCountry: 'US' }));
+    const plan = await runPlanner(request, { prepareDevice: async () => false, device: vi.fn(), cloud });
+    expect(plan.entries.every((entry) => entry.value === 'Yes' && entry.status === 'ready' && !entry.requiresConfirmation)).toBe(true);
+    const prompt = cloud.mock.calls[0][0];
+    expect(JSON.parse(prompt.split('DATA:\n')[1]).preferences).toMatchObject({ requiredOfficeAttendance: 'Yes', willingToRelocateUS: 'Yes' });
+    expect(prompt).toContain('Anchor Days');
+    expect(prompt).toContain('destination is outside the US or unclear');
+    expect(cloud).toHaveBeenCalledOnce();
+  });
+  it('requires a saved preference and rejects an answer contradicting it', () => {
+    const request = input([office]);
+    const answer = proposal('office', 'answer', ['preferences.requiredOfficeAttendance'], 'Yes');
+    expect(validateProposal(answer, office, request, 'IN_CLOUD')).toBeNull();
+    request.preferences.requiredOfficeAttendance = 'no';
+    expect(validateProposal(answer, office, request, 'IN_CLOUD')).toBeNull();
+    expect(validateProposal({ ...answer, draft: 'No' }, office, request, 'IN_CLOUD')).toMatchObject({ value: 'No', status: 'ready', requiresConfirmation: false });
+  });
+  it('requires a US destination before applying the domestic relocation default', () => {
+    const request = input([relocation]); request.preferences.willingToRelocateUS = 'yes';
+    const answer = proposal('move', 'answer', ['preferences.willingToRelocateUS'], 'Yes');
+    expect(validateProposal(answer, relocation, request, 'IN_CLOUD')).toBeNull();
+    expect(validateProposal({ ...answer, relocationCountry: 'CA' }, relocation, request, 'IN_CLOUD')).toBeNull();
+    expect(validateProposal({ ...answer, relocationCountry: 'US' }, relocation, request, 'IN_CLOUD')).toMatchObject({ value: 'Yes', status: 'ready' });
+  });
+  it('rejects logistics preferences as evidence for eligibility, demographics or an unrelated preference', () => {
+    const request = input([]); request.preferences.requiredOfficeAttendance = 'yes'; request.preferences.willingToRelocateUS = 'yes';
+    for (const label of ['Do you require sponsorship?', 'Are you authorized to work lawfully?', 'Do you have a disability?', 'Are you a citizen of the United States?', 'Do you prefer remote work?']) {
+      const control = field('other', label, 'choice', ['Yes', 'No']);
+      for (const key of ['requiredOfficeAttendance', 'willingToRelocateUS']) expect(validateProposal(proposal('other', 'answer', [`preferences.${key}`], 'Yes'), control, request, 'IN_CLOUD')).toBeNull();
+    }
+  });
+});
+
 it('withholds opted-out sensitive page values and incomplete-context career prose', () => {
   const request = input([{ ...field('1', 'Gender', 'radio', ['Male', 'Female']), currentValue: 'Male' }]);
   const data = JSON.parse(makePlannerPrompt(request).split('DATA:\n')[1]);

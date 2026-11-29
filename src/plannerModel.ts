@@ -7,8 +7,8 @@ import { proposalSchema, type PlannerInput } from './planner';
 export const responseSchema = Schema.object({ properties: {
   answers: Schema.array({ items: Schema.object({ properties: {
     fieldId: Schema.string(), kind: Schema.enumString({ enum: ['answer', 'unknown'] }),
-    keys: Schema.array({ items: Schema.string() }), draft: Schema.string(), option: Schema.string(), reason: Schema.string(),
-  } }) }),
+    keys: Schema.array({ items: Schema.string() }), draft: Schema.string(), option: Schema.string(), reason: Schema.string(), relocationCountry: Schema.string(),
+  }, optionalProperties: ['relocationCountry'] }) }),
 } });
 
 function deadline<T>(work: Promise<T>, ms: number): Promise<T> {
