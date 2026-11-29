@@ -12,6 +12,18 @@ function input(fields: DetectedField[], allowCloud = false): PlannerInput {
 const proposal = (fieldId: string, kind: Proposal['kind'], keys: string[], draft = ''): Proposal => ({ fieldId, kind, keys, draft, reason: 'Based on saved facts.' });
 const response = (...answers: Proposal[]) => JSON.stringify({ answers });
 
+it('reports missing, duplicate and unknown IDs without losing the complete workspace', async () => {
+  const request = input([field('1', 'Email'), field('2', 'Full name'), field('3', 'Resume', 'file')], true);
+  const cloud = vi.fn().mockResolvedValue(response(proposal('1', 'profile', ['email']), proposal('1', 'profile', ['city']), proposal('foreign', 'unknown', [])));
+  const result = await runPlanner(request, { prepareDevice: async () => false, device: vi.fn(), cloud });
+  expect(result.entries).toHaveLength(3);
+  expect(result.entries[0]).toMatchObject({ value: '', status: 'needs_user', reason: expect.stringContaining('duplicate') });
+  expect(result.entries[1]).toMatchObject({ value: '', status: 'needs_user', reason: expect.stringContaining('did not return') });
+  expect(result.entries[2].status).toBe('manual');
+  expect(result.warnings.join(' ')).toContain('unknown question IDs');
+  expect(cloud).toHaveBeenCalledOnce();
+});
+
 describe('application planning graph', () => {
   it('sends all fields to one provider even when saved facts cover the form', async () => {
     const request = input([field('name', 'Full name'), field('email', 'Email'), field('gender', 'Gender', 'radio', ['Man', 'Woman'])], true);
