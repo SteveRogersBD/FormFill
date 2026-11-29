@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import { findProfileValue, isCoverLetterField, isSensitiveField, type DetectedField } from './fields';
+import { isCoverLetterField, isSensitiveField, type DetectedField } from './fields';
 import { PROFILE_FIELDS, profileFieldValue, type ProfileField, type ResumeProfile } from './profile';
 import { PREFERENCE_FIELDS, preferenceAnswer, type AnswerKey, type Preferences } from './preferences';
-import { matchQuestion, questionAnswer } from './questions';
+import { matchQuestion } from './questions';
 
 export type InferenceSource = 'ON_DEVICE' | 'IN_CLOUD';
 export interface PlannerInput {
@@ -33,7 +33,7 @@ export interface PlannerResult {
 export const proposalSchema = z.object({
   answers: z.array(z.object({
     fieldId: z.string().min(1).max(100),
-    kind: z.enum(['profile', 'preference', 'draft', 'unknown']),
+    kind: z.enum(['answer', 'profile', 'preference', 'draft', 'unknown']),
     keys: z.array(z.string().max(80)).max(8),
     draft: z.string().max(5000),
     reason: z.string().max(300),
@@ -109,13 +109,12 @@ export function fitsControl(field: DetectedField, value: string): string {
 export function savedPlan(input: PlannerInput): PlanEntry[] {
   if (input.fields.length > 200) throw new Error('This form has more than 200 fields. Scan a smaller application step.');
   return input.fields.map((field) => {
-    const question = matchQuestion(field.label);
     const fixed = input.fixedAnswers?.[field.id];
-    const value = canPlan(field) ? fitsControl(field, fixed ?? (field.currentValue || (question ? questionAnswer(question, input.preferences) : findProfileValue(field.label, input.profile) ?? ''))) : '';
+    const value = canPlan(field) ? fitsControl(field, fixed ?? field.currentValue ?? '') : '';
     return {
       fieldId: field.id, value, source: fixed !== undefined ? 'user' : 'saved', evidence: value ? [fixed !== undefined ? 'user.answer' : field.currentValue ? 'application.answer' : question?.prefKey ? `preferences.${question.prefKey}` : 'reviewed profile'] : [],
       status: !canPlan(field) ? 'manual' : value ? 'ready' : 'needs_user',
-      reason: !canPlan(field) ? 'Complete this control on the application page.' : value ? 'From your saved details.' : 'No saved answer matched yet.',
+      reason: !canPlan(field) ? 'Complete this control on the application page.' : value ? 'Preserved from your application or edited answer.' : 'Waiting for the complete AI answer plan.',
       requiresConfirmation: needsConfirmation(field),
     };
   });
