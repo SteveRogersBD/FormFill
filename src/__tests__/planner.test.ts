@@ -12,6 +12,14 @@ function input(fields: DetectedField[], allowCloud = false): PlannerInput {
 const proposal = (fieldId: string, kind: Proposal['kind'], keys: string[], draft = ''): Proposal => ({ fieldId, kind, keys, draft, reason: 'Based on saved facts.' });
 const response = (...answers: Proposal[]) => JSON.stringify({ answers });
 
+it('accepts resume-based answers and exact options while rejecting unsupported eligibility guesses', () => {
+  const request = input([]); request.resumeText = 'My GitHub URL is https://github.com/jordan-example';
+  expect(validateProposal(proposal('1', 'answer', ['resumeText'], 'https://github.com/jordan-example'), field('1', 'GitHub URL', 'url'), request, 'IN_CLOUD')).toMatchObject({ value: 'https://github.com/jordan-example', evidence: ['resume.text'], status: 'needs_review' });
+  expect(validateProposal(proposal('2', 'answer', ['profile.country'], 'Yes'), field('2', 'Are you a citizen?', 'choice', ['Yes', 'No']), request, 'IN_CLOUD')).toBeNull();
+  expect(validateProposal(proposal('3', 'answer', ['profile.postalCode'], '60601'), field('3', 'Mail routing code', 'select', ['10001', '90210']), request, 'IN_CLOUD')).toBeNull();
+  expect(validateProposal(proposal('4', 'answer', ['profile.missing'], 'Invented fact'), field('4', 'Other question'), request, 'IN_CLOUD')).toBeNull();
+});
+
 it('reports missing, duplicate and unknown IDs without losing the complete workspace', async () => {
   const request = input([field('1', 'Email'), field('2', 'Full name'), field('3', 'Resume', 'file')], true);
   const cloud = vi.fn().mockResolvedValue(response(proposal('1', 'profile', ['email']), proposal('1', 'profile', ['city']), proposal('foreign', 'unknown', [])));
