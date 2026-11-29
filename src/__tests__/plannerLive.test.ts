@@ -36,15 +36,15 @@ it.skipIf(env.APPLYAI_LIVE_AI !== '1')('returns a complete real Gemini plan for 
     expect(data.fields).toHaveLength(15);
     expect(data.targetIds).toEqual(scan.fields.map((field) => field.id));
     expect(data.job.description).toBe(scan.description);
-    expect(data.resumeText).toContain('FINAL RESUME FACT');
+    expect(data).not.toHaveProperty('resumeText');
+    expect(data.profile.projects.join(' ')).toContain('FINAL PROFILE FACT');
     const result = await model.generateContent(prompt);
     raw = result.response.text();
     return raw;
   });
   try {
     const result = await runPlanner({ fields: scan.fields, job: scan, allowCloud: true, draftsAllowed: true,
-      resumeText: 'Fictional test applicant: Jordan Lee. Preferred first name: Jordan. Computer science student graduating May 2028. Built Python automated test systems and TypeScript dashboards. Current employer: Example Labs. GitHub: https://github.com/jordan-fixture. FINAL RESUME FACT',
-      profile: { ...emptyProfile(), fullName: 'Jordan Lee', email: 'jordan@example.test', phone: '+13125550123', city: 'Chicago', state: 'Illinois', country: 'United States', currentCompany: 'Example Labs', linkedin: 'https://linkedin.com/in/jordan-fixture', skills: ['Python', 'TypeScript'], projects: ['Built Python automated test systems.'] },
+      profile: { ...emptyProfile(), fullName: 'Jordan Lee', email: 'jordan@example.test', phone: '+13125550123', city: 'Chicago', state: 'Illinois', country: 'United States', currentCompany: 'Example Labs', linkedin: 'https://linkedin.com/in/jordan-fixture', skills: ['Python', 'TypeScript'], projects: ['Built Python automated test systems and TypeScript dashboards. FINAL PROFILE FACT'] },
       preferences: { ...emptyPreferences(), eeoOptIn: true, gender: 'Male', raceEthnicity: 'Asian', veteranStatus: 'I am not a protected veteran', exportControlEligible: 'no' },
     }, { prepareDevice: async () => false, device: vi.fn(), cloud });
     expect(cloud).toHaveBeenCalledOnce();
