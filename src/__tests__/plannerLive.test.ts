@@ -43,13 +43,12 @@ it.skipIf(env.APPLYAI_LIVE_AI !== '1')('returns a complete real Gemini plan for 
   });
   try {
     const result = await runPlanner({ fields: scan.fields, job: scan, allowCloud: true, draftsAllowed: true,
-      resumeText: 'Fictional test applicant: Jordan Lee, computer science student graduating May 2028. Built Python automated test systems and TypeScript dashboards. Current employer: Example Labs. GitHub: https://github.com/jordan-fixture. FINAL RESUME FACT',
+      resumeText: 'Fictional test applicant: Jordan Lee. Preferred first name: Jordan. Computer science student graduating May 2028. Built Python automated test systems and TypeScript dashboards. Current employer: Example Labs. GitHub: https://github.com/jordan-fixture. FINAL RESUME FACT',
       profile: { ...emptyProfile(), fullName: 'Jordan Lee', email: 'jordan@example.test', phone: '+13125550123', city: 'Chicago', state: 'Illinois', country: 'United States', currentCompany: 'Example Labs', linkedin: 'https://linkedin.com/in/jordan-fixture', skills: ['Python', 'TypeScript'], projects: ['Built Python automated test systems.'] },
       preferences: { ...emptyPreferences(), eeoOptIn: true, gender: 'Male', raceEthnicity: 'Asian', veteranStatus: 'I am not a protected veteran', exportControlEligible: 'no' },
     }, { prepareDevice: async () => false, device: vi.fn(), cloud });
     expect(cloud).toHaveBeenCalledOnce();
     const proposals = parseProposals(raw);
-    console.info('Synthetic live answer evidence:', proposals.map(({ fieldId, kind, keys, draft, option }) => ({ question: scan.fields.find((field) => field.id === fieldId)?.label, kind, keys, draft, option })));
     expect(proposals).toHaveLength(scan.fields.length);
     expect(new Set(proposals.map((answer) => answer.fieldId))).toEqual(new Set(scan.fields.map((field) => field.id)));
     expect(result.warnings).toEqual([]);
