@@ -2,13 +2,52 @@ import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import type { User } from 'firebase/auth';
 import { deleteApplication, getResumeUrl, listApplications, loadPreferences, loadProfile, savePreferences, saveProfile, saveResume, updateApplication, type ApplicationRecord } from './data';
 import { emptyProfile, PROFILE_FIELDS, PROFILE_SECTIONS, resumeProfileSchema, type ProfileField, type ResumeProfile } from './profile';
-import { emptyPreferences, EMPLOYMENT_OVERVIEW_KEYS, PREFERENCE_FIELDS, PREFERENCE_GROUPS, preferenceAnswer, preferencesSchema, type AnswerKey, type Preferences } from './preferences';
+import { CUSTOM_PREFERENCE_OPTION, customPreferenceAnswer, emptyPreferences, EMPLOYMENT_OVERVIEW_KEYS, PREFERENCE_FIELDS, PREFERENCE_GROUPS, preferenceAnswer, preferenceSelections, preferencesSchema, withCustomPreferenceAnswer, type AnswerKey, type PreferenceField, type Preferences } from './preferences';
 import { ProfileSection } from './ProfileSection';
 import { ProfileEditor } from './ProfileEditor';
 import { ProfileFieldsEditor } from './ProfileFieldsEditor';
 import { WorkExperienceEditor } from './WorkExperienceEditor';
 import { ExperienceTimeline } from './ExperienceTimeline';
 import { findProfileValue } from './fields';
+
+function PreferenceControl({ field, value, onChange }: { field: PreferenceField; value: string; onChange: (value: string) => void }) {
+  const choices = field.choices ?? [];
+  if (field.multiple) {
+    const selected = preferenceSelections(value);
+    const hasChoice = (answer: string) => choices.some((choice) => choice.value === answer);
+    const customAnswers = selected.filter((answer) => answer.startsWith('custom:') || (answer !== 'decline' && !hasChoice(answer)));
+    const setSelected = (next: string[]) => onChange(next.length ? JSON.stringify(next) : '');
+    const toggle = (answer: string, checked: boolean) => {
+      if (answer === CUSTOM_PREFERENCE_OPTION) {
+        setSelected(checked ? [...selected.filter((item) => !customAnswers.includes(item)), withCustomPreferenceAnswer('')] : selected.filter((item) => !customAnswers.includes(item)));
+        return;
+      }
+      if (answer === 'decline') { setSelected(checked ? ['decline'] : selected.filter((item) => item !== 'decline')); return; }
+      const next = selected.filter((item) => item !== 'decline');
+      setSelected(checked ? [...next.filter((item) => item !== answer), answer] : next.filter((item) => item !== answer));
+    };
+    const updateCustom = (text: string) => setSelected([...selected.filter((item) => !customAnswers.includes(item)), ...(text || customAnswers.length ? [withCustomPreferenceAnswer(text)] : [])]);
+    return <div className="preference-choice-list" role="group" aria-labelledby={`label-${field.key}`}>
+      {choices.map((choice) => <label className="preference-choice" key={choice.value}><input type="checkbox" checked={selected.includes(choice.value)} onChange={(event) => toggle(choice.value, event.target.checked)} /><span>{choice.label}</span></label>)}
+      {field.allowCustom && <>
+        <label className="preference-choice"><input type="checkbox" checked={customAnswers.length > 0} onChange={(event) => toggle(CUSTOM_PREFERENCE_OPTION, event.target.checked)} /><span>Another race or ethnicity</span></label>
+        {customAnswers.length > 0 && <input aria-label={`${field.label} self description`} placeholder="Your description" value={customAnswers.map(customPreferenceAnswer).join(', ')} onChange={(event) => updateCustom(event.target.value)} />}
+      </>}
+    </div>;
+  }
+  if (choices.length && field.allowCustom) {
+    const isCustom = value.startsWith('custom:') || Boolean(value && !choices.some((choice) => choice.value === value));
+    const selected = isCustom ? CUSTOM_PREFERENCE_OPTION : value;
+    return <>
+      <select aria-labelledby={`label-${field.key}`} value={selected} onChange={(event) => onChange(event.target.value === CUSTOM_PREFERENCE_OPTION ? isCustom ? value : withCustomPreferenceAnswer('') : event.target.value)}>
+        <option value="">Not set</option>{choices.map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}<option value={CUSTOM_PREFERENCE_OPTION}>Another / self describe</option>
+      </select>
+      {isCustom && <input aria-label={`${field.label} self description`} placeholder="Your answer" value={customPreferenceAnswer(value)} onChange={(event) => onChange(withCustomPreferenceAnswer(event.target.value))} />}
+    </>;
+  }
+  if (choices.length) return <select aria-labelledby={`label-${field.key}`} value={value} onChange={(event) => onChange(event.target.value)}><option value="">Not set</option>{choices.map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}</select>;
+  return field.multiline ? <textarea aria-labelledby={`label-${field.key}`} rows={3} value={value} onChange={(event) => onChange(event.target.value)} /> : <input aria-labelledby={`label-${field.key}`} value={value} onChange={(event) => onChange(event.target.value)} />;
+}
 
 export function Dashboard({ user, onLogout }: { user: User; onLogout: () => Promise<void> }) {
   const [profile, setProfile] = useState<ResumeProfile>(emptyProfile());
@@ -233,7 +272,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => Prom
     </div>
     {editing && section && <ProfileEditor title={section.title} busy={working} error={editorError} onClose={() => setEditing(null)} onSave={saveEditor}>
       {editing === 'experience' ? <WorkExperienceEditor value={draftProfile.workExperience} onChange={(entries) => setDraftProfile((current) => ({ ...current, workExperience: entries }))} />
-        : editing === 'employment' ? <div className="standing-groups">{PREFERENCE_GROUPS.map((group) => <details className="standing-group" key={group.id} open={group.id === 'work-eligibility' || group.id === 'voluntary'}><summary><strong>{group.title}</strong><span className="field-count">{group.fields.filter(({ key }) => String(draftPreferences[key]).trim()).length}/{group.fields.length}</span></summary><div className="field-grid">{group.fields.map((field) => <label className={`form-field ${field.multiline ? 'span-two' : ''}`} key={field.key} id={`sa-${field.key}`}><span>{field.label}</span>{field.choices ? <select value={draftPreferences[field.key]} onChange={(event) => updatePreference(field.key, event.target.value)}><option value="">Not set</option>{field.choices.map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}</select> : field.multiline ? <textarea rows={3} value={draftPreferences[field.key]} onChange={(event) => updatePreference(field.key, event.target.value)} /> : <input value={draftPreferences[field.key]} onChange={(event) => updatePreference(field.key, event.target.value)} />}{field.hint && <small className="field-note">{field.hint}</small>}</label>)}</div>{group.id === 'voluntary' && <label className="cloud-consent"><input type="checkbox" checked={draftPreferences.eeoOptIn} onChange={(event) => setDraftPreferences((current) => ({ ...current, eeoOptIn: event.target.checked }))} /> Use my voluntary answers when forms ask. Sharing stays off unless I enable this.</label>}</details>)}</div>
+        : editing === 'employment' ? <div className="standing-groups">{PREFERENCE_GROUPS.map((group) => <details className="standing-group" key={group.id} open={group.id === 'work-eligibility' || group.id === 'voluntary'}><summary><strong>{group.title}</strong><span className="field-count">{group.fields.filter(({ key }) => Boolean(preferenceAnswer(String(draftPreferences[key])))).length}/{group.fields.length}</span></summary><div className="field-grid">{group.fields.map((field) => <div className={`form-field ${field.multiline || field.multiple ? 'span-two' : ''}`} key={field.key} id={`sa-${field.key}`}><span id={`label-${field.key}`}>{field.label}</span><PreferenceControl field={field} value={String(draftPreferences[field.key])} onChange={(value) => updatePreference(field.key, value)} />{field.hint && <small className="field-note">{field.hint}</small>}</div>)}</div>{group.id === 'voluntary' && <label className="cloud-consent"><input type="checkbox" checked={draftPreferences.eeoOptIn} onChange={(event) => setDraftPreferences((current) => ({ ...current, eeoOptIn: event.target.checked }))} /> Use my voluntary answers when forms ask. Sharing stays off unless I enable this.</label>}</details>)}</div>
         : <ProfileFieldsEditor fields={section.fields} profile={draftProfile} onChange={updateField} />}
       <div className="editor-footer"><span className="field-note">Changes are saved only when you choose Update.</span><button type="button" className="button quiet" disabled={working} onClick={() => setEditing(null)}>Cancel</button></div>
     </ProfileEditor>}
