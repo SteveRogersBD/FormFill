@@ -112,7 +112,7 @@ export function savedPlan(input: PlannerInput): PlanEntry[] {
     const fixed = input.fixedAnswers?.[field.id];
     const value = canPlan(field) ? fitsControl(field, fixed ?? field.currentValue ?? '') : '';
     return {
-      fieldId: field.id, value, source: fixed !== undefined ? 'user' : 'saved', evidence: value ? [fixed !== undefined ? 'user.answer' : field.currentValue ? 'application.answer' : question?.prefKey ? `preferences.${question.prefKey}` : 'reviewed profile'] : [],
+      fieldId: field.id, value, source: fixed !== undefined ? 'user' : 'saved', evidence: value ? [fixed !== undefined ? 'user.answer' : 'application.answer'] : [],
       status: !canPlan(field) ? 'manual' : value ? 'ready' : 'needs_user',
       reason: !canPlan(field) ? 'Complete this control on the application page.' : value ? 'Preserved from your application or edited answer.' : 'Waiting for the complete AI answer plan.',
       requiresConfirmation: needsConfirmation(field),
@@ -128,7 +128,22 @@ export function validateProposal(proposal: Proposal, field: DetectedField, input
   let value = '';
   let evidence: string[] = [];
   let confirmation = needsConfirmation(field);
-  if (proposal.kind === 'preference') {
+  if (proposal.kind === 'answer') {
+    const supported = proposal.keys.every((path) => {
+      if (path === 'resumeText') return Boolean(input.resumeText?.trim());
+      const [section, key] = path.split('.');
+      if (section === 'profile' && profileKeys.has(key)) return Boolean(profileFieldValue(input.profile, key as ProfileField).length);
+      if (section !== 'preferences' || !PREFERENCE_FIELDS.some((item) => item.key === key)) return false;
+      return (!eeoKeys.has(key) || input.preferences.eeoOptIn) && Boolean(preferenceAnswer(input.preferences[key as AnswerKey]));
+    });
+    if (!proposal.keys.length || !supported) return null;
+    if (confirmation && !proposal.keys.some((key) => key.startsWith('preferences.'))) return null;
+    if (question?.answerFrom === 'llm' && input.draftsAllowed === false) return null;
+    value = fitsControl(field, proposal.option || proposal.draft.trim());
+    if (!value) return null;
+    evidence = proposal.keys.map((key) => key === 'resumeText' ? 'resume.text' : key);
+    return { fieldId: field.id, value, source, evidence, requiresConfirmation: true, status: 'needs_review', reason: proposal.reason || 'AI answer based on the supplied context. Review before filling.' };
+  } else if (proposal.kind === 'preference') {
     if (proposal.keys.length !== 1) return null;
     const key = proposal.keys[0] as AnswerKey;
     if (!PREFERENCE_FIELDS.some((item) => item.key === key)) return null;
