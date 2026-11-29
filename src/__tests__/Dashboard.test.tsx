@@ -5,7 +5,7 @@ import { Simulate } from 'react-dom/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { User } from 'firebase/auth';
 import { Dashboard } from '../Dashboard';
-import { emptyPreferences, preferencesSchema } from '../preferences';
+import { CUSTOM_PREFERENCE_OPTION, emptyPreferences, preferencesSchema } from '../preferences';
 import { emptyProfile, resumeProfileSchema, workExperienceSchema } from '../profile';
 
 const mocks = vi.hoisted(() => ({ save: vi.fn(), loadProfile: vi.fn(), loadPreferences: vi.fn(), saveProfile: vi.fn(), saveResume: vi.fn(), parse: vi.fn(), extract: vi.fn() }));
@@ -104,6 +104,46 @@ describe('dashboard profile editors', () => {
       expect(mocks.save).toHaveBeenCalledWith(expect.objectContaining({ workCountries: 'United States, Canada', usCitizen: 'no', lgbtqIdentity: 'decline', eeoOptIn: false }), 'test-user');
       expect(host.querySelector('#employment')!.textContent).toContain('United States, Canada');
       expect(host.querySelector('.voluntary-status')!.textContent).toContain('Off');
+    } finally { await act(async () => root.unmount()); host.remove(); }
+  });
+  it('makes every voluntary question explicit, supports custom identities and saves multiple race or ethnicity selections', async () => {
+    mocks.save.mockImplementation(async (answers) => ({ ...answers, updatedAt: 1 }));
+    const { host, root } = await renderDashboard();
+    try {
+      await act(async () => (host.querySelector('[aria-label="Edit Equal Employment"]') as HTMLButtonElement).click());
+      const eeo = ['gender', 'pronouns', 'transgenderStatus', 'sexualOrientation', 'lgbtqIdentity', 'raceEthnicity', 'hispanicLatino', 'veteranStatus', 'disabilityStatus'];
+      expect(eeo.every((key) => Boolean(host.querySelector(`#sa-${key} .field-note`)))).toBe(true);
+      for (const key of ['transgenderStatus', 'lgbtqIdentity', 'hispanicLatino', 'disabilityStatus']) {
+        expect([...host.querySelectorAll(`#sa-${key} select option`)].map((option) => (option as HTMLOptionElement).value)).toEqual(['', 'yes', 'no', 'decline']);
+      }
+      expect(host.querySelector('#sa-sexualOrientation select')).toBeTruthy();
+      expect(host.querySelector('#sa-veteranStatus select')).toBeTruthy();
+      expect(host.querySelector('#sa-raceEthnicity input[type="checkbox"]')).toBeTruthy();
+
+      const gender = host.querySelector<HTMLSelectElement>('#sa-gender select')!;
+      await act(async () => { gender.value = CUSTOM_PREFERENCE_OPTION; Simulate.change(gender); });
+      const customGender = host.querySelector<HTMLInputElement>('#sa-gender input[aria-label]')!;
+      await act(async () => { customGender.value = 'Agender'; Simulate.change(customGender); });
+
+      const selectRace = async (label: string) => {
+        const row = [...host.querySelectorAll<HTMLLabelElement>('#sa-raceEthnicity .preference-choice')].find((item) => item.textContent?.includes(label))!;
+        const checkbox = row.querySelector<HTMLInputElement>('input')!;
+        await act(async () => { checkbox.checked = true; Simulate.change(checkbox, { target: { checked: true } }); });
+      };
+      await selectRace('Asian');
+      await selectRace('White');
+      await selectRace('Another race or ethnicity');
+      const customRace = host.querySelector<HTMLInputElement>('#sa-raceEthnicity input[aria-label]')!;
+      await act(async () => { customRace.value = 'Indigenous'; Simulate.change(customRace); });
+      await act(async () => Simulate.submit(host.querySelector('form')!));
+
+      expect(mocks.save).toHaveBeenCalledWith(expect.objectContaining({
+        gender: 'custom:Agender',
+        raceEthnicity: JSON.stringify(['Asian', 'White', 'custom:Indigenous']),
+        eeoOptIn: false,
+      }), 'test-user');
+      expect(host.querySelector('#employment')!.textContent).toContain('Agender');
+      expect(host.querySelector('#employment')!.textContent).toContain('Asian, White, Indigenous');
     } finally { await act(async () => root.unmount()); host.remove(); }
   });
   it('retains editor drafts when saving fails and prevents reversed work dates', async () => {
