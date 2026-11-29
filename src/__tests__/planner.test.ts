@@ -34,9 +34,10 @@ it('includes optional, manual and fixed questions with all control constraints i
   expect(result.entries.slice(2).every((entry) => entry.status === 'manual')).toBe(true);
 });
 
-it('accepts resume-based answers and exact options while rejecting unsupported eligibility guesses', () => {
-  const request = input([]); request.resumeText = 'My GitHub URL is https://github.com/jordan-example';
-  expect(validateProposal(proposal('1', 'answer', ['resumeText'], 'https://github.com/jordan-example'), field('1', 'GitHub URL', 'url'), request, 'IN_CLOUD')).toMatchObject({ value: 'https://github.com/jordan-example', evidence: ['resume.text'], status: 'needs_review' });
+it('accepts dashboard-profile answers and exact options while rejecting resume text and unsupported eligibility guesses', () => {
+  const request = input([]); request.profile.portfolio = 'https://github.com/jordan-example';
+  expect(validateProposal(proposal('1', 'answer', ['profile.portfolio'], 'https://github.com/jordan-example'), field('1', 'GitHub URL', 'url'), request, 'IN_CLOUD')).toMatchObject({ value: 'https://github.com/jordan-example', evidence: ['profile.portfolio'], status: 'needs_review' });
+  expect(validateProposal(proposal('1', 'answer', ['resumeText'], 'https://github.com/jordan-example'), field('1', 'GitHub URL', 'url'), request, 'IN_CLOUD')).toBeNull();
   expect(validateProposal(proposal('2', 'answer', ['profile.country'], 'Yes'), field('2', 'Are you a citizen?', 'choice', ['Yes', 'No']), request, 'IN_CLOUD')).toBeNull();
   expect(validateProposal(proposal('3', 'answer', ['profile.postalCode'], '60601'), field('3', 'Mail routing code', 'select', ['10001', '90210']), request, 'IN_CLOUD')).toBeNull();
   expect(validateProposal(proposal('4', 'answer', ['profile.missing'], 'Invented fact'), field('4', 'Other question'), request, 'IN_CLOUD')).toBeNull();
@@ -89,18 +90,18 @@ describe('application planning graph', () => {
     expect(validateProposal(proposal('1', 'draft', ['workExperience'], 'My dashboard work provides relevant experience.'), field('1', 'Give an example of relevant work', 'textarea'), request, 'IN_CLOUD')).toMatchObject({ status: 'needs_review', requiresConfirmation: true });
     expect(validateProposal(proposal('2', 'draft', ['workExperience'], 'I worked on dashboards.'), field('2', 'Do you require sponsorship?', 'textarea'), request, 'IN_CLOUD')).toBeNull();
   });
-  it('retains the entire JD, resume, work history and every question in a single batch', async () => {
+  it('retains the entire JD, dashboard work history and every question in a single batch without resume text', async () => {
     const request = input([field('1', 'Email'), field('2', 'Why should we hire you?', 'textarea'), field('3', 'Why are you interested?', 'textarea')]);
     request.job.description = 'FULL JD '.repeat(2000) + 'FINAL JD REQUIREMENT';
-    request.resumeText = 'FULL RESUME '.repeat(2000) + 'FINAL RESUME FACT';
     request.profile.projects = Array.from({ length: 20 }, (_, index) => `Project ${index} ${'evidence '.repeat(160)}`);
-    const device = vi.fn().mockResolvedValue(response(proposal('2', 'draft', ['skills', 'resumeText'], 'I bring TypeScript experience relevant to this role.'), proposal('3', 'draft', ['workExperience'], 'This role aligns with my dashboard development experience.')));
+    const device = vi.fn().mockResolvedValue(response(proposal('2', 'draft', ['skills', 'workExperience'], 'I bring TypeScript experience relevant to this role.'), proposal('3', 'draft', ['workExperience'], 'This role aligns with my dashboard development experience.')));
     const cloud = vi.fn();
     const result = await runPlanner(request, { prepareDevice: async () => true, device, cloud });
     const data = JSON.parse(device.mock.calls[0][0].split('DATA:\n')[1]);
     expect(data.job.description).toBe(request.job.description);
-    expect(data.resumeText).toBe(request.resumeText);
+    expect(data).not.toHaveProperty('resumeText');
     expect(data.profile.projects).toEqual(request.profile.projects);
+    expect(data.profile.workExperience).toBeTruthy();
     expect(data.fields).toHaveLength(3);
     expect(data.targetIds).toEqual(['1', '2', '3']);
     expect(result.entries.slice(1).every((entry) => entry.value && entry.requiresConfirmation && entry.status === 'needs_review')).toBe(true);
@@ -201,6 +202,11 @@ describe('application planning graph', () => {
     expect(prompt).toContain('SAVED_VISA_VALUE');
     expect(prompt).not.toContain('PRIVATE_GENDER_VALUE');
     expect(prompt).not.toContain('PRIVATE_STORAGE_PATH');
+    const data = JSON.parse(prompt.split('DATA:\n')[1]);
+    expect(data).not.toHaveProperty('resumeText');
+    expect(data.profile).not.toHaveProperty('university');
+    expect(data.profile).not.toHaveProperty('resumePath');
+    expect(data.preferences).not.toHaveProperty('gender');
     const result = await runPlanner(request, { prepareDevice: async () => true, device: vi.fn().mockResolvedValue(response(proposal('1', 'preference', ['requiresSponsorship']))), cloud: vi.fn() });
     expect(result.entries[0]).toMatchObject({ value: 'No', requiresConfirmation: true, evidence: ['preferences.requiresSponsorship'] });
   });
