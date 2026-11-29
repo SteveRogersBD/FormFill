@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { isCoverLetterField, isSensitiveField, type DetectedField } from './fields';
 import { PROFILE_FIELDS, profileFieldValue, type ProfileField, type ResumeProfile } from './profile';
-import { PREFERENCE_FIELDS, preferenceAnswer, type AnswerKey, type Preferences } from './preferences';
+import { PREFERENCE_FIELDS, preferenceAnswer, preferenceSelections, type AnswerKey, type Preferences } from './preferences';
 import { matchQuestion } from './questions';
 
 export type InferenceSource = 'ON_DEVICE' | 'IN_CLOUD';
@@ -136,6 +136,9 @@ export function validateProposal(proposal: Proposal, field: DetectedField, input
       return (!eeoKeys.has(key) || input.preferences.eeoOptIn) && Boolean(preferenceAnswer(input.preferences[key as AnswerKey]));
     });
     if (!proposal.keys.length || !supported) return null;
+    const multiIdentityAnswer = proposal.keys.includes('preferences.raceEthnicity')
+      && preferenceSelections(input.preferences.raceEthnicity).filter((item) => item && item !== 'decline').length > 1;
+    if (multiIdentityAnswer && field.options.length > 0 && ['radio', 'select', 'select-one', 'choice'].includes(field.type) && /race|ethnicity/i.test(field.label)) return null;
     if (confirmation && !proposal.keys.some((key) => key.startsWith('preferences.'))) return null;
     const careerEvidence = proposal.keys.some((key) => key.startsWith('profile.') && careerKeys.has(key.slice('profile.'.length)));
     if (input.draftsAllowed === false && (question?.answerFrom === 'llm' || (['text', 'textarea'].includes(field.type) && careerEvidence && !proposal.keys.some((key) => key.startsWith('preferences.'))))) return null;
