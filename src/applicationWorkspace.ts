@@ -50,7 +50,7 @@ export async function loadWorkspace(uid: string): Promise<ApplicationWorkspace |
   if (parsed.success && parsed.data.uid === uid) return parsed.data;
   const legacy = data[key];
   if (legacy && typeof legacy === 'object' && !Array.isArray(legacy) && (legacy as Record<string, unknown>).version === 1 && (legacy as Record<string, unknown>).uid === uid) {
-    const migrated = { ...(legacy as Record<string, unknown>), version: 2, plan: null };
+    const migrated: Record<string, unknown> = { ...(legacy as Record<string, unknown>), version: 2, plan: null };
     delete migrated.resumeText;
     delete migrated.resumePath;
     const compatible = workspaceSchema.safeParse(migrated);
