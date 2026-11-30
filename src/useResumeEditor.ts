@@ -72,5 +72,13 @@ export function useResumeEditor(uid: string) {
     return () => { cancelled = true; clearTimeout(timeout); };
   }, [draft, name, selected, dirty, loaded]);
 
+  useEffect(() => {
+    if (!loaded || !contextId) return;
+    const timer = setTimeout(() => {
+      void chrome.storage.session.set({ [`applyAiResumeDraft:${contextId}`]: { uid, selectedId, name, profile: draft } }).catch(() => setError('This temporary draft could not be preserved. Save a version or download the PDF before closing.'));
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [uid, contextId, selectedId, name, draft, loaded]);
+
   return { library, selectedId, draft, name, context, job, instruction, allowCloud, proposal, history, pdf, loaded, busy, error, notice, previewError, dirty, selected, setName, setJob, setInstruction, setAllowCloud, setProposal };
 }
