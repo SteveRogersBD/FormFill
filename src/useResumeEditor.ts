@@ -101,26 +101,25 @@ export function useResumeEditor(uid: string) {
     return () => { window.removeEventListener('message', onMessage); window.removeEventListener('beforeunload', beforeUnload); };
   }, []);
 
-  const chooseVersion = (id: string) => {
+  const chooseVersion = async (id: string) => {
     if (busy || (dirty && !window.confirm('Switch resumes and discard the current unsaved edits?'))) return;
     const version = library.versions.find((item) => item.id === id);
     if (!version) return;
-    setPdf(null); setSelectedId(id); setDraft(version.profile); setBaseline(version.profile); setName(version.name); setProposal(null); setHistory([]); setImportedPdf(null); setError(''); setNotice('');
+    setBusy('Opening resume…'); setError('');
+    try {
+      const editable = await loadResumeDocument(version);
+      setPdf(null); setSelectedId(id); setDraft(version.profile); setDocument(editable); setBaseline(editable); setName(version.name); setProposal(null); setSelection([]); setImportedPdf(null); setNotice('');
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not open this resume.'); }
+    finally { setBusy(''); }
   };
 
-  const change = (next: ResumeProfile) => {
-    setPdf(null); setHistory((current) => [...current.slice(-19), draft]); setDraft(next); setProposal(null); setNotice('');
-  };
-
-  const changeField = (key: ProfileField, value: string) => {
-    const field = PROFILE_FIELDS.find((item) => item.key === key);
-    change({ ...draft, [key]: field?.list ? value.split(key === 'skills' ? /\n|,/ : key === 'projects' ? /\n\s*\n/ : /\n/).map((item) => item.trim()).filter(Boolean) : value });
+  const change = (next: ResumeDocument) => {
+    setPdf(null); setDocument(next); setProposal(null); setNotice('');
   };
 
   const undo = () => {
-    const previous = history.at(-1);
-    if (!previous || busy) return;
-    setPdf(null); setDraft(previous); setHistory((current) => current.slice(0, -1)); setProposal(null); setNotice('Previous edit restored.');
+    if (busy) return;
+    documentEditor.current?.undo(); setProposal(null);
   };
 
   const importPdf = async (file: File) => {
