@@ -14,11 +14,12 @@ export function openResumeOverlay(contextId: string): void {
   const frame = document.createElement('iframe');
   frame.title = 'ApplyAI resume editor';
   frame.src = chrome.runtime.getURL(`resume-editor.html?context=${encodeURIComponent(contextId)}`);
-  close.onclick = () => frame.contentWindow?.postMessage({ type: 'APPLYAI_RESUME_CLOSE_REQUEST', contextId }, new URL(frame.src).origin);
+  const editorOrigin = `chrome-extension://${chrome.runtime.id}`;
+  close.onclick = () => frame.contentWindow?.postMessage({ type: 'APPLYAI_RESUME_CLOSE_REQUEST', contextId }, editorOrigin);
   header.append(title, close); shadow.append(style, header, frame); document.documentElement.append(host);
   const previousFocus = document.activeElement as HTMLElement | null;
   const onMessage = (event: MessageEvent) => {
-    if (event.source !== frame.contentWindow || event.origin !== new URL(frame.src).origin || event.data?.contextId !== contextId || event.data?.type !== 'APPLYAI_RESUME_CLOSED') return;
+    if (event.source !== frame.contentWindow || event.origin !== editorOrigin || event.data?.contextId !== contextId || event.data?.type !== 'APPLYAI_RESUME_CLOSED') return;
     window.removeEventListener('message', onMessage); host.remove(); previousFocus?.focus();
   };
   window.addEventListener('message', onMessage);
