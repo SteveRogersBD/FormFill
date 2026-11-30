@@ -4,6 +4,15 @@ service cloud.firestore {
     match /users/{userId}/profile/{profileId} {
       allow read, write: if request.auth != null && request.auth.uid == userId;
     }
+    match /users/{userId}/resumes/{resumeId} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+    match /users/{userId}/resumeSettings/{settingsId} {
+      allow read: if request.auth != null && request.auth.uid == userId;
+      allow write: if request.auth != null && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly(['defaultId'])
+        && request.resource.data.defaultId is string;
+    }
     match /users/{userId}/preferences/{preferenceId} {
       allow read: if request.auth != null && request.auth.uid == userId;
       allow write: if request.auth != null && request.auth.uid == userId
