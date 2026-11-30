@@ -40,4 +40,3 @@ export function ResumeEditor({ uid }: { uid: string }) {
     <footer className="resume-studio-footer"><span role="status">{busy || (dirty ? 'Unsaved edits' : 'Ready')}{!busy && !pdf ? ' · preparing PDF' : ''}</span><div className="resume-actions"><button className="button secondary" disabled={locked || !pdf} onClick={editor.download}>Download PDF</button><button className="button secondary" disabled={locked || !pdf || !editor.name.trim()} onClick={() => { void editor.save(); }}>Save new version</button>{editor.selected && <button className="button quiet" disabled={locked || !pdf || !editor.name.trim()} onClick={() => { void editor.save(true); }}>Replace selected version</button>}{editor.context && <button className="button primary" disabled={locked || !pdf} onClick={() => { void editor.useForApplication(); }}>Use for this application</button>}</div></footer>
   </main>;
 }
-
