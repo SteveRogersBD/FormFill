@@ -1,5 +1,5 @@
 import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signOut, type User } from 'firebase/auth/web-extension';
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Dashboard } from './Dashboard';
 import { AuthScreen } from './AuthScreen';
@@ -7,6 +7,8 @@ import { SidePanel } from './SidePanel';
 import { firebaseReady, getFirebaseServices } from './firebase';
 import { clearWorkspace } from './applicationWorkspace';
 import './styles.css';
+
+const ResumeEditor = lazy(() => import('./ResumeEditor').then((module) => ({ default: module.ResumeEditor })));
 
 function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -42,7 +44,11 @@ function App() {
     await signInWithCredential(auth, GoogleAuthProvider.credential(credential.idToken, credential.accessToken));
   };
   const logout = async () => {
-    if (user && typeof chrome !== 'undefined' && chrome.storage?.session) await clearWorkspace(user.uid);
+    if (user && typeof chrome !== 'undefined' && chrome.storage?.session) {
+      await clearWorkspace(user.uid);
+      const { clearResumeSessions } = await import('./resumeWorkspace');
+      await clearResumeSessions(user.uid);
+    }
     const { auth } = await getFirebaseServices();
     await signOut(auth);
   };
@@ -50,6 +56,7 @@ function App() {
   if (!authReady) return <main className="loading-screen">Loading ApplyAI…</main>;
   if (!firebaseReady) return <AuthScreen onLogin={login} sidePanel={sidePanel} setupRequired />;
   if (!user) return <AuthScreen onLogin={login} sidePanel={sidePanel} />;
+  if (location.pathname.endsWith('resume-editor.html')) return <Suspense fallback={<main className="loading-screen">Loading resume studio…</main>}><ResumeEditor key={user.uid} uid={user.uid} /></Suspense>;
   return sidePanel ? <SidePanel key={user.uid} user={user} onLogout={logout} /> : <Dashboard user={user} onLogout={logout} />;
 }
 
