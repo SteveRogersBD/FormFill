@@ -366,7 +366,7 @@ describe('Ashby controls', () => {
   });
 
   it('reconstructs the PDF from extension bytes without a job-page download', async () => {
-    document.body.innerHTML = '<div class="ashby-application-form-autofill-input-root"><input type="file"></div><label>Resume<input type="file"></label><label>Cover Letter<input type="file"></label>';
+    document.body.innerHTML = '<div class="ashby-application-form-autofill-input-root"><input type="file"></div><div role="group" aria-label="Resume/CV"><label>Attach<input id="resume" type="file"></label></div><label>Cover Letter<input type="file"></label>';
     // jsdom has no DataTransfer; emulate its FileList for the browser files setter.
     let attached: File[] = [];
     vi.stubGlobal('DataTransfer', class {
@@ -380,7 +380,7 @@ describe('Ashby controls', () => {
     const fetch = vi.fn(); vi.stubGlobal('fetch', fetch);
     try {
       const { fields } = await scan();
-      expect(fields.map((f: any) => f.label)).toEqual(['Resume', 'Cover Letter']);
+      expect(fields.map((f: any) => f.label)).toEqual(['Resume/CV', 'Cover Letter']);
       expect(await fill({}, { fieldId: fields[0].id, data: btoa('%PDF-test'), name: 'resume.pdf' })).toMatchObject({ filled: 1, failed: [] });
       expect(attached[0].name).toBe('resume.pdf');
       expect(attached[0].size).toBe(9);

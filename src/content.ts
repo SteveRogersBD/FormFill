@@ -57,6 +57,11 @@ function groupLabel(element: HTMLElement) {
 // Portals repeat a question in several places and end with an internal id. The applicant
 // reads the first piece of human text, so that is what the panel shows and matching uses.
 function labelFor(element: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement) {
+  if (element instanceof HTMLInputElement && element.type === 'file') {
+    const heading = groupLabel(element) || questionTitle(element);
+    if (/\b(resume|cv|curriculum)\b/i.test(heading)) return heading;
+    if (/resume|curriculum|^cv$/i.test(`${element.id} ${element.name}`.trim())) return 'Resume/CV';
+  }
   const options = [
     element instanceof HTMLInputElement && element.type === 'radio' ? groupLabel(element) : '',
     element instanceof HTMLInputElement && element.type === 'radio' ? questionTitle(element) : '',
@@ -605,7 +610,7 @@ async function fillFields(values: Record<string, string>, resume?: { fieldId: st
       else failed.push(resume.fieldId);
     } catch { failed.push(resume.fieldId); }
   }
-  return { filled, failed, outcomes: Object.fromEntries(Object.keys(values).map((id) => [id, failed.includes(id) ? 'failed' : 'verified'])) };
+  return { filled, failed, stopped: fillStopped, outcomes: Object.fromEntries(Object.keys(values).map((id) => [id, failed.includes(id) ? 'failed' : 'verified'])) };
 }
 
 function submitApplication(expected: DetectedField[]) {
