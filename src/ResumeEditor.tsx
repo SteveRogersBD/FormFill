@@ -6,6 +6,11 @@ import { ResumeChanges } from './ResumeChanges';
 import { useResumeEditor } from './useResumeEditor';
 import './resumeEditor.css';
 
+const contentSections = PROFILE_SECTIONS.filter((section) => section.id !== 'employment').map((section) => ({
+  ...section,
+  fields: section.fields.filter((field) => !['streetAddress', 'postalCode', 'targetRole', 'currentTitle', 'currentCompany'].includes(field)),
+}));
+
 export function ResumeEditor({ uid }: { uid: string }) {
   const editor = useResumeEditor(uid);
   const { loaded, busy, draft, proposal, pdf, dirty } = editor;
