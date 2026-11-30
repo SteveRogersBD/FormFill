@@ -178,11 +178,20 @@ function selectedChoice(element: HTMLElement) {
     || /(?:^|[\s_-])(selected|checked|active)(?:[\s_-]|$)/i.test(element.className);
 }
 
-function closeListbox(element: HTMLElement) {
-  element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
-  if (element.getAttribute('aria-expanded') === 'true') {
+async function closeListbox(element: HTMLElement) {
+  // Frameworks commit Escape/blur handlers asynchronously. Clicking immediately
+  // after Escape can reopen the menu that the queued handler just closed.
+  if (element.getAttribute('aria-expanded') !== 'false') {
+    element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  element.blur();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  // Text comboboxes open on focus/mousedown; clicking them is not a safe close.
+  if (element instanceof HTMLButtonElement && element.getAttribute('aria-expanded') === 'true') {
+    activateControl(element);
+    await new Promise((resolve) => setTimeout(resolve, 50));
     element.blur();
-    if (element.getAttribute('aria-expanded') === 'true') activateControl(element);
   }
 }
 
@@ -381,11 +390,7 @@ async function scoutCustomOptions() {
     const selected = options.filter((option) => option.getAttribute('aria-selected') === 'true').map(controlLabel).join(' ');
     const displayed = selectedControlValue(element) || (element instanceof HTMLInputElement ? element.value : cleanLabelText(element.textContent));
     element.setAttribute('data-applyai-current', selected || (options.some((option) => controlLabel(option) === displayed) ? displayed : ''));
-    if (!wasOpen) {
-      element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-      if (element.getAttribute('aria-expanded') === 'true') activateControl(element);
-      element.blur();
-    }
+    await closeListbox(element);
   }
 }
 
@@ -446,15 +451,15 @@ async function pickListOption(element: HTMLElement, value: string, showSteps = f
       const displayed = selectedControlValue(element) || (element instanceof HTMLInputElement ? element.value : cleanLabelText(element.textContent));
       const closed = element.getAttribute('aria-expanded') === 'false' || !option.isConnected;
       const accepted = selected || (closed && (wanted.has(normalizeOption(displayed)) || normalizeOption(displayed) === normalizeOption(offered)));
-      if (!accepted) closeListbox(element);
       if (accepted) element.setAttribute('data-applyai-current', offered);
+      await closeListbox(element);
       return accepted;
     }
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   // A stale or unsupported proposal must not strand the application page in an
   // open menu. Otherwise the next field can open another menu on top of it.
-  closeListbox(element);
+  await closeListbox(element);
   return false;
 }
 

@@ -29,6 +29,40 @@ beforeEach(async () => {
 });
 
 describe('Ashby controls', () => {
+  it('waits for asynchronous Escape handlers without reopening menus during repeated scans', async () => {
+    document.body.innerHTML = '<label>Degree<input role="combobox" aria-controls="degrees" aria-expanded="false"></label><div id="degrees"></div>';
+    const input = document.querySelector('input')!;
+    const list = document.getElementById('degrees')!;
+    const open = vi.fn(() => { input.setAttribute('aria-expanded', 'true'); list.innerHTML = '<div role="option">Bachelor</div><div role="option">Master</div>'; });
+    input.addEventListener('click', open);
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') setTimeout(() => { input.setAttribute('aria-expanded', 'false'); list.innerHTML = ''; }, 10);
+    });
+    for (let index = 0; index < 2; index++) {
+      const result = await scan();
+      expect(result.fields[0].options).toEqual(['Bachelor', 'Master']);
+      expect(input.getAttribute('aria-expanded')).toBe('false');
+      expect(list.children).toHaveLength(0);
+    }
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+
+  it('closes a successfully selected menu that stays open until blur', async () => {
+    document.body.innerHTML = '<div><label>Degree<input role="combobox" aria-controls="degrees" aria-expanded="false"></label><span class="select__single-value"></span><div id="degrees"></div></div>';
+    const input = document.querySelector('input')!;
+    const list = document.getElementById('degrees')!;
+    input.addEventListener('click', () => {
+      input.setAttribute('aria-expanded', 'true'); list.innerHTML = '<div role="option" aria-selected="false">Master</div>';
+      list.firstElementChild!.addEventListener('click', () => { list.firstElementChild!.setAttribute('aria-selected', 'true'); document.querySelector('span')!.textContent = 'Master'; input.value = ''; });
+    });
+    input.addEventListener('blur', () => setTimeout(() => { input.setAttribute('aria-expanded', 'false'); list.innerHTML = ''; }, 10));
+    const { fields } = await scan();
+    expect(await fill({ [fields[0].id]: 'Master' })).toMatchObject({ filled: 1, failed: [] });
+    expect(input.getAttribute('aria-expanded')).toBe('false');
+    expect((await scan()).fields[0].currentValue).toBe('Master');
+    expect(list.children).toHaveLength(0);
+  });
+
   it('does not read another dropdown selection as the answer to an empty control', async () => {
     document.body.innerHTML = '<form><div><label>Gender<input role="combobox"></label><span class="select__single-value">Male</span></div><div><label>Veteran status<input role="combobox"></label></div></form>';
     const { fields } = await scan();
