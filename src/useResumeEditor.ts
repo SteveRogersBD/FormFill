@@ -234,4 +234,3 @@ export function useResumeEditor(uid: string) {
 
   return { library, selectedId, document, name, context, job, instruction, allowCloud, proposal, pdf, loaded, busy, error, notice, dirty, selected, documentReady, selection, aiScope, confirmation, resolveConfirmation, setAiScope, setSelection, onDocumentReady, setName, setJob, setInstruction, setAllowCloud, setProposal, chooseVersion, change, autoEdit, acceptProposal, save, makeDefault, download, preview, closePreview: () => setPdf(null), useForApplication, close, importPdf };
 }
-
