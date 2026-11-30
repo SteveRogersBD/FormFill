@@ -98,7 +98,7 @@ In the debug build, **Copy App Check debug token** retrieves the existing SDK to
 
 Custom dropdown handling follows dynamically linked or portalled popup menus and waits for options to appear. Controls are activated with pointer/mouse-down and mouse-up events before click; this supports widgets that do not select on click alone. Custom radio groups with hidden backing inputs are scanned as a single question, and accessible/external option labels are retained. Verification checks selected/checked state instead of counting a click as a successful answer.
 
-Use **Analyze answers again** to explicitly start another batch after enabling cloud AI, changing context or saving profile facts. It reloads your profile and keeps manual edits fixed. **Scan and analyze again** preserves edits for matching stable questions on the same application and resets approvals. Different applications start fresh. Newly revealed or subsequent application steps need another scan. Resume and cover-letter tailoring remain deferred; saved-resume attachment is retained.
+Use **Analyze answers again** to explicitly start another batch after enabling cloud AI, changing context or saving profile facts. It reloads your profile and keeps manual edits fixed. **Scan and analyze again** preserves edits for matching stable questions on the same application and resets approvals. Different applications start fresh. Newly revealed or subsequent application steps need another scan. Resume tailoring is available through Resume studio; cover-letter tailoring remains deferred. Saved defaults and application-specific resume choices use the existing attachment handler.
 
 ## Checks
 
@@ -117,3 +117,4 @@ Unpacked extension development uses an App Check custom provider while debug mod
 
 
 Run the automated unit tests with `npm test`.
+
