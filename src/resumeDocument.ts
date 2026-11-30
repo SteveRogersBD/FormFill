@@ -56,3 +56,15 @@ export function documentFromProfile(profile: ResumeProfile): ResumeDocument {
   }
   return { type: 'doc', content };
 }
+
+export function documentFromText(text: string): ResumeDocument {
+  const lines = text.split('\n').map((line) => line.trim()).filter(Boolean);
+  if (!lines.length) throw new Error('This PDF has no selectable text. Use a text-based PDF or write your resume directly.');
+  const content = lines.map((line, index): JSONContent => {
+    const heading = /^(experience|education|skills|projects|achievements|awards|publications|certifications|summary|professional experience|work experience|technical skills)$/i.test(line.replace(/:$/, ''));
+    if (!index || heading) return { type: 'heading', attrs: { level: !index ? 1 : 2, ...(!index ? { textAlign: 'center' } : {}) }, content: [{ type: 'text', text: line }] };
+    if (/^[•●▪]\s*/.test(line)) return { type: 'bulletList', content: [{ type: 'listItem', content: [resumeParagraph(line.replace(/^[•●▪]\s*/, ''))] }] };
+    return resumeParagraph(line);
+  });
+  return { type: 'doc', content };
+}
