@@ -68,3 +68,15 @@ export function documentFromText(text: string): ResumeDocument {
   });
   return { type: 'doc', content };
 }
+
+export function documentTargets(document: ResumeDocument): ResumeTextTarget[] {
+  const targets: ResumeTextTarget[] = [];
+  const visit = (node: JSONContent) => {
+    if (node.type === 'paragraph' || node.type === 'heading') {
+      const text = documentText(node);
+      targets.push({ id: `paragraph-${targets.length}`, index: targets.length, from: 0, to: text.length, text });
+    } else node.content?.forEach(visit);
+  };
+  visit(document);
+  return targets;
+}
