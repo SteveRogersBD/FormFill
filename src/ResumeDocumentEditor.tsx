@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
 import { Extension } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
@@ -7,6 +7,7 @@ import TextAlign from '@tiptap/extension-text-align';
 import { documentTargets, type ResumeDocument, type ResumeTextTarget } from './resumeDocument';
 import { exportResumeDocumentPdf } from './resumeDocumentPdf';
 import type { ResumePdf } from './resumePdf';
+import { RESUME_PAGE_WIDTH } from './resumeDocumentLayout';
 
 export interface ResumeDocumentHandle { exportPdf: (name: string) => Promise<ResumePdf>; getDocument: () => ResumeDocument; }
 interface Props {
@@ -28,6 +29,8 @@ const spacing = Extension.create({
 });
 
 export function ResumeDocumentEditor({ value, disabled, onChange, onSelection, onReady }: Props) {
+  const viewport = useRef<HTMLDivElement>(null);
+  const [fitWidth, setFitWidth] = useState(true);
   const callbacks = useRef({ onChange, onSelection }); callbacks.current = { onChange, onSelection };
   const editor = useEditor({
     extensions: [
@@ -70,6 +73,14 @@ export function ResumeDocumentEditor({ value, disabled, onChange, onSelection, o
   }, [editor, value]);
   useEffect(() => { editor?.setEditable(!disabled); }, [editor, disabled]);
   useEffect(() => {
+    const element = viewport.current;
+    if (!editor || !element) return;
+    const resize = () => { editor.view.dom.style.zoom = String(fitWidth ? Math.max(0.3, Math.min(1, (element.clientWidth - 26) / RESUME_PAGE_WIDTH)) : 1); };
+    resize();
+    const observer = new ResizeObserver(resize); observer.observe(element);
+    return () => observer.disconnect();
+  }, [editor, fitWidth]);
+  useEffect(() => {
     if (!editor) return;
     onReady({ exportPdf: (name) => exportResumeDocumentPdf(editor.view.dom, name), getDocument: () => editor.getJSON() as ResumeDocument });
     return () => onReady(null);
@@ -85,6 +96,7 @@ export function ResumeDocumentEditor({ value, disabled, onChange, onSelection, o
   if (!editor) return <p>Opening your document…</p>;
   return <section className="resume-word-editor" aria-label="Resume document editor">
     <div className="resume-document-toolbar" role="toolbar" aria-label="Resume formatting">
+      <select aria-label="Document zoom" value={fitWidth ? 'fit' : 'actual'} onChange={(event) => setFitWidth(event.target.value === 'fit')}><option value="fit">Fit width</option><option value="actual">100%</option></select>
       <button type="button" disabled={disabled || !format?.undo} onMouseDown={(event) => event.preventDefault()} onClick={() => editor.chain().focus().undo().run()} title="Undo (Ctrl+Z)">↶ Undo</button>
       <button type="button" disabled={disabled || !format?.redo} onMouseDown={(event) => event.preventDefault()} onClick={() => editor.chain().focus().redo().run()} title="Redo (Ctrl+Shift+Z)">↷ Redo</button>
       <label><span className="sr-only">Text style</span><select aria-label="Text style" disabled={disabled} value={format?.heading || 0} onChange={(event) => { const level = Number(event.target.value); if (level) editor.chain().focus().setHeading({ level: level as 1 | 2 | 3 }).run(); else editor.chain().focus().setParagraph().run(); }}><option value={0}>Normal text</option><option value={1}>Name / title</option><option value={2}>Section heading</option><option value={3}>Subheading</option></select></label>
@@ -98,6 +110,6 @@ export function ResumeDocumentEditor({ value, disabled, onChange, onSelection, o
       {(['left', 'center', 'right', 'justify'] as const).map((alignment) => <button type="button" key={alignment} aria-label={`Align ${alignment}`} disabled={disabled} onMouseDown={(event) => event.preventDefault()} onClick={() => editor.chain().focus().setTextAlign(alignment).run()}>{alignment[0].toUpperCase() + alignment.slice(1)}</button>)}
       <select aria-label="Line spacing" value={format?.lineHeight} disabled={disabled} onChange={(event) => editor.chain().focus().updateAttributes('paragraph', { lineHeight: event.target.value }).updateAttributes('heading', { lineHeight: event.target.value }).run()}><option value="1.15">Spacing 1.15</option><option value="1.35">Spacing 1.35</option><option value="1.5">Spacing 1.5</option><option value="1.8">Spacing 1.8</option></select>
     </div>
-    <div className="resume-paper-viewport"><EditorContent editor={editor} /></div>
+    <div ref={viewport} className="resume-paper-viewport"><EditorContent editor={editor} /></div>
   </section>;
 }
