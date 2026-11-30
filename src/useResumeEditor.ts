@@ -104,9 +104,9 @@ export function useResumeEditor(uid: string) {
     return () => clearTimeout(timer);
   }, [uid, contextId, selectedId, name, draft, document, loaded]);
 
-  const close = () => {
+  const close = async () => {
     if (state.current.busy) return;
-    if (state.current.dirty && !window.confirm('Close this editor? Unsaved changes are not in your resume library. Application drafts remain available during this browser session.')) return;
+    if (state.current.dirty && !await confirmChange('Close this editor? Unsaved changes are not in your resume library. Application drafts remain available during this browser session.')) return;
     if (state.current.context && window.parent !== window) window.parent.postMessage({ type: 'APPLYAI_RESUME_CLOSED', contextId: state.current.context.id }, new URL(state.current.context.url).origin);
     else window.close();
   };
@@ -118,11 +118,11 @@ export function useResumeEditor(uid: string) {
     };
     const beforeUnload = (event: BeforeUnloadEvent) => { if (state.current.dirty || state.current.busy) { event.preventDefault(); event.returnValue = ''; } };
     window.addEventListener('message', onMessage); window.addEventListener('beforeunload', beforeUnload);
-    return () => { window.removeEventListener('message', onMessage); window.removeEventListener('beforeunload', beforeUnload); };
+    return () => { window.removeEventListener('message', onMessage); window.removeEventListener('beforeunload', beforeUnload); confirmationAnswer.current?.(false); };
   }, []);
 
   const chooseVersion = async (id: string) => {
-    if (busy || (dirty && !window.confirm('Switch resumes and discard the current unsaved edits?'))) return;
+    if (busy || (dirty && !await confirmChange('Switch resumes and discard the current unsaved edits?'))) return;
     const version = library.versions.find((item) => item.id === id);
     if (!version) return;
     setBusy('Opening resume…'); setError('');
@@ -138,7 +138,7 @@ export function useResumeEditor(uid: string) {
   };
 
   const importPdf = async (file: File) => {
-    if (busy || (dirty && !window.confirm('Import another PDF and discard the current unsaved edits?'))) return;
+    if (busy || (dirty && !await confirmChange('Import another PDF and discard the current unsaved edits?'))) return;
     if (!file.size || file.size > 10 * 1024 * 1024 || !/\.pdf$/i.test(file.name)) { setError('Choose a nonempty PDF up to 10 MB.'); return; }
     setBusy('Reading PDF…'); setError(''); setNotice('');
     try {
@@ -168,7 +168,7 @@ export function useResumeEditor(uid: string) {
 
   const save = async (replace = false) => {
     if (busy || !documentEditor.current || proposal) return;
-    if (replace && (!selected || !window.confirm(`Replace “${selected.name}” with this draft? Save a new version to keep both.`))) return;
+    if (replace && (!selected || !await confirmChange(`Replace “${selected.name}” with this draft? Save a new version to keep both.`))) return;
     setBusy('Saving resume…'); setError(''); setNotice('');
     try {
       const pdf = await documentEditor.current.exportPdf(name);
@@ -232,6 +232,6 @@ export function useResumeEditor(uid: string) {
     finally { setBusy(''); }
   };
 
-  return { library, selectedId, document, name, context, job, instruction, allowCloud, proposal, pdf, loaded, busy, error, notice, dirty, selected, documentReady, selection, aiScope, setAiScope, setSelection, onDocumentReady, setName, setJob, setInstruction, setAllowCloud, setProposal, chooseVersion, change, autoEdit, acceptProposal, save, makeDefault, download, preview, closePreview: () => setPdf(null), useForApplication, close, importPdf };
+  return { library, selectedId, document, name, context, job, instruction, allowCloud, proposal, pdf, loaded, busy, error, notice, dirty, selected, documentReady, selection, aiScope, confirmation, resolveConfirmation, setAiScope, setSelection, onDocumentReady, setName, setJob, setInstruction, setAllowCloud, setProposal, chooseVersion, change, autoEdit, acceptProposal, save, makeDefault, download, preview, closePreview: () => setPdf(null), useForApplication, close, importPdf };
 }
 
