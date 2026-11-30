@@ -32,6 +32,7 @@ export default defineConfig({
       input: {
         dashboard: resolve(root, 'dashboard.html'),
         sidepanel: resolve(root, 'sidepanel.html'),
+        resumeEditor: resolve(root, 'resume-editor.html'),
         offscreen: resolve(root, 'offscreen.html'),
         authHelper: resolve(root, 'auth-helper.html'),
         background: resolve(root, 'src/background.ts'),
