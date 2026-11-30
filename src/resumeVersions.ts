@@ -1,10 +1,12 @@
 import { z } from 'zod';
 import { getFirebaseServices } from './firebase';
 import { resumeProfileSchema, type ResumeProfile } from './profile';
+import { resumeDocumentSchema, type ResumeDocument } from './resumeDocument';
 
 const versionSchema = z.object({
   name: z.string().trim().min(1).max(120),
   profile: resumeProfileSchema,
+  document: resumeDocumentSchema.optional(),
   pdfPath: z.string().min(1).max(1000),
   createdAt: z.number(),
   updatedAt: z.number(),
@@ -44,13 +46,13 @@ export async function preserveUploadedResume(uid: string, profile: ResumeProfile
   });
 }
 
-export async function saveResumeVersion(uid: string, input: { name: string; profile: ResumeProfile; file: File; job?: ResumeVersion['job']; replace?: ResumeVersion; makeDefault?: boolean }): Promise<ResumeVersion> {
+export async function saveResumeVersion(uid: string, input: { name: string; profile: ResumeProfile; document?: ResumeDocument; file: File; job?: ResumeVersion['job']; replace?: ResumeVersion; makeDefault?: boolean }): Promise<ResumeVersion> {
   const { uploadResumePdf } = await import('./data');
   const { db, storage } = await getFirebaseServices();
   const { doc, runTransaction } = await import('firebase/firestore');
   const id = input.replace?.id ?? crypto.randomUUID();
   // Validate before uploading so invalid drafts cannot leave unused files behind.
-  const draft = versionSchema.parse({ name: input.name, profile: input.profile, pdfPath: 'pending', createdAt: input.replace?.createdAt ?? Date.now(), updatedAt: Math.max(Date.now(), (input.replace?.updatedAt ?? 0) + 1), ...(input.job ? { job: input.job } : {}) });
+  const draft = versionSchema.parse({ name: input.name, profile: input.profile, ...(input.document ? { document: input.document } : {}), pdfPath: 'pending', createdAt: input.replace?.createdAt ?? Date.now(), updatedAt: Math.max(Date.now(), (input.replace?.updatedAt ?? 0) + 1), ...(input.job ? { job: input.job } : {}) });
   if (new TextEncoder().encode(JSON.stringify(draft)).length > 900_000) throw new Error('This resume has too much text to save as one version. Shorten its content and retry.');
   const pdfPath = await uploadResumePdf(input.file, uid);
   const version = { ...draft, profile: { ...draft.profile, resumePath: pdfPath }, pdfPath };
