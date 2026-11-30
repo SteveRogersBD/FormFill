@@ -14,7 +14,24 @@ const nodeSchema: z.ZodType<JSONContent> = z.lazy(() => z.object({
   content: z.array(nodeSchema).max(10_000).optional(),
 }).strict());
 
-export const resumeDocumentSchema = nodeSchema.refine((node) => node.type === 'doc' && Boolean(node.content?.length), 'The resume document is empty.').transform((node) => node as ResumeDocument);
+export const resumeDocumentSchema = nodeSchema.refine((node) => node.type === 'doc' && Boolean(node.content?.length), 'The resume document is empty.').refine(validDocumentFormatting, 'The resume contains unsupported formatting or is too large.').transform((node) => node as ResumeDocument);
+
+function validDocumentFormatting(root: JSONContent): boolean {
+  let count = 0;
+  const visit = (node: JSONContent, depth: number): boolean => {
+    if (++count > 10000 || depth > 16) return false;
+    for (const attrs of [node.attrs, ...(node.marks?.map((mark) => mark.attrs) ?? [])]) {
+      if (!attrs) continue;
+      if (attrs.fontSize && (!/^\d+(\.\d+)?(pt|px)$/.test(attrs.fontSize) || parseFloat(attrs.fontSize) < 6 || parseFloat(attrs.fontSize) > 48)) return false;
+      if (attrs.fontFamily && !['Arial', 'ApplyAI Sans', 'Times New Roman', 'Courier New'].includes(attrs.fontFamily)) return false;
+      if (attrs.textAlign && !['left', 'center', 'right', 'justify'].includes(attrs.textAlign)) return false;
+      if (attrs.lineHeight && !['1.15', '1.35', '1.5', '1.8'].includes(String(attrs.lineHeight))) return false;
+      if (attrs.href && !/^(https?:|mailto:|tel:)/i.test(attrs.href)) return false;
+    }
+    return (node.content ?? []).every((child) => visit(child, depth + 1));
+  };
+  return visit(root, 0) && documentText(root).length <= 200_000;
+}
 
 export function documentText(node: JSONContent): string {
   if (node.type === 'text') return node.text ?? '';
