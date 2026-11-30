@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { getFirebaseServices } from './firebase';
 import { resumeProfileSchema, type ResumeProfile } from './profile';
-import { resumeDocumentSchema, type ResumeDocument } from './resumeDocument';
+import { documentFromText, resumeDocumentSchema, type ResumeDocument } from './resumeDocument';
 
 const versionSchema = z.object({
   name: z.string().trim().min(1).max(120),
@@ -15,6 +15,13 @@ const versionSchema = z.object({
 
 export type ResumeVersion = z.infer<typeof versionSchema> & { id: string };
 export interface ResumeLibrary { versions: ResumeVersion[]; defaultId: string; }
+
+export async function loadResumeDocument(version: ResumeVersion): Promise<ResumeDocument> {
+  if (version.document) return resumeDocumentSchema.parse(version.document);
+  const [{ getResumeAttachment }, { base64ToBytes }, { extractResumeText }] = await Promise.all([import('./data'), import('./binary'), import('./resumeParser')]);
+  const attachment = await getResumeAttachment(version.pdfPath);
+  return documentFromText(await extractResumeText(base64ToBytes(attachment.data).buffer));
+}
 
 export async function loadResumeLibrary(uid: string): Promise<ResumeLibrary> {
   const { db } = await getFirebaseServices();
