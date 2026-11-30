@@ -36,7 +36,18 @@ export function ResumeDocumentEditor({ value, disabled, onChange, onSelection, o
       TextAlign.configure({ types: ['heading', 'paragraph'] }), spacing,
     ],
     content: value,
-    editorProps: { attributes: { class: 'resume-paper', role: 'textbox', 'aria-label': 'Editable resume document', 'aria-multiline': 'true', spellcheck: 'true' } },
+    editorProps: {
+      attributes: { class: 'resume-paper', role: 'textbox', 'aria-label': 'Editable resume document', 'aria-multiline': 'true', spellcheck: 'true' },
+      transformPastedHTML: (html) => {
+        const source = new DOMParser().parseFromString(html, 'text/html');
+        for (const element of source.querySelectorAll<HTMLElement>('[style]')) {
+          if (!['Arial', 'ApplyAI Sans', 'Times New Roman', 'Courier New'].includes(element.style.fontFamily.replace(/["']/g, ''))) element.style.removeProperty('font-family');
+          if (!/^\d+(\.\d+)?(pt|px)$/.test(element.style.fontSize) || parseFloat(element.style.fontSize) < 6 || parseFloat(element.style.fontSize) > 48) element.style.removeProperty('font-size');
+          if (!['1.15', '1.35', '1.5', '1.8'].includes(element.style.lineHeight)) element.style.removeProperty('line-height');
+        }
+        return source.body.innerHTML;
+      },
+    },
     onUpdate: ({ editor: current }) => callbacks.current.onChange(current.getJSON() as ResumeDocument),
     onSelectionUpdate: ({ editor: current }) => {
       const { from, to } = current.state.selection;
