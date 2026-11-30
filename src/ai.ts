@@ -13,7 +13,7 @@ const resumeExtractionSchema = resumeProfileSchema.omit({ resumePath: true, upda
 
 export interface AIField { id: string; label: string; type: string; }
 
-function cloudResumeSchema(schema: z.core.JSONSchema._JSONSchema): TypedSchema {
+export function cloudResumeSchema(schema: z.core.JSONSchema._JSONSchema): TypedSchema {
   if (typeof schema === 'boolean') throw new Error('Unsupported resume extraction field schema.');
   if (schema.type === 'object') return Schema.object({ properties: Object.fromEntries(Object.entries(schema.properties ?? {}).map(([key, value]) => [key, cloudResumeSchema(value)])) });
   if (schema.type === 'array' && schema.items !== undefined && !Array.isArray(schema.items)) return Schema.array({ items: cloudResumeSchema(schema.items) });
@@ -67,7 +67,7 @@ const GENERATE_TIMEOUT_MS = 60_000;
 
 // A model that never answers must not leave the panel stuck on "Working…": every AI call is
 // bounded so the user gets a message and keeps their exact-match answers.
-function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string) {
+export function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string) {
   let timeoutId: ReturnType<typeof setTimeout>;
   const timeout = new Promise<never>((_resolve, reject) => {
     timeoutId = setTimeout(() => reject(new Error(message)), timeoutMs);
