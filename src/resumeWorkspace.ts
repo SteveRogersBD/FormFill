@@ -10,3 +10,10 @@ const contextSchema = z.object({
 });
 export type ResumeEditorContext = z.infer<typeof contextSchema>;
 const attachmentSchema = z.object({ data: z.string().min(1).max(8_000_000), name: z.string().min(1).max(200) });
+
+export async function createResumeContext(uid: string, tabId: number, application: ApplicationScan): Promise<ResumeEditorContext> {
+  const field = application.fields.find((item) => item.type === 'file' && /\b(resume|cv|curriculum)\b/i.test(item.label));
+  const context = contextSchema.parse({ id: crypto.randomUUID(), uid, tabId, url: application.url, createdAt: Date.now(), company: application.company, role: application.role, description: application.description ?? '', ...(field ? { resumeField: { id: field.frameFieldId ?? field.id, frameId: field.frameId ?? 0 } } : {}) });
+  await chrome.storage.session.set({ [`applyAiResumeContext:${context.id}`]: context });
+  return context;
+}
