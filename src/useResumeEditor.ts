@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { emptyProfile, resumeProfileSchema, type ResumeProfile } from './profile';
-import { getResumeAttachment, loadProfile } from './data';
+import { loadProfile } from './data';
 import { loadResumeDocument, loadResumeLibrary, preserveUploadedResume, saveResumeVersion, setDefaultResume, type ResumeLibrary } from './resumeVersions';
 import { loadResumeContext, chooseApplicationResume, type ResumeEditorContext } from './resumeWorkspace';
 import { resumePdfName, type ResumePdf } from './resumePdf';
 import { documentFromProfile, documentFromText, resumeDocumentSchema, type ResumeDocument, type ResumeTextTarget } from './resumeDocument';
 import type { ResumeDocumentHandle } from './ResumeDocumentEditor';
-import { base64ToBytes, bytesToBase64 } from './binary';
+import { bytesToBase64 } from './binary';
 import { tailorResume, type ResumeProposal } from './resumeTailoring';
 import type { ApplicationScan } from './applicationPage';
 import { diagnostic } from './diagnostics';
@@ -17,7 +17,6 @@ export function useResumeEditor(uid: string) {
   const [draft, setDraft] = useState<ResumeProfile>(emptyProfile);
   const [document, setDocument] = useState<ResumeDocument>(() => documentFromProfile(emptyProfile()));
   const [baseline, setBaseline] = useState<ResumeDocument>(() => documentFromProfile(emptyProfile()));
-  const [importedPdf, setImportedPdf] = useState<{ profile: ResumeProfile; pdf: ResumePdf } | null>(null);
   const [name, setName] = useState('My resume');
   const [context, setContext] = useState<ResumeEditorContext | null>(null);
   const [job, setJob] = useState({ company: '', role: '', description: '' });
@@ -107,7 +106,7 @@ export function useResumeEditor(uid: string) {
     setBusy('Opening resume…'); setError('');
     try {
       const editable = await loadResumeDocument(version);
-      setPdf(null); setSelectedId(id); setDraft(version.profile); setDocument(editable); setBaseline(editable); setName(version.name); setProposal(null); setSelection([]); setImportedPdf(null); setNotice('');
+      setPdf(null); setSelectedId(id); setDraft(version.profile); setDocument(editable); setBaseline(editable); setName(version.name); setProposal(null); setSelection([]); setNotice('');
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not open this resume.'); }
     finally { setBusy(''); }
   };
@@ -125,7 +124,7 @@ export function useResumeEditor(uid: string) {
       const { extractResumeText, extractProfileFromText } = await import('./resumeParser');
       const text = await extractResumeText(bytes.slice().buffer);
       const content = extractProfileFromText(text);
-      setSelectedId(''); setDraft(content); setDocument(documentFromText(text)); setBaseline(documentFromProfile(emptyProfile())); setName(file.name.replace(/\.pdf$/i, '').slice(0, 120)); setProposal(null); setSelection([]); setImportedPdf({ profile: content, pdf: { bytes, name: file.name } });
+      setSelectedId(''); setDraft(content); setDocument(documentFromText(text)); setBaseline(documentFromProfile(emptyProfile())); setName(file.name.replace(/\.pdf$/i, '').slice(0, 120)); setProposal(null); setSelection([]);
       setNotice('PDF text imported locally. Click directly on the resume to edit text and formatting, then save a version to keep it.');
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not import this PDF.'); }
     finally { setBusy(''); }
@@ -153,7 +152,7 @@ export function useResumeEditor(uid: string) {
       const pdf = await documentEditor.current.exportPdf(name);
       const version = await saveResumeVersion(uid, { name, profile: draft, document, file: new File([pdf.bytes], resumePdfName(name), { type: 'application/pdf' }), ...(context ? { job: { company: job.company, role: job.role, url: context.url } } : {}), ...(replace && selected ? { replace: selected } : {}) });
       const saved = await loadResumeLibrary(uid);
-      setPdf(null); setImportedPdf(null); setLibrary(saved); setSelectedId(version.id); setDraft(version.profile); setBaseline(document); setName(version.name); setSelection([]); setNotice('Resume text, formatting and PDF saved. Your dashboard profile is unchanged.');
+      setPdf(null); setLibrary(saved); setSelectedId(version.id); setDraft(version.profile); setBaseline(document); setName(version.name); setSelection([]); setNotice('Resume text, formatting and PDF saved. Your dashboard profile is unchanged.');
       diagnostic('resume_version_saved', { replaced: replace, versions: saved.versions.length });
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not save the version. Your draft is still here.'); }
     finally { setBusy(''); }
@@ -211,6 +210,6 @@ export function useResumeEditor(uid: string) {
     finally { setBusy(''); }
   };
 
-  return { library, selectedId, document, name, context, job, instruction, allowCloud, proposal, pdf, loaded, busy, error, notice, dirty, selected, importedPdf, documentReady, selection, aiScope, setAiScope, setSelection, onDocumentReady, setName, setJob, setInstruction, setAllowCloud, setProposal, chooseVersion, change, autoEdit, acceptProposal, save, makeDefault, download, preview, closePreview: () => setPdf(null), useForApplication, close, importPdf };
+  return { library, selectedId, document, name, context, job, instruction, allowCloud, proposal, pdf, loaded, busy, error, notice, dirty, selected, documentReady, selection, aiScope, setAiScope, setSelection, onDocumentReady, setName, setJob, setInstruction, setAllowCloud, setProposal, chooseVersion, change, autoEdit, acceptProposal, save, makeDefault, download, preview, closePreview: () => setPdf(null), useForApplication, close, importPdf };
 }
 
