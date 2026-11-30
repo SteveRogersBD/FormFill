@@ -5,6 +5,8 @@
 .resume-studio-header .muted { margin-bottom: 0; }
 .resume-library-bar { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 14px; padding: 18px; background: white; border: 1px solid #dde6e1; border-radius: 14px; margin-bottom: 18px; }
 .resume-library-bar .form-field { flex: 1; min-width: 190px; }
+.resume-library-bar label.button { position: relative; overflow: hidden; }
+.resume-file-input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }
 .resume-ai-card, .resume-proposal, .resume-content-editor { padding: 20px; background: white; border: 1px solid #dde6e1; border-radius: 14px; margin-bottom: 20px; }
 .resume-ai-card > .form-field, .resume-ai-card .field-grid { margin-top: 14px; }
 .resume-ai-card .cloud-consent { margin: 12px 0; }
