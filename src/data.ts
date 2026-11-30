@@ -42,6 +42,8 @@ export async function uploadResumePdf(file: File, uid: string) {
 }
 
 export async function saveResume(file: File, profile: ResumeProfile, uid: string) {
+  const { preserveUploadedResume } = await import('./resumeVersions');
+  await preserveUploadedResume(uid, await loadProfile(uid) ?? profile);
   const { db, storage } = await getFirebaseServices();
   const [{ doc, setDoc }, { deleteObject, ref }] = await Promise.all([import('firebase/firestore'), import('firebase/storage')]);
   const path = await uploadResumePdf(file, uid);
@@ -52,9 +54,7 @@ export async function saveResume(file: File, profile: ResumeProfile, uid: string
     await deleteObject(ref(storage, path)).catch(() => undefined);
     throw error;
   }
-  if (profile.resumePath && profile.resumePath !== path) {
-    await deleteObject(ref(storage, profile.resumePath)).catch(() => undefined);
-  }
+  await preserveUploadedResume(uid, savedProfile);
   return savedProfile;
 }
 
