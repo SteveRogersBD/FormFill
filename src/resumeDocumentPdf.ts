@@ -12,6 +12,7 @@ interface TextGlyph { text: string; x: number; y: number; height: number; baseli
 function measureDocument(root: HTMLElement): TextGlyph[] {
   const glyphs: TextGlyph[] = [];
   const bounds = root.getBoundingClientRect();
+  const scale = RESUME_PAGE_WIDTH / bounds.width;
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const canvas = document.createElement('canvas').getContext('2d');
   if (!canvas) throw new Error('The browser could not measure the resume for PDF export.');
@@ -29,7 +30,7 @@ function measureDocument(root: HTMLElement): TextGlyph[] {
       range.setStart(node, index); range.setEnd(node, index + character.length); index += character.length;
       const rect = range.getBoundingClientRect();
       if (!rect.width || !rect.height || !character.trim()) continue;
-      glyphs.push({ text: character, x: rect.left - bounds.left, y: rect.top - bounds.top, height: rect.height, baseline: rect.top - bounds.top + ascent, size: parseFloat(style.fontSize), family: style.fontFamily, bold: Number(style.fontWeight) >= 600 || style.fontWeight === 'bold', italic: style.fontStyle === 'italic', underline: style.textDecorationLine.includes('underline') || Boolean(parent.closest('u, a')) });
+      glyphs.push({ text: character, x: (rect.left - bounds.left) * scale, y: (rect.top - bounds.top) * scale, height: rect.height * scale, baseline: (rect.top - bounds.top) * scale + ascent, size: parseFloat(style.fontSize), family: style.fontFamily, bold: Number(style.fontWeight) >= 600 || style.fontWeight === 'bold', italic: style.fontStyle === 'italic', underline: style.textDecorationLine.includes('underline') || Boolean(parent.closest('u, a')) });
     }
   }
   for (const item of root.querySelectorAll('li')) {
@@ -37,11 +38,11 @@ function measureDocument(root: HTMLElement): TextGlyph[] {
     if (!first) continue;
     const range = document.createRange(); range.selectNodeContents(first);
     const rect = range.getClientRects()[0];
-    const model = glyphs.find((glyph) => Math.abs(glyph.y - (rect?.top - bounds.top)) < 2);
+    const model = glyphs.find((glyph) => Math.abs(glyph.y - (rect?.top - bounds.top) * scale) < 2);
     if (!model) continue;
     const ordered = item.parentElement?.tagName === 'OL';
     const number = [...(item.parentElement?.children ?? [])].indexOf(item) + Number(item.parentElement?.getAttribute('start') ?? 1);
-    glyphs.push({ ...model, text: ordered ? `${number}.` : '•', x: first.getBoundingClientRect().left - bounds.left - 18 });
+    glyphs.push({ ...model, text: ordered ? `${number}.` : '•', x: (first.getBoundingClientRect().left - bounds.left) * scale - 18 });
   }
   return glyphs.sort((a, b) => Math.round(a.baseline) - Math.round(b.baseline) || a.x - b.x);
 }
@@ -98,15 +99,16 @@ export async function exportResumeDocumentPdf(root: HTMLElement, name: string): 
     if (glyph.underline) page.drawLine({ start: { x: glyph.x * 0.75, y: baseline - 1 }, end: { x: (glyph.x + font.widthOfTextAtSize(glyph.text, glyph.size)) * 0.75, y: baseline - 1 }, thickness: 0.5 });
   }
   const bounds = root.getBoundingClientRect();
+  const scale = RESUME_PAGE_WIDTH / bounds.width;
   for (const rule of root.querySelectorAll('hr')) {
     const rect = rule.getBoundingClientRect();
-    const top = rect.top - bounds.top;
+    const top = (rect.top - bounds.top) * scale;
     const previousLine = lines.filter((line) => line <= top).at(-1);
     const shifted = top + (previousLine === undefined ? 0 : lineShifts.get(previousLine) ?? 0);
     const pageIndex = Math.floor(shifted / RESUME_PAGE_STRIDE);
     while (pdf.getPageCount() <= pageIndex) pdf.addPage([RESUME_PAGE_WIDTH * 0.75, RESUME_PAGE_HEIGHT * 0.75]);
     const y = (RESUME_PAGE_HEIGHT - (shifted - pageIndex * RESUME_PAGE_STRIDE)) * 0.75;
-    pdf.getPage(pageIndex).drawLine({ start: { x: (rect.left - bounds.left) * 0.75, y }, end: { x: (rect.right - bounds.left) * 0.75, y }, thickness: 0.75, color: rgb(0.4, 0.46, 0.42) });
+    pdf.getPage(pageIndex).drawLine({ start: { x: (rect.left - bounds.left) * scale * 0.75, y }, end: { x: (rect.right - bounds.left) * scale * 0.75, y }, thickness: 0.75, color: rgb(0.4, 0.46, 0.42) });
   }
   pdf.setTitle(name); pdf.setProducer('ApplyAI Resume studio');
   return { bytes: await pdf.save(), name: resumePdfName(name) };
