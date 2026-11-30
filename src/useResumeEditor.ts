@@ -102,11 +102,11 @@ export function useResumeEditor(uid: string) {
     if (busy || (dirty && !window.confirm('Switch resumes and discard the current unsaved edits?'))) return;
     const version = library.versions.find((item) => item.id === id);
     if (!version) return;
-    setSelectedId(id); setDraft(version.profile); setBaseline(version.profile); setName(version.name); setProposal(null); setHistory([]); setImportedPdf(null); setError(''); setNotice('');
+    setPdf(null); setSelectedId(id); setDraft(version.profile); setBaseline(version.profile); setName(version.name); setProposal(null); setHistory([]); setImportedPdf(null); setError(''); setNotice('');
   };
 
   const change = (next: ResumeProfile) => {
-    setHistory((current) => [...current.slice(-19), draft]); setDraft(next); setProposal(null); setNotice('');
+    setPdf(null); setHistory((current) => [...current.slice(-19), draft]); setDraft(next); setProposal(null); setNotice('');
   };
 
   const changeField = (key: ProfileField, value: string) => {
@@ -117,7 +117,7 @@ export function useResumeEditor(uid: string) {
   const undo = () => {
     const previous = history.at(-1);
     if (!previous || busy) return;
-    setDraft(previous); setHistory((current) => current.slice(0, -1)); setProposal(null); setNotice('Previous edit restored.');
+    setPdf(null); setDraft(previous); setHistory((current) => current.slice(0, -1)); setProposal(null); setNotice('Previous edit restored.');
   };
 
   const importPdf = async (file: File) => {
@@ -169,7 +169,7 @@ export function useResumeEditor(uid: string) {
     try {
       const version = await saveResumeVersion(uid, { name, profile: draft, file: new File([pdf.bytes], resumePdfName(name), { type: 'application/pdf' }), ...(context ? { job: { company: job.company, role: job.role, url: context.url } } : {}), ...(replace && selected ? { replace: selected } : {}) });
       const saved = await loadResumeLibrary(uid);
-      setLibrary(saved); setSelectedId(version.id); setDraft(version.profile); setBaseline(version.profile); setName(version.name); setHistory([]); setNotice('Resume version saved. Your dashboard profile is unchanged.');
+      setPdf(null); setImportedPdf(null); setLibrary(saved); setSelectedId(version.id); setDraft(version.profile); setBaseline(version.profile); setName(version.name); setHistory([]); setNotice('Resume version saved. Your dashboard profile is unchanged.');
       diagnostic('resume_version_saved', { replaced: replace, versions: saved.versions.length });
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not save the version. Your draft is still here.'); }
     finally { setBusy(''); }
