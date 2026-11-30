@@ -97,6 +97,17 @@ export async function exportResumeDocumentPdf(root: HTMLElement, name: string): 
     catch { throw new Error('A character cannot be exported with the selected font. Select that text and choose Arial, or replace the character.'); }
     if (glyph.underline) page.drawLine({ start: { x: glyph.x * 0.75, y: baseline - 1 }, end: { x: (glyph.x + font.widthOfTextAtSize(glyph.text, glyph.size)) * 0.75, y: baseline - 1 }, thickness: 0.5 });
   }
+  const bounds = root.getBoundingClientRect();
+  for (const rule of root.querySelectorAll('hr')) {
+    const rect = rule.getBoundingClientRect();
+    const top = rect.top - bounds.top;
+    const previousLine = lines.findLast((line) => line <= top);
+    const shifted = top + (previousLine === undefined ? 0 : lineShifts.get(previousLine) ?? 0);
+    const pageIndex = Math.floor(shifted / RESUME_PAGE_STRIDE);
+    while (pdf.getPageCount() <= pageIndex) pdf.addPage([RESUME_PAGE_WIDTH * 0.75, RESUME_PAGE_HEIGHT * 0.75]);
+    const y = (RESUME_PAGE_HEIGHT - (shifted - pageIndex * RESUME_PAGE_STRIDE)) * 0.75;
+    pdf.getPage(pageIndex).drawLine({ start: { x: (rect.left - bounds.left) * 0.75, y }, end: { x: (rect.right - bounds.left) * 0.75, y }, thickness: 0.75, color: rgb(0.4, 0.46, 0.42) });
+  }
   pdf.setTitle(name); pdf.setProducer('ApplyAI Resume studio');
   return { bytes: await pdf.save(), name: resumePdfName(name) };
 }
