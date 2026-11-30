@@ -145,5 +145,16 @@ export function useResumeEditor(uid: string) {
     finally { setBusy(''); }
   };
 
+  const makeDefault = async () => {
+    if (!selected || busy) return;
+    setBusy('Updating default…'); setError('');
+    try {
+      await setDefaultResume(uid, selected.id);
+      setLibrary((current) => ({ ...current, defaultId: selected.id }));
+      setNotice(`“${selected.name}” is the default saved version. ${dirty ? 'Save your current edits separately; they are not part of that version yet.' : 'New applications will use it unless you choose another resume.'}`);
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not change the default resume.'); }
+    finally { setBusy(''); }
+  };
+
   return { library, selectedId, draft, name, context, job, instruction, allowCloud, proposal, history, pdf, loaded, busy, error, notice, previewError, dirty, selected, setName, setJob, setInstruction, setAllowCloud, setProposal };
 }
