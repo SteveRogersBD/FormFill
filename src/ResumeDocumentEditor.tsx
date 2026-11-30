@@ -8,7 +8,7 @@ import { documentTargets, type ResumeDocument, type ResumeTextTarget } from './r
 import { exportResumeDocumentPdf } from './resumeDocumentPdf';
 import type { ResumePdf } from './resumePdf';
 
-export interface ResumeDocumentHandle { exportPdf: (name: string) => Promise<ResumePdf>; undo: () => void; }
+export interface ResumeDocumentHandle { exportPdf: (name: string) => Promise<ResumePdf>; }
 interface Props {
   value: ResumeDocument;
   disabled: boolean;
@@ -71,14 +71,15 @@ export function ResumeDocumentEditor({ value, disabled, onChange, onSelection, o
   useEffect(() => { editor?.setEditable(!disabled); }, [editor, disabled]);
   useEffect(() => {
     if (!editor) return;
-    onReady({ exportPdf: (name) => exportResumeDocumentPdf(editor.view.dom, name), undo: () => { editor.chain().focus().undo().run(); } });
+    onReady({ exportPdf: (name) => exportResumeDocumentPdf(editor.view.dom, name) });
     return () => onReady(null);
   }, [editor, onReady]);
   const format = useEditorState({ editor, selector: ({ editor: current }) => ({
     bold: current?.isActive('bold') ?? false, italic: current?.isActive('italic') ?? false, underline: current?.isActive('underline') ?? false,
     bullet: current?.isActive('bulletList') ?? false, ordered: current?.isActive('orderedList') ?? false,
     heading: current?.getAttributes('heading').level ?? 0,
-    family: current?.getAttributes('textStyle').fontFamily ?? 'ApplyAI Sans', size: current?.getAttributes('textStyle').fontSize ?? '10.5pt',
+    family: current?.getAttributes('textStyle').fontFamily ?? 'ApplyAI Sans', size: current?.getAttributes('textStyle').fontSize ?? ({ 1: '22pt', 2: '12pt', 3: '11pt' }[current?.getAttributes('heading').level as 1 | 2 | 3] || '10.5pt'),
+    lineHeight: current?.getAttributes(current.isActive('heading') ? 'heading' : 'paragraph').lineHeight ?? '1.35',
     undo: current?.can().undo() ?? false, redo: current?.can().redo() ?? false,
   }) });
   if (!editor) return <p>Opening your document…</p>;
@@ -95,7 +96,7 @@ export function ResumeDocumentEditor({ value, disabled, onChange, onSelection, o
       <button type="button" aria-label="Bulleted list" aria-pressed={format?.bullet} disabled={disabled} onMouseDown={(event) => event.preventDefault()} onClick={() => editor.chain().focus().toggleBulletList().run()}>• List</button>
       <button type="button" aria-label="Numbered list" aria-pressed={format?.ordered} disabled={disabled} onMouseDown={(event) => event.preventDefault()} onClick={() => editor.chain().focus().toggleOrderedList().run()}>1. List</button>
       {(['left', 'center', 'right', 'justify'] as const).map((alignment) => <button type="button" key={alignment} aria-label={`Align ${alignment}`} disabled={disabled} onMouseDown={(event) => event.preventDefault()} onClick={() => editor.chain().focus().setTextAlign(alignment).run()}>{alignment[0].toUpperCase() + alignment.slice(1)}</button>)}
-      <select aria-label="Line spacing" defaultValue="1.35" disabled={disabled} onChange={(event) => editor.chain().focus().updateAttributes('paragraph', { lineHeight: event.target.value }).updateAttributes('heading', { lineHeight: event.target.value }).run()}><option value="1.15">Spacing 1.15</option><option value="1.35">Spacing 1.35</option><option value="1.5">Spacing 1.5</option><option value="1.8">Spacing 1.8</option></select>
+      <select aria-label="Line spacing" value={format?.lineHeight} disabled={disabled} onChange={(event) => editor.chain().focus().updateAttributes('paragraph', { lineHeight: event.target.value }).updateAttributes('heading', { lineHeight: event.target.value }).run()}><option value="1.15">Spacing 1.15</option><option value="1.35">Spacing 1.35</option><option value="1.5">Spacing 1.5</option><option value="1.8">Spacing 1.8</option></select>
     </div>
     <div className="resume-paper-viewport"><EditorContent editor={editor} /></div>
   </section>;
