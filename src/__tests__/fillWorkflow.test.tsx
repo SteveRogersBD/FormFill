@@ -9,14 +9,14 @@ import { emptyProfile, workExperienceSchema } from '../profile';
 import { emptyPreferences } from '../preferences';
 import { SidePanel } from '../SidePanel';
 
-const modelWork = vi.hoisted(() => ({ current: null as Promise<unknown> | null, fill: null as Promise<unknown> | null, prepare: vi.fn(), device: vi.fn(), cloud: vi.fn(), submit: vi.fn(), appCheck: false, sharing: true, notionQuestions: false }));
+const modelWork = vi.hoisted(() => ({ current: null as Promise<unknown> | null, fill: null as Promise<unknown> | null, prepare: vi.fn(), device: vi.fn(), cloud: vi.fn(), submit: vi.fn(), appCheck: false, sharing: true, notionQuestions: false, conditionalRace: false, resume: false }));
 const pronounsQuestion = 'What pronouns would you like our team to use when addressing you?';
 const anchorQuestion = 'We work from our offices on Mondays, Tuesdays, and Thursdays (Anchor Days). If you need an accommodation, we’ll partner with you and explore reasonable options consistent with applicable law. Are you able to commit to working from one of our offices on Anchor Days each week?';
 
 vi.mock('../firebase', () => ({ get firebaseAppCheckReady() { return modelWork.appCheck; } }));
 vi.mock('../data', () => ({
-  loadProfile: async () => ({ ...emptyProfile(), updatedAt: 1, fullName: 'Riley Example', email: 'riley@example.test', phone: '+15550101234', postalCode: '60601', linkedin: 'https://linkedin.com/in/riley-example', skills: ['TypeScript'], workExperience: modelWork.notionQuestions ? [workExperienceSchema.parse({ id: 'founder', jobType: 'Full-time', jobTitle: 'Founder', current: true })] : [] }),
-  loadPreferences: async () => ({ ...emptyPreferences(), requiredOfficeAttendance: 'yes', willingToRelocateUS: 'yes', eeoOptIn: modelWork.sharing, pronouns: 'He/Him', gender: 'Male', veteranStatus: 'I am not a veteran', remotePreference: 'hybrid' }), listApplications: async () => [], getResumeAttachment: vi.fn(), saveApplication: vi.fn(), updateApplication: vi.fn(),
+  loadProfile: async () => ({ ...emptyProfile(), resumePath: modelWork.resume ? 'resumes/fixture-user/resume.pdf' : '', updatedAt: 1, fullName: 'Riley Example', email: 'riley@example.test', phone: '+15550101234', postalCode: '60601', linkedin: 'https://linkedin.com/in/riley-example', skills: ['TypeScript'], workExperience: modelWork.notionQuestions ? [workExperienceSchema.parse({ id: 'founder', jobType: 'Full-time', jobTitle: 'Founder', current: true })] : [] }),
+  loadPreferences: async () => ({ ...emptyPreferences(), requiredOfficeAttendance: 'yes', willingToRelocateUS: 'yes', eeoOptIn: modelWork.sharing, raceEthnicity: 'Asian', pronouns: 'He/Him', gender: 'Male', veteranStatus: 'I am not a veteran', remotePreference: 'hybrid' }), listApplications: async () => [], getResumeAttachment: vi.fn(), saveApplication: vi.fn(), updateApplication: vi.fn(),
 }));
 vi.mock('../plannerModel', async () => {
   const { runPlanner } = await import('../plannerGraph');
@@ -33,13 +33,13 @@ vi.mock('../applicationExtraction', async (original) => {
 const roots: Root[] = [];
 
 beforeEach(() => {
-  vi.clearAllMocks(); vi.resetModules(); modelWork.current = null; modelWork.fill = null; modelWork.appCheck = false; modelWork.sharing = true; modelWork.notionQuestions = false;
+  vi.clearAllMocks(); vi.resetModules(); modelWork.current = null; modelWork.fill = null; modelWork.appCheck = false; modelWork.sharing = true; modelWork.notionQuestions = false; modelWork.conditionalRace = false; modelWork.resume = false;
   modelWork.prepare.mockResolvedValue(true);
   modelWork.device.mockImplementation(async (prompt: string) => {
     const data = JSON.parse(prompt.split('DATA:\n')[1]);
     const answers: Record<string, [string, string]> = {
       'Full name': ['Riley Example', 'profile.fullName'], 'First name': ['Riley', 'profile.fullName'], 'Last name': ['Example', 'profile.fullName'],
-      Email: ['riley@example.test', 'profile.email'], Phone: ['+15550101234', 'profile.phone'], 'Zip code': ['60601', 'profile.postalCode'],
+      Email: ['riley@example.test', 'profile.email'], Phone: ['+15550101234', 'profile.phone'], 'Zip code': ['60601', 'profile.postalCode'], 'Please identify your race': ['Asian', 'preferences.raceEthnicity'],
       LinkedIn: ['https://linkedin.com/in/riley-example', 'profile.linkedin'], Gender: ['Man', 'preferences.gender'], 'Veteran status': ['I am not a veteran', 'preferences.veteranStatus'],
       'Preferred work arrangement': ['Hybrid', 'preferences.remotePreference'], 'Networking profile': ['https://linkedin.com/in/riley-example', 'profile.linkedin'], 'Mail routing code': ['60601', 'profile.postalCode'],
       [anchorQuestion]: ['Yes', 'preferences.requiredOfficeAttendance'],
@@ -85,6 +85,8 @@ function ControlledApplication({ withAiQuestions = false, withStandingQuestions 
     <button type="submit">Submit application</button>
     <output aria-label="Accepted application values">{JSON.stringify(values)}</output>
     <ControlledChoices />
+    {modelWork.resume && <div role="group" aria-label="Resume/CV"><label>Attach<input id="resume" type="file" /></label></div>}
+    {modelWork.conditionalRace && values.Phone && <><label htmlFor="race">Please identify your race</label><select id="race" value={values.race ?? ''} onChange={(event) => setValues((current) => ({ ...current, race: event.target.value }))}><option value="">Select...</option><option value="asian">Asian</option><option value="white">White</option></select></>}
     {withStandingQuestions && <ControlledStandingChoices />}
     {modelWork.notionQuestions && <>
       <fieldset className="ashby-application-form-input-checkbox-group" aria-required="true"><legend>What type of internship are you interested in?</legend>{['iOS', 'Android'].map((track) => <label key={track}><input type="checkbox" />{track}</label>)}</fieldset>
@@ -126,6 +128,34 @@ async function mountWorkflow(withAiQuestions = false, withStandingQuestions = fa
 }
 
 describe('complete contact autofill integration', () => {
+  it('attaches the saved dashboard PDF to an upload whose button label is Attach', async () => {
+    modelWork.resume = true;
+    const { getResumeAttachment } = await import('../data');
+    vi.mocked(getResumeAttachment).mockResolvedValue({ data: btoa('%PDF-fixture'), name: 'dashboard-resume.pdf' });
+    vi.stubGlobal('DataTransfer', class { files: File[] = []; items = { add: (file: File) => this.files.push(file) }; });
+    const { job, panel } = await mountWorkflow();
+    const upload = job.querySelector<HTMLInputElement>('#resume')!;
+    let attached: File[] = [];
+    Object.defineProperty(upload, 'files', { configurable: true, get: () => attached });
+    const descriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'files')!;
+    Object.defineProperty(HTMLInputElement.prototype, 'files', { configurable: true, get: descriptor.get, set: (files: File[]) => { attached = files; } });
+    try {
+      await act(async () => [...panel.querySelectorAll('button')].find((button) => button.textContent === 'Autofill')!.click());
+      await vi.waitFor(async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 25)); }); expect(panel.textContent).toContain('Autofilled'); }, { timeout: 7000, interval: 100 });
+      expect(getResumeAttachment).toHaveBeenCalledWith('resumes/fixture-user/resume.pdf');
+      expect(upload.files?.[0]?.name).toBe('dashboard-resume.pdf');
+      expect(modelWork.submit).not.toHaveBeenCalled();
+    } finally { Object.defineProperty(HTMLInputElement.prototype, 'files', descriptor); }
+  }, 10000);
+  it('answers a newly revealed race question in the same Autofill action', async () => {
+    modelWork.conditionalRace = true;
+    const { job, panel } = await mountWorkflow();
+    expect(job.querySelector('#race')).toBeNull();
+    await act(async () => [...panel.querySelectorAll('button')].find((button) => button.textContent === 'Autofill')!.click());
+    await vi.waitFor(async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 25)); }); expect(panel.textContent).toContain('Autofilled'); expect(job.querySelector<HTMLSelectElement>('#race')?.value).toBe('asian'); }, { timeout: 12000, interval: 100 });
+    expect(modelWork.device).toHaveBeenCalledTimes(2);
+    expect(modelWork.submit).not.toHaveBeenCalled();
+  }, 15000);
   it('fills the three reported Notion questions together from one complete answer plan', async () => {
     modelWork.notionQuestions = true;
     const original = modelWork.device.getMockImplementation()!;

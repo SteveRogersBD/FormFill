@@ -79,6 +79,17 @@ async function rescanApplicationFrames(tabId: number, previous: ApplicationScan)
   return { ...previous, fields: frames.flatMap(({ frameId, scan }) => scan.fields.map((field) => ({ ...field, id: `frame-${frameId}-${field.id}`, frameId, frameFieldId: field.id }))) };
 }
 
+async function understandApplication(tabId: number, application: ApplicationScan, allowCloud: boolean, progress: (text: string) => void) {
+  const { extractApplication } = await import('./applicationExtraction');
+  const extracted = await extractApplication(application, allowCloud, progress);
+  for (const frameId of new Set(extracted.fields.map((field) => field.frameId ?? 0))) {
+    const expected = extracted.fields.filter((field) => (field.frameId ?? 0) === frameId);
+    const response = await chrome.tabs.sendMessage(tabId, { type: 'APPLYAI_APPLY_EXTRACTION', fields: expected.map((field) => ({ ...field, id: field.frameFieldId ?? field.id })) }, { frameId }) as { fields?: ApplicationScan['fields'] };
+    if (!response?.fields || expected.some((field) => !response.fields!.some((actual) => actual.id === (field.frameFieldId ?? field.id)))) throw new Error('The application changed during extraction. Retry Autofill.');
+  }
+  return rescanApplicationFrames(tabId, extracted);
+}
+
 async function markUnansweredOnPage(tabId: number, fields: ApplicationScan['fields'], unanswered: (ApplicationScan['fields'][number] & { reason: string })[]) {
   const frames = new Set([...fields, ...unanswered].map((field) => field.frameId ?? 0));
   if (!frames.size) frames.add(0);
@@ -232,15 +243,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
       const currentPreferences = latestPreferences ?? preferences;
       setProfile(currentProfile); setPreferences(currentPreferences);
       let application = await completeJobContext(attempt.scan);
-      const { extractApplication } = await import('./applicationExtraction');
-      application = await extractApplication(application, cloudConsent, setNotice);
-      for (const frameId of new Set(application.fields.map((field) => field.frameId ?? 0))) {
-        const response = await chrome.tabs.sendMessage(tab.id, { type: 'APPLYAI_APPLY_EXTRACTION', fields: application.fields.filter((field) => (field.frameId ?? 0) === frameId).map((field) => ({ ...field, id: field.frameFieldId ?? field.id })) }, { frameId }) as { fields?: ApplicationScan['fields'] };
-        if (!response?.fields) throw new Error('The application page could not bind the extracted questions. Refresh the page and retry.');
-        const expected = application.fields.filter((field) => (field.frameId ?? 0) === frameId);
-        if (expected.some((field) => !response.fields!.some((actual) => actual.id === (field.frameFieldId ?? field.id)))) throw new Error('The application changed during extraction. Retry Autofill.');
-      }
-      application = await rescanApplicationFrames(tab.id, application);
+      application = await understandApplication(tab.id, application, cloudConsent, setNotice);
       if (token !== operation.current || owner.current !== uid) return;
       const sameApplication = scan?.url === application.url && scan?.tabId === application.tabId;
       // Keep a reviewed JD when this page cannot supply it on a subsequent scan.
@@ -269,7 +272,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     finally { setBusy(false); }
   };
 
-  const fillApplication = async (tabId: number, application: ApplicationScan, applicationPlan: PlannerResult, answerValues: Record<string, string>, currentProfile: ResumeProfile, currentPreferences: Preferences, token: number, uid: string) => {
+  const fillApplication = async (tabId: number, application: ApplicationScan, applicationPlan: PlannerResult, answerValues: Record<string, string>, currentProfile: ResumeProfile, currentPreferences: Preferences, token: number, uid: string, pass = 0): Promise<void> => {
     const targetTab = await chrome.tabs.get(tabId);
     if (targetTab.url !== application.url) throw new Error('The application page changed while answers were being prepared. Press Autofill again on the job application.');
     const before = await rescanApplicationFrames(tabId, application);
@@ -299,7 +302,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
           type: 'APPLYAI_FILL_FIELDS', values: frameValues,
           showSteps,
           resume: resumeField && (resumeField.frameId ?? 0) === frameId ? resume : undefined,
-        }, { frameId }) as { filled: number; failed?: string[]; outcomes?: Record<string, 'verified' | 'failed'> };
+        }, { frameId }) as { filled: number; failed?: string[]; stopped?: boolean; outcomes?: Record<string, 'verified' | 'failed'> };
         if (!result || typeof result.filled !== 'number') throw new Error('The application script returned no fill result.');
         return { frameId, result, transportError: '' };
       } catch (reason) {
@@ -322,6 +325,20 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     const failedCount = results.reduce((total, { result }) => total + (result.failed?.length ?? 0), 0);
     const transportErrors = results.map(({ transportError }) => transportError).filter(Boolean);
     const after = await rescanApplicationFrames(tabId, before);
+    const revealed = after.fields.some((field) => !before.fields.some((original) => original.id === field.id));
+    if (revealed && pass < 2 && !results.some(({ result }) => 'stopped' in result && result.stopped) && token === operation.current && owner.current === uid) {
+      setNotice('New questions appeared. Preparing their answers…');
+      const attempt = await scanActivePage(tabId);
+      if ('scan' in attempt) {
+        const next = await understandApplication(tabId, { ...attempt.scan, tabId, description: attempt.scan.description || application.description }, cloudConsent, setNotice);
+        if (token !== operation.current || owner.current !== uid) return;
+        setScan(next);
+        const nextPlan = await analyze(next, currentProfile, currentPreferences);
+        if (nextPlan && token === operation.current && owner.current === uid) {
+          return fillApplication(tabId, next, nextPlan, Object.fromEntries(nextPlan.entries.map((entry) => [entry.fieldId, entry.value])), currentProfile, currentPreferences, token, uid, pass + 1);
+        }
+      }
+    }
     await Promise.all([...new Set(after.fields.map((field) => field.frameId ?? 0))].map((frameId) => chrome.tabs.sendMessage(tabId, { type: 'APPLYAI_ENABLE_BOTS', fields: after.fields.filter((field) => (field.frameId ?? 0) === frameId).map((field) => ({ ...field, id: field.frameFieldId ?? field.id })) }, { frameId }).catch(() => undefined)));
     const unresolved = after.fields.filter((field) => {
       if (outcomeMap[field.id] === 'failed' || outcomeMap[field.id] === 'skipped') return true;
