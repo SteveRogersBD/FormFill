@@ -97,5 +97,12 @@ export function useResumeEditor(uid: string) {
     return () => { window.removeEventListener('message', onMessage); window.removeEventListener('beforeunload', beforeUnload); };
   }, []);
 
+  const chooseVersion = (id: string) => {
+    if (busy || (dirty && !window.confirm('Switch resumes and discard the current unsaved edits?'))) return;
+    const version = library.versions.find((item) => item.id === id);
+    if (!version) return;
+    setSelectedId(id); setDraft(version.profile); setBaseline(version.profile); setName(version.name); setProposal(null); setHistory([]); setError(''); setNotice('');
+  };
+
   return { library, selectedId, draft, name, context, job, instruction, allowCloud, proposal, history, pdf, loaded, busy, error, notice, previewError, dirty, selected, setName, setJob, setInstruction, setAllowCloud, setProposal };
 }
