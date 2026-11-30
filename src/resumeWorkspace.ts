@@ -39,3 +39,9 @@ export async function applicationResume(uid: string, tabId: number, url: string,
   const path = library.versions.find((version) => version.id === library.defaultId)?.pdfPath || fallbackPath;
   return path ? getResumeAttachment(path) : null;
 }
+
+export async function clearResumeSessions(uid: string): Promise<void> {
+  const saved = await chrome.storage.session.get(null);
+  const keys = Object.keys(saved).filter((key) => key.startsWith(`applyAiSelectedResume:${uid}:`) || ((key.startsWith('applyAiResumeContext:') || key.startsWith('applyAiResumeDraft:')) && saved[key]?.uid === uid));
+  if (keys.length) await chrome.storage.session.remove(keys);
+}
