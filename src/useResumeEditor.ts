@@ -113,5 +113,11 @@ export function useResumeEditor(uid: string) {
     change({ ...draft, [key]: field?.list ? value.split(key === 'skills' ? /\n|,/ : key === 'projects' ? /\n\s*\n/ : /\n/).map((item) => item.trim()).filter(Boolean) : value });
   };
 
+  const undo = () => {
+    const previous = history.at(-1);
+    if (!previous || busy) return;
+    setDraft(previous); setHistory((current) => current.slice(0, -1)); setProposal(null); setNotice('Previous edit restored.');
+  };
+
   return { library, selectedId, draft, name, context, job, instruction, allowCloud, proposal, history, pdf, loaded, busy, error, notice, previewError, dirty, selected, setName, setJob, setInstruction, setAllowCloud, setProposal };
 }
