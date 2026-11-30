@@ -14,6 +14,7 @@ const pronounsQuestion = 'What pronouns would you like our team to use when addr
 const anchorQuestion = 'We work from our offices on Mondays, Tuesdays, and Thursdays (Anchor Days). If you need an accommodation, we’ll partner with you and explore reasonable options consistent with applicable law. Are you able to commit to working from one of our offices on Anchor Days each week?';
 
 vi.mock('../firebase', () => ({ get firebaseAppCheckReady() { return modelWork.appCheck; } }));
+vi.mock('../resumeVersions', () => ({ loadResumeLibrary: async () => ({ versions: [], defaultId: '' }) }));
 vi.mock('../data', () => ({
   loadProfile: async () => ({ ...emptyProfile(), resumePath: modelWork.resume ? 'resumes/fixture-user/resume.pdf' : '', updatedAt: 1, fullName: 'Riley Example', email: 'riley@example.test', phone: '+15550101234', postalCode: '60601', linkedin: 'https://linkedin.com/in/riley-example', skills: ['TypeScript'], workExperience: modelWork.notionQuestions ? [workExperienceSchema.parse({ id: 'founder', jobType: 'Full-time', jobTitle: 'Founder', current: true })] : [] }),
   loadPreferences: async () => ({ ...emptyPreferences(), requiredOfficeAttendance: 'yes', willingToRelocateUS: 'yes', eeoOptIn: modelWork.sharing, raceEthnicity: 'Asian', pronouns: 'He/Him', gender: 'Male', veteranStatus: 'I am not a veteran', remotePreference: 'hybrid' }), listApplications: async () => [], getResumeAttachment: vi.fn(), saveApplication: vi.fn(), updateApplication: vi.fn(),

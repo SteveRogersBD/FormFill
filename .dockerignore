@@ -1,0 +1,11 @@
+**/node_modules
+**/.env*
+.git
+.firebase
+.freebuff
+sa_creds.json
+server
+dist
+releases
+screenshots
+infra/onlyoffice/deployment.local.json

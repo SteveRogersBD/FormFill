@@ -1,0 +1,24 @@
+{
+    admin off
+}
+
+{$DOCS_HOSTNAME} {
+    encode zstd gzip
+
+    @private path /example /example/* /internal /internal/* /metrics /metrics/* /info /info/*
+    respond @private 404
+
+    @root path /
+    respond @root "ApplyAI document service. Use /healthcheck to check readiness." 200
+
+    @application path /studio /studio/* /api/*
+    handle @application {
+        reverse_proxy document-service:8080
+    }
+
+    handle {
+        reverse_proxy documentserver:80 {
+            header_up X-Forwarded-Host {host}
+        }
+    }
+}

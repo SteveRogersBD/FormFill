@@ -1,0 +1,5 @@
+export const RESUME_PAGE_WIDTH = 816;
+export const RESUME_PAGE_HEIGHT = 1056;
+export const RESUME_PAGE_GAP = 24;
+export const RESUME_PAGE_MARGIN = 64;
+export const RESUME_PAGE_STRIDE = RESUME_PAGE_HEIGHT + RESUME_PAGE_GAP;

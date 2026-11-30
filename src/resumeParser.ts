@@ -3,6 +3,7 @@ import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { emptyProfile, resumeProfileSchema, type ResumeProfile } from './profile';
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+export { pdfjs };
 
 const sections: Record<string, keyof Pick<ResumeProfile, 'skills' | 'workExperience' | 'projects' | 'achievements'>> = {
   skills: 'skills', technologies: 'skills', 'technical skills': 'skills', 'core competencies': 'skills', 'skills and tools': 'skills',

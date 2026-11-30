@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PlannerResult } from './planner';
 import type { User } from 'firebase/auth';
-import { getResumeAttachment, listApplications, loadPreferences, loadProfile, saveApplication, updateApplication, type ApplicationRecord } from './data';
+import { listApplications, loadPreferences, loadProfile, saveApplication, updateApplication, type ApplicationRecord } from './data';
 import { emptyProfile, type ResumeProfile } from './profile';
 import { emptyPreferences, type Preferences } from './preferences';
 import { firebaseAppCheckReady } from './firebase';
@@ -301,8 +301,12 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     const resumeField = before.fields.find((field) => field.type === 'file' && /\b(resume|cv|curriculum)\b/i.test(field.label));
     let resume: { fieldId: string; data: string; name: string } | undefined;
     let resumeError = '';
-    if (resumeField && currentProfile.resumePath) {
-      try { resume = { fieldId: resumeField.frameFieldId ?? resumeField.id, ...await getResumeAttachment(currentProfile.resumePath) }; }
+    if (resumeField) {
+      try {
+        const { applicationResume } = await import('./resumeWorkspace');
+        const attachment = await applicationResume(uid, tabId, application.url, currentProfile.resumePath);
+        if (attachment) resume = { fieldId: resumeField.frameFieldId ?? resumeField.id, ...attachment };
+      }
       catch (reason) { resumeError = reason instanceof Error ? reason.message : 'Could not download your resume.'; }
     }
     if (resume && resumeField) valuesByFrame.set(resumeField.frameId ?? 0, valuesByFrame.get(resumeField.frameId ?? 0) ?? {});
@@ -511,6 +515,28 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     chrome.runtime.onMessage.addListener(listener);
     return () => chrome.runtime.onMessage.removeListener?.(listener);
   }, [scan, busy, user.uid, cloudConsent, showSteps]);
+  const openResumeEditor = async () => {
+    if (busy) return;
+    setBusy(true); setError(''); setNotice('Opening resume editor…');
+    try {
+      const tab = await getActiveApplicationTab();
+      if (!tab.hasSiteAccess && !await chrome.permissions.request({ origins: [tab.pattern] })) throw new Error('Allow ApplyAI access to this job page to open the floating resume editor.');
+      let application = scan?.url === tab.url && scan.tabId === tab.id ? scan : null;
+      if (!application) {
+        const attempt = await scanActivePage(tab.id);
+        if ('permissionOrigin' in attempt) throw new Error('This application uses another frame. Press Autofill first to grant access to that frame, then open the editor.');
+        application = await completeJobContext(attempt.scan);
+      }
+      const { createResumeContext } = await import('./resumeWorkspace');
+      const context = await createResumeContext(user.uid, tab.id, application);
+      await chrome.scripting.executeScript({ target: { tabId: tab.id, frameIds: [0] }, files: ['content.js'] });
+      const response = await chrome.tabs.sendMessage(tab.id, { type: 'APPLYAI_OPEN_RESUME_EDITOR', contextId: context.id }, { frameId: 0 });
+      if (!response?.ready) throw new Error('The page could not open the resume editor. Reload this job page and try again.');
+      setNotice('Resume editor opened on the job page. Choose a version, review changes, then use it for this application.');
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not open the resume editor.'); }
+    finally { setBusy(false); }
+  };
+
   return <main className="panel-shell">
     <header className="panel-header"><a className="brand" href="dashboard.html" target="_blank"><span className="brand-mark small">A</span><span>apply<span className="brand-accent">ai</span></span></a><a className="button quiet compact" href="dashboard.html" target="_blank">{profile.updatedAt ? 'Edit profile' : 'Set up profile'}</a><button className="button quiet compact" onClick={async () => { await discard(); await onLogout(); }}>Sign out</button></header>
     <section className="panel-intro"><p className="eyebrow">APPLICATION ASSISTANT</p><h1>Let’s fill this out.</h1><p className="muted">Your profile stays yours. You choose what gets filled.</p></section>
@@ -532,6 +558,8 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     <label className="cloud-consent"><input type="checkbox" checked={showSteps} disabled={busy} onChange={(event) => setShowSteps(event.target.checked)} /> Show steps — watch each answer being filled</label>
     {busy && showSteps && scan && <div><button className="button secondary" onClick={() => { void controlSteps(paused ? 'resume' : 'pause'); }}>{paused ? 'Resume' : 'Pause'}</button><button className="button secondary" onClick={() => { void controlSteps('stop'); }}>Stop</button></div>}
     <button className="button primary wide scan-button" onClick={() => { void autofill(); }} disabled={loading || !restored || busy}>{busy ? 'Autofilling…' : 'Autofill'}</button>
+    <button className="button secondary wide" disabled={loading || busy} onClick={() => { void openResumeEditor(); }}>Edit resume for this job</button>
+    <p className="field-hint">Opens a floating editor on the job page. Start with your default resume or choose another saved version.</p>
     {scan && <section className="panel-section" aria-label="Submit application"><h2>Submit application</h2><p className="field-hint">Review the application on the job page, including any highlighted unanswered fields. This sends the form through the site’s submit button.</p><button className="button primary wide" onClick={submitPage} disabled={busy || stale || !scan.fields.length || submissionRequested || trackedApplication?.status === 'submitted'}>{submissionRequested ? 'Submission requested' : 'Submit application'}</button><p className="field-hint">The job site will block submission if required answers are still missing.</p></section>}
     {scan && <section className="confirm-card"><p className="eyebrow">{filled ? 'AFTER YOU SUBMIT' : 'APPLICATION TRACKING'}</p><h2>{filled ? 'Applied? Save it here.' : 'Submitted this application?'}</h2><label className="form-field"><span>Company</span><input value={company} onChange={(event) => setCompany(event.target.value)} /></label><label className="form-field"><span>Role</span><input value={role} onChange={(event) => setRole(event.target.value)} /></label><button className="button secondary wide" onClick={confirmSubmitted} disabled={busy || trackedApplication?.status === 'submitted'}>{trackedApplication?.status === 'submitted' ? 'Already saved as submitted' : trackedApplication ? 'Mark this application submitted' : 'I submitted this application'}</button></section>}
     <section className="panel-section recent-applications"><div className="panel-section-heading"><h2>Recent applications</h2><a href="dashboard.html" target="_blank">View all</a></div>{applications.length === 0 ? <p className="empty-state">Your confirmed applications will appear here.</p> : applications.slice(0, 3).map((application) => <div className="mini-application" key={application.id}><span>{application.role || application.company || 'Application'}</span><i>{application.status.replace('_', ' ')}</i></div>)}</section>

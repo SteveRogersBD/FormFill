@@ -2,6 +2,7 @@ import { getFirebaseServices } from './firebase';
 import { resumeProfileSchema, type ResumeProfile } from './profile';
 import { preferencesSchema, type Preferences } from './preferences';
 import { z } from 'zod';
+import { bytesToBase64 } from './binary';
 
 const applicationSchema = z.object({
   company: z.string().max(200),
@@ -20,12 +21,12 @@ export interface ApplicationRecord {
   createdAt?: number;
 }
 
-export async function saveResume(file: File, profile: ResumeProfile, uid: string) {
-  const { db, storage } = await getFirebaseServices();
-  const [{ doc, setDoc }, { deleteObject, ref, uploadBytes }] = await Promise.all([import('firebase/firestore'), import('firebase/storage')]);
+export async function uploadResumePdf(file: File, uid: string) {
+  if (!file.size || file.size > 10 * 1024 * 1024 || file.type !== 'application/pdf') throw new Error('Choose a nonempty PDF up to 10 MB.');
+  const { storage } = await getFirebaseServices();
+  const { ref, uploadBytes } = await import('firebase/storage');
   const safeName = file.name.replace(/[^\w.-]/g, '_');
-  const path = `resumes/${uid}/${Date.now()}-${safeName}`;
-  const savedProfile = resumeProfileSchema.parse({ ...profile, resumePath: path, updatedAt: Date.now() });
+  const path = `resumes/${uid}/${crypto.randomUUID()}-${safeName}`;
   const newResume = ref(storage, path);
   try { await uploadBytes(newResume, file, { contentType: 'application/pdf' }); }
   catch (reason) {
@@ -38,14 +39,22 @@ export async function saveResume(file: File, profile: ResumeProfile, uid: string
     if (code === 'storage/retry-limit-exceeded') throw new Error('The resume upload timed out. Check network access and Storage setup, or choose Save profile only. Your imported details are still available.', { cause: reason });
     throw reason;
   }
+  return path;
+}
+
+export async function saveResume(file: File, profile: ResumeProfile, uid: string) {
+  const { preserveUploadedResume } = await import('./resumeVersions');
+  await preserveUploadedResume(uid, await loadProfile(uid) ?? profile);
+  resumeProfileSchema.parse(profile);
+  const { storage } = await getFirebaseServices();
+  const { deleteObject, ref } = await import('firebase/storage');
+  const path = await uploadResumePdf(file, uid);
+  const savedProfile = resumeProfileSchema.parse({ ...profile, resumePath: path, updatedAt: Date.now() });
   try {
-    await setDoc(doc(db, 'users', uid, 'profile', 'current'), savedProfile);
+    await preserveUploadedResume(uid, savedProfile, { updateProfile: true, makeDefault: true });
   } catch (error) {
-    await deleteObject(newResume).catch(() => undefined);
+    await deleteObject(ref(storage, path)).catch(() => undefined);
     throw error;
-  }
-  if (profile.resumePath && profile.resumePath !== path) {
-    await deleteObject(ref(storage, profile.resumePath)).catch(() => undefined);
   }
   return savedProfile;
 }
@@ -78,9 +87,7 @@ export async function getResumeAttachment(path: string) {
   if (!response.ok) throw new Error('Could not download your saved resume. Open your profile and check the saved PDF.');
   const bytes = new Uint8Array(await response.arrayBuffer());
   if (!bytes.length || bytes.length > 10 * 1024 * 1024) throw new Error('The saved resume is empty or exceeds 10 MB.');
-  let binary = '';
-  for (let offset = 0; offset < bytes.length; offset += 32768) binary += String.fromCharCode(...bytes.subarray(offset, offset + 32768));
-  return { data: btoa(binary), name: path.split('/').pop() || 'resume.pdf' };
+  return { data: bytesToBase64(bytes), name: path.split('/').pop() || 'resume.pdf' };
 }
 
 export async function loadPreferences(uid: string): Promise<Preferences | null> {

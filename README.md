@@ -1,5 +1,7 @@
 # ApplyAI prototype
 
+DOCX resume editing, version saving, reviewed AI changes and PDF export are available in [Resume studio](RESUME_EDITOR.md), backed by self-hosted ONLYOFFICE.
+
 ApplyAI is a Manifest V3 Chrome extension prototype. It stores the original PDF in Firebase Storage and the user-reviewed profile and application history in Firestore. PDF text extraction happens in the browser; extracted fields are suggestions until the user checks and saves them.
 
 ## 1. Configure Firebase
@@ -60,6 +62,8 @@ Open ApplyAI from its toolbar icon while the job page is active. On the first sc
 
 ## Resume import and saving
 
+The optional [Resume studio](RESUME_EDITOR.md) adds multiple saved versions, an explicit default, direct on-document typing and formatting, PDF print preview/download, and reviewed Gemini tailoring with an optional instruction and the full JD. Open it from the dashboard or as a floating editor on the job page. Saving a resume version does not overwrite dashboard facts; using a draft for one application is separate from saving it.
+
 Local PDF import recognizes separate company-first job headings and groups project titles with their descriptions. After selecting a PDF, **Extract resume with AI** can extract the full profile into separate job records and project blocks through Firebase AI Logic. Local AI runs first when available. **Allow cloud resume extraction** explicitly permits sending the complete resume text to cloud AI if local extraction cannot complete. Review every extracted detail before saving. Project descriptions can span multiple lines; separate projects with a blank line in the editor.
 
 **Save imported resume** uploads the PDF to Storage and then saves the reviewed fields to Firestore. Missing buckets, denied uploads and upload retry limits now report actionable errors. **Save profile only** saves the fields to Firestore without uploading the selected PDF, allowing scans while Storage is unavailable. The selected PDF will not be attached to applications in that mode; select and save it again after Storage is configured. A $300 trial credit still needs an active billing account linked to the Firebase project before Storage can be provisioned.
@@ -96,7 +100,7 @@ In the debug build, **Copy App Check debug token** retrieves the existing SDK to
 
 Custom dropdown handling follows dynamically linked or portalled popup menus and waits for options to appear. Controls are activated with pointer/mouse-down and mouse-up events before click; this supports widgets that do not select on click alone. Custom radio groups with hidden backing inputs are scanned as a single question, and accessible/external option labels are retained. Verification checks selected/checked state instead of counting a click as a successful answer.
 
-Use **Analyze answers again** to explicitly start another batch after enabling cloud AI, changing context or saving profile facts. It reloads your profile and keeps manual edits fixed. **Scan and analyze again** preserves edits for matching stable questions on the same application and resets approvals. Different applications start fresh. Newly revealed or subsequent application steps need another scan. Resume and cover-letter tailoring remain deferred; saved-resume attachment is retained.
+Use **Analyze answers again** to explicitly start another batch after enabling cloud AI, changing context or saving profile facts. It reloads your profile and keeps manual edits fixed. **Scan and analyze again** preserves edits for matching stable questions on the same application and resets approvals. Different applications start fresh. Newly revealed or subsequent application steps need another scan. Resume tailoring is available through Resume studio; cover-letter tailoring remains deferred. Saved defaults and application-specific resume choices use the existing attachment handler.
 
 ## Checks
 

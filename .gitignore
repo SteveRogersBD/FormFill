@@ -14,3 +14,6 @@ server/.venv/
 __pycache__/
 *.pyc
 .pytest_cache/
+
+# Local document-server deployment state; signing secrets stay in Secret Manager.
+infra/onlyoffice/deployment.local.json

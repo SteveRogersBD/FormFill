@@ -1,6 +1,7 @@
 import { isWeakFieldLabel, type DetectedField } from './fields';
 import type { ApplicationScan } from './applicationPage';
 import { installQuestionBots } from './pageAssistant';
+import { openResumeOverlay } from './resumeOverlay';
 
 function inferContentPageContext(hostname: string, title: string, heading = '') {
   const host = hostname.toLowerCase();
@@ -752,7 +753,14 @@ if (!contentWorld.__applyAiPageListenerInstalled) {
   document.addEventListener('change', clearAnsweredMarker, true);
   document.addEventListener('click', clearAnsweredMarker);
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    if (message?.type === 'APPLYAI_OPEN_RESUME_EDITOR' && typeof message.contextId === 'string' && /^[\w-]{36}$/.test(message.contextId)) {
+      openResumeOverlay(message.contextId); sendResponse({ ready: true });
+    }
     if (message?.type === 'APPLYAI_SCAN_FIELDS') {
+      if (location.protocol === 'chrome-extension:') {
+        sendResponse({ fields: [], title: document.title, url: location.href, platform: 'standard', company: '', role: '' } satisfies ApplicationScan);
+        return false;
+      }
       // Remove annotations from older builds before reading labels or opening menus.
       clearUnansweredFields();
       const title = document.title;
