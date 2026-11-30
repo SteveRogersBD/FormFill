@@ -2,6 +2,7 @@ import { getFirebaseServices } from './firebase';
 import { resumeProfileSchema, type ResumeProfile } from './profile';
 import { preferencesSchema, type Preferences } from './preferences';
 import { z } from 'zod';
+import { bytesToBase64 } from './binary';
 
 const applicationSchema = z.object({
   company: z.string().max(200),
@@ -86,9 +87,7 @@ export async function getResumeAttachment(path: string) {
   if (!response.ok) throw new Error('Could not download your saved resume. Open your profile and check the saved PDF.');
   const bytes = new Uint8Array(await response.arrayBuffer());
   if (!bytes.length || bytes.length > 10 * 1024 * 1024) throw new Error('The saved resume is empty or exceeds 10 MB.');
-  let binary = '';
-  for (let offset = 0; offset < bytes.length; offset += 32768) binary += String.fromCharCode(...bytes.subarray(offset, offset + 32768));
-  return { data: btoa(binary), name: path.split('/').pop() || 'resume.pdf' };
+  return { data: bytesToBase64(bytes), name: path.split('/').pop() || 'resume.pdf' };
 }
 
 export async function loadPreferences(uid: string): Promise<Preferences | null> {
