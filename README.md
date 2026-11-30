@@ -60,7 +60,7 @@ Open ApplyAI from its toolbar icon while the job page is active. On the first sc
 
 ## Resume import and saving
 
-The optional [Resume studio](RESUME_EDITOR.md) adds multiple saved versions, an explicit default, manual editing, PDF preview/download, and reviewed Gemini tailoring with an optional instruction and the full JD. Open it from the dashboard or as a floating editor on the job page. Saving a resume version does not overwrite dashboard facts; using a draft for one application is separate from saving it.
+The optional [Resume studio](RESUME_EDITOR.md) adds multiple saved versions, an explicit default, direct on-document typing and formatting, PDF print preview/download, and reviewed Gemini tailoring with an optional instruction and the full JD. Open it from the dashboard or as a floating editor on the job page. Saving a resume version does not overwrite dashboard facts; using a draft for one application is separate from saving it.
 
 Local PDF import recognizes separate company-first job headings and groups project titles with their descriptions. After selecting a PDF, **Extract resume with AI** can extract the full profile into separate job records and project blocks through Firebase AI Logic. Local AI runs first when available. **Allow cloud resume extraction** explicitly permits sending the complete resume text to cloud AI if local extraction cannot complete. Review every extracted detail before saving. Project descriptions can span multiple lines; separate projects with a blank line in the editor.
 
