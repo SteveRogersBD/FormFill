@@ -48,6 +48,7 @@ function measureDocument(root: HTMLElement): TextGlyph[] {
 
 export async function exportResumeDocumentPdf(root: HTMLElement, name: string): Promise<ResumePdf> {
   await document.fonts.ready;
+  if ((root.textContent?.length ?? 0) > 200_000) throw new Error('This document is too long to export. Shorten the resume before creating a PDF.');
   const glyphs = measureDocument(root);
   if (!glyphs.length) throw new Error('Write some resume content before creating a PDF.');
   const pdf = await PDFDocument.create(); pdf.registerFontkit(fontkit);
@@ -70,10 +71,15 @@ export async function exportResumeDocumentPdf(root: HTMLElement, name: string): 
     }
   }
   let shift = 0;
-  const lines = [...new Set(glyphs.map((glyph) => Math.round(glyph.y * 10) / 10))].sort((a, b) => a - b);
+  const lineHeights = new Map<number, number>();
+  for (const glyph of glyphs) {
+    const key = Math.round(glyph.y * 10) / 10;
+    lineHeights.set(key, Math.max(lineHeights.get(key) ?? 0, glyph.height));
+  }
+  const lines = [...lineHeights.keys()].sort((a, b) => a - b);
   const lineShifts = new Map<number, number>();
   for (const line of lines) {
-    const height = Math.max(...glyphs.filter((glyph) => Math.abs(glyph.y - line) < 0.11).map((glyph) => glyph.height));
+    const height = lineHeights.get(line)!;
     const y = line + shift;
     const page = Math.floor(y / RESUME_PAGE_STRIDE);
     if (y + height > page * RESUME_PAGE_STRIDE + RESUME_PAGE_HEIGHT - RESUME_PAGE_MARGIN) shift += (page + 1) * RESUME_PAGE_STRIDE + RESUME_PAGE_MARGIN - y;
