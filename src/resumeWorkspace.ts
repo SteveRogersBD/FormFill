@@ -33,8 +33,8 @@ export async function chooseApplicationResume(context: ResumeEditorContext, atta
 
 export async function applicationResume(uid: string, tabId: number, url: string, fallbackPath: string): Promise<{ data: string; name: string } | null> {
   const key = `applyAiSelectedResume:${uid}:${tabId}`;
-  const selected = (await chrome.storage.session.get(key))[key];
-  if (selected?.url === url) return attachmentSchema.parse(selected.attachment);
+  const selected = z.object({ url: z.string(), attachment: attachmentSchema }).safeParse((await chrome.storage.session.get(key))[key]);
+  if (selected.success && selected.data.url === url) return selected.data.attachment;
   const library = await loadResumeLibrary(uid);
   const path = library.versions.find((version) => version.id === library.defaultId)?.pdfPath || fallbackPath;
   return path ? getResumeAttachment(path) : null;
@@ -42,6 +42,6 @@ export async function applicationResume(uid: string, tabId: number, url: string,
 
 export async function clearResumeSessions(uid: string): Promise<void> {
   const saved = await chrome.storage.session.get(null);
-  const keys = Object.keys(saved).filter((key) => key.startsWith(`applyAiSelectedResume:${uid}:`) || ((key.startsWith('applyAiResumeContext:') || key.startsWith('applyAiResumeDraft:')) && saved[key]?.uid === uid));
+  const keys = Object.keys(saved).filter((key) => key.startsWith(`applyAiSelectedResume:${uid}:`) || ((key.startsWith('applyAiResumeContext:') || key.startsWith('applyAiResumeDraft:')) && (saved[key] as { uid?: unknown } | undefined)?.uid === uid));
   if (keys.length) await chrome.storage.session.remove(keys);
 }
