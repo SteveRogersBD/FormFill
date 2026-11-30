@@ -132,5 +132,18 @@ export function useResumeEditor(uid: string) {
     change(proposal.profile); setNotice('AI changes accepted. Review the PDF, then save a version or use it for this application.');
   };
 
+  const save = async (replace = false) => {
+    if (busy || !pdf || proposal) return;
+    if (replace && (!selected || !window.confirm(`Replace “${selected.name}” with this draft? Save a new version to keep both.`))) return;
+    setBusy('Saving resume…'); setError(''); setNotice('');
+    try {
+      const version = await saveResumeVersion(uid, { name, profile: draft, file: new File([pdf.bytes], resumePdfName(name), { type: 'application/pdf' }), ...(context ? { job: { company: job.company, role: job.role, url: context.url } } : {}), ...(replace && selected ? { replace: selected } : {}) });
+      const saved = await loadResumeLibrary(uid);
+      setLibrary(saved); setSelectedId(version.id); setDraft(version.profile); setBaseline(version.profile); setName(version.name); setHistory([]); setNotice('Resume version saved. Your dashboard profile is unchanged.');
+      diagnostic('resume_version_saved', { replaced: replace, versions: saved.versions.length });
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not save the version. Your draft is still here.'); }
+    finally { setBusy(''); }
+  };
+
   return { library, selectedId, draft, name, context, job, instruction, allowCloud, proposal, history, pdf, loaded, busy, error, notice, previewError, dirty, selected, setName, setJob, setInstruction, setAllowCloud, setProposal };
 }
