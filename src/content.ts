@@ -1,4 +1,4 @@
-import type { DetectedField } from './fields';
+import { isWeakFieldLabel, type DetectedField } from './fields';
 import type { ApplicationScan } from './applicationPage';
 import { installQuestionBots } from './pageAssistant';
 
@@ -25,7 +25,8 @@ function cleanLabelText(value: string | null | undefined) {
 const questionContainer = '.ashby-application-form-field-entry, .ashby-application-form-input-radio-group, .ashby-application-form-input-checkbox-group, [data-field-path]';
 
 function questionTitle(element: HTMLElement) {
-  return cleanLabelText(element.closest(questionContainer)?.querySelector('.ashby-application-form-question-title, label')?.textContent);
+  return cleanLabelText(element.closest(questionContainer)?.querySelector('.ashby-application-form-question-title, label')?.textContent)
+    || cleanLabelText(element.closest('li.application-question, .application-question')?.querySelector('.application-label')?.textContent).replace(/[✱*]\s*$/, '').trim();
 }
 
 function optionLabel(element: HTMLInputElement) {
@@ -74,7 +75,8 @@ function labelFor(element: HTMLInputElement | HTMLTextAreaElement | HTMLSelectEl
     (element.name ?? '').replace(/^_+/, '').replace(/_/g, ' '),
     element.id.replace(/^_+/, '').replace(/_/g, ' '),
   ].map(cleanLabelText).filter(Boolean);
-  return options.find((text) => !bareOption.test(text)) ?? options[0] ?? '';
+  const preferred = options.find((text) => !bareOption.test(text)) ?? options[0] ?? '';
+  return isWeakFieldLabel(preferred) ? questionTitle(element) || preferred : preferred;
 }
 
 const MONTH_NUMBERS: Record<string, string> = { jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06', jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12' };
@@ -227,7 +229,7 @@ function scanNativeFields(): DetectedField[] {
   const checkboxGroups = new Map<HTMLElement, HTMLInputElement[]>();
   for (const element of elements) {
     if (!(element instanceof HTMLInputElement) || element.type !== 'checkbox') continue;
-    const group = element.closest<HTMLElement>('.ashby-application-form-input-checkbox-group, fieldset, [role="group"]');
+    const group = element.closest<HTMLElement>('.ashby-application-form-input-checkbox-group, fieldset, [role="group"], li.application-question');
     if (!group || !(groupLabel(element) || questionTitle(element))) continue;
     if ([...group.querySelectorAll('input, textarea, select')].some((control) => !(control instanceof HTMLInputElement) || control.type !== 'checkbox')) continue;
     checkboxGroups.set(group, [...(checkboxGroups.get(group) ?? []), element]);
@@ -235,7 +237,7 @@ function scanNativeFields(): DetectedField[] {
   const handledCheckboxGroups = new Set<HTMLElement>();
   const fields: DetectedField[] = [];
   for (const element of elements) {
-    const checkboxGroup = element instanceof HTMLInputElement && element.type === 'checkbox' ? element.closest<HTMLElement>('.ashby-application-form-input-checkbox-group, fieldset, [role="group"]') : null;
+    const checkboxGroup = element instanceof HTMLInputElement && element.type === 'checkbox' ? element.closest<HTMLElement>('.ashby-application-form-input-checkbox-group, fieldset, [role="group"], li.application-question') : null;
     const checkboxes = checkboxGroup ? checkboxGroups.get(checkboxGroup) ?? [] : [];
     if (checkboxGroup && checkboxes.length > 1) {
       if (handledCheckboxGroups.has(checkboxGroup)) continue;
@@ -245,7 +247,7 @@ function scanNativeFields(): DetectedField[] {
       checkboxes.forEach((member) => member.setAttribute('data-applyai-field', id));
       const selected = checkboxes.filter((member) => member.checked).map(optionLabel);
       fields.push({ id, label, type: 'checkbox-group', options: checkboxes.map(optionLabel), description: descriptionFor(element),
-        required: checkboxes.some((member) => member.required) || checkboxGroup.getAttribute('aria-required') === 'true' || Boolean(checkboxGroup.querySelector('.ashby-application-form-question-title[class*="_required_"]')),
+        required: checkboxes.some((member) => member.required) || checkboxGroup.getAttribute('aria-required') === 'true' || Boolean(checkboxGroup.querySelector('.ashby-application-form-question-title[class*="_required_"], .application-label .required')),
         currentValue: selected.length || checkboxGroup.hasAttribute('data-applyai-selection-set') ? JSON.stringify(selected) : '',
         selector: `[data-applyai-field="${id}"]` });
       continue;
@@ -266,7 +268,7 @@ function scanNativeFields(): DetectedField[] {
       label,
       description: descriptionFor(element),
       type: groupKey ? 'radio' : element.getAttribute('role') === 'combobox' ? 'select' : element instanceof HTMLInputElement ? element.type : element instanceof HTMLSelectElement ? element.multiple ? 'select-multiple' : 'select' : 'textarea',
-      required: members.some((member) => member.required || member.getAttribute('aria-required') === 'true') || Boolean(element.closest(questionContainer)?.querySelector('.ashby-application-form-question-title[class*="_required_"]')),
+      required: members.some((member) => member.required || member.getAttribute('aria-required') === 'true') || Boolean(element.closest(questionContainer)?.querySelector('.ashby-application-form-question-title[class*="_required_"]')) || Boolean(element.closest('li.application-question')?.querySelector('.application-label .required')),
       options: options.length ? options : JSON.parse(element.getAttribute('data-applyai-options') || '[]'),
       section: cleanLabelText(element.closest('fieldset, section')?.querySelector('legend, h2, h3')?.textContent),
       currentValue: element.getAttribute('role') === 'combobox' || element.hasAttribute('aria-autocomplete') ? selectedControlValue(element) : element instanceof HTMLInputElement && element.type === 'radio' ? (members.find((member) => (member as HTMLInputElement).checked) ? optionLabel(members.find((member) => (member as HTMLInputElement).checked) as HTMLInputElement) : '') : element instanceof HTMLSelectElement ? element.multiple ? element.selectedOptions.length ? JSON.stringify([...element.selectedOptions].map((option) => option.label || option.text)) : '' : element.selectedOptions[0]?.value ? (element.selectedOptions[0].label || element.selectedOptions[0].text) : '' : element instanceof HTMLInputElement && element.type === 'checkbox' ? element.checked ? 'true' : '' : element.value,
@@ -325,10 +327,12 @@ function scanFields(): DetectedField[] {
 
 function captureApplication() {
   const fields = scanNativeFields();
+  const contexts = new Map<HTMLElement, string>();
   const captured = fields.map((field) => {
     const control = document.querySelector<HTMLElement>(field.selector);
-    const group = control?.closest('fieldset, [role="group"], [data-field-path], .field, .form-field, .ashby-application-form-field-entry') ?? control?.parentElement?.parentElement;
-    return { ...field, context: cleanLabelText(group?.textContent).slice(0, 6000) };
+    const group = control?.closest<HTMLElement>('fieldset, [role="group"], [data-field-path], .field, .form-field, .ashby-application-form-field-entry, li.application-question, .application-question') ?? control?.parentElement?.parentElement;
+    if (group && !contexts.has(group)) contexts.set(group, `context-${contexts.size}`);
+    return { ...field, contextId: group ? contexts.get(group) : field.id, context: cleanLabelText(group?.textContent).slice(0, 6000) };
   });
   const copy = document.body.cloneNode(true) as HTMLElement;
   copy.querySelectorAll('script, style, svg, nav, footer, #applyai-question-bots, [hidden], [aria-hidden="true"]').forEach((node) => node.remove());
@@ -433,7 +437,7 @@ function jobContext() {
     if (object['@graph']) queue.push(object['@graph']);
   }
   const jobLink = [...document.querySelectorAll<HTMLAnchorElement>('a[href]')].find((link) => /^(?:view|back to|read|see) (?:the )?(?:job|position)(?: description| posting| details)?$/i.test(cleanLabelText(link.textContent)) && new URL(link.href, location.href).origin === location.origin);
-  const jobUrl = jobLink?.href || (location.hostname === 'jobs.ashbyhq.com' && /\/application\/?$/.test(location.pathname) ? `${location.origin}${location.pathname.replace(/\/application\/?$/, '')}` : undefined);
+  const jobUrl = jobLink?.href || (location.hostname === 'jobs.ashbyhq.com' && /\/application\/?$/.test(location.pathname) ? `${location.origin}${location.pathname.replace(/\/application\/?$/, '')}` : location.hostname === 'jobs.lever.co' && /\/apply\/?$/.test(location.pathname) ? `${location.origin}${location.pathname.replace(/\/apply\/?$/, '')}` : undefined);
   return { description, company, role, jobUrl };
 }
 

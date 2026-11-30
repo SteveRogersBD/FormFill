@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { getGenerativeModel, InferenceMode, Schema } from 'firebase/ai';
 import { getFirebaseAI, getFirebaseServices, firebaseAppCheckReady } from './firebase';
 import type { ApplicationScan } from './applicationPage';
-import type { DetectedField } from './fields';
+import { isWeakFieldLabel, type DetectedField } from './fields';
+import { diagnostic } from './diagnostics';
 
 export const extractionSchema = z.object({ company: z.string(), role: z.string(), description: z.string(), fields: z.array(z.object({ sourceIds: z.array(z.string()).min(1), label: z.string().min(1), description: z.string(), required: z.boolean() })) });
 type Capture = NonNullable<ApplicationScan['captures']>[number];
@@ -24,12 +25,13 @@ export function normalizeExtraction(capture: Capture, result: z.infer<typeof ext
       // one heading. These still need separate live control targets and answers.
       // Preserve each browser candidate rather than aborting the application or
       // assigning the shared AI label/required flag to every child control.
-      return sources.map(({ context: _context, ...source }) => ({ ...source, sourceIds: [source.id] }));
+      return sources.map(({ context: _context, contextId: _contextId, ...source }) => ({ ...source, sourceIds: [source.id] }));
     }
     const options = mergedCheckboxes ? sources.flatMap((field) => field.type === 'checkbox-group' ? field.options : [field.label]) : sources[0].options;
     const hash = question.sourceIds.join('|').split('').reduce((value, char) => Math.imul(value ^ char.charCodeAt(0), 16777619), 2166136261) >>> 0;
-    const { context: _context, ...first } = sources[0];
-    return [{ ...first, id: sources.length === 1 ? first.id : `extracted-${hash.toString(36)}`, sourceIds: question.sourceIds, label: question.label, description: question.description, required: sources.some((source) => source.required) || question.required, type: mergedCheckboxes ? 'checkbox-group' : first.type, options, currentValue: mergedCheckboxes ? '' : first.currentValue }];
+    const { context: _context, contextId: _contextId, ...first } = sources[0];
+    const label = sources.length === 1 && !isWeakFieldLabel(first.label) ? first.label : question.label;
+    return [{ ...first, id: sources.length === 1 ? first.id : `extracted-${hash.toString(36)}`, sourceIds: question.sourceIds, label, description: question.description, required: sources.some((source) => source.required) || question.required, type: mergedCheckboxes ? 'checkbox-group' : first.type, options, currentValue: mergedCheckboxes ? '' : first.currentValue }];
   });
   if (used.size !== capture.fields.length) throw new Error(`Extraction missed ${capture.fields.length - used.size} captured controls. Retry Autofill; no fields were silently omitted.`);
   return fields;
@@ -66,14 +68,29 @@ export async function extractApplication(scan: ApplicationScan, allowCloud: bool
       const textChunks = capture.text.match(/[\s\S]{1,10000}/g) ?? [''];
       const batches: Capture['fields'][] = [];
       let batch: Capture['fields'] = []; let size = 0;
-      for (const field of capture.fields) { const length = JSON.stringify(field).length; if (batch.length && (size + length > 14000 || batch.length >= 20)) { batches.push(batch); batch = []; size = 0; } batch.push(field); size += length; }
+      const groups = new Map<string, Capture['fields']>();
+      for (const field of capture.fields) { const key = field.contextId || field.id; groups.set(key, [...(groups.get(key) ?? []), field]); }
+      for (const group of groups.values()) { const length = JSON.stringify(group).length; if (batch.length && (size + length > 14000 || batch.length + group.length > 20)) { batches.push(batch); batch = []; size = 0; } batch.push(...group); size += length; }
       if (batch.length) batches.push(batch);
       const count = Math.max(textChunks.length, batches.length);
       for (let index = 0; index < count; index++) {
         progress(`Understanding application section ${index + 1} of ${count}…`);
         const part = { ...capture, text: textChunks[index] ?? '', fields: batches[index] ?? [] };
-        const result = await generate(`${instruction}\nDATA:\n${JSON.stringify({ title: scan.title, url: scan.url, text: part.text, candidates: part.fields.map(({ id, context, label, type, options, required, currentValue }) => ({ sourceId: id, context, label, type, options, required, currentValue })) })}`, allowCloud);
-        const normalized = normalizeExtraction(part, result);
+        const prompt = (section: Capture, repair = false) => `${instruction}${repair ? '\nREPAIR: These question labels are internal IDs or generic placeholders. Read each candidate context to recover the complete human question. Never use cards[...] or a UUID as the question label. Preserve sourceIds. Extract only these supplied candidates.' : ''}\nDATA:\n${JSON.stringify({ title: scan.title, url: scan.url, text: section.text, candidates: section.fields.map(({ id, context, contextId, label, type, options, required, currentValue }) => ({ sourceId: id, context, contextId, label, type, options, required, currentValue })) })}`;
+        const result = await generate(prompt(part), allowCloud);
+        let normalized = normalizeExtraction(part, result);
+        const weak = normalized.filter((field) => isWeakFieldLabel(field.label));
+        if (weak.length) {
+          const sourceIds = new Set(weak.flatMap((field) => field.sourceIds ?? []));
+          const repairPart = { ...part, fields: part.fields.filter((field) => sourceIds.has(field.id)) };
+          diagnostic('extraction_label_repair_started', { sourceIds: [...sourceIds] });
+          progress(`Recovering question text for ${weak.length} poorly identified fields…`);
+          try {
+            const repaired = normalizeExtraction(repairPart, await generate(prompt(repairPart, true), allowCloud));
+            normalized = normalized.filter((field) => !weak.includes(field)).concat(repaired);
+          } catch (error) { diagnostic('extraction_label_repair_failed', { sourceIds: [...sourceIds], errorType: error instanceof Error ? error.name : 'UnknownError' }); }
+          diagnostic('extraction_label_repair_finished', { unresolvedSourceIds: normalized.filter((field) => isWeakFieldLabel(field.label)).flatMap((field) => field.sourceIds ?? []) });
+        }
         fields.push(...normalized.map((field) => ({ ...field, id: `frame-${capture.frameId}-${field.id}`, frameId: capture.frameId, frameFieldId: field.id })));
         if (result.description.trim()) descriptions.push(result.description.trim());
         if (result.company.trim()) company = result.company.trim(); if (result.role.trim()) role = result.role.trim();

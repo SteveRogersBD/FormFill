@@ -14,12 +14,12 @@ export interface ApplicationScan {
   jobUrl?: string;
   contextWarning?: string;
   tabId?: number;
-  captures?: { frameId: number; text: string; fields: (DetectedField & { context: string })[] }[];
+  captures?: { frameId: number; text: string; fields: (DetectedField & { context: string; contextId?: string })[] }[];
 }
 
 export async function completeJobContext(scan: ApplicationScan): Promise<ApplicationScan> {
   if (scan.description?.trim()) return scan;
-  const missing = { ...scan, contextWarning: 'The full job description was not found. Paste it below before preparing AI answers.' };
+  const missing = { ...scan, contextWarning: 'The full job description was not found. Profile-based answers can proceed; company-specific details are limited.' };
   if (!scan.jobUrl) return missing;
   const url = new URL(scan.jobUrl, scan.url);
   // Site access is already granted for the application. Never follow a link to
