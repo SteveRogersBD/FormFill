@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PlannerResult } from './planner';
 import type { User } from 'firebase/auth';
-import { getResumeAttachment, listApplications, loadPreferences, loadProfile, saveApplication, updateApplication, type ApplicationRecord } from './data';
+import { listApplications, loadPreferences, loadProfile, saveApplication, updateApplication, type ApplicationRecord } from './data';
 import { emptyProfile, type ResumeProfile } from './profile';
 import { emptyPreferences, type Preferences } from './preferences';
 import { firebaseAppCheckReady } from './firebase';
@@ -301,8 +301,12 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     const resumeField = before.fields.find((field) => field.type === 'file' && /\b(resume|cv|curriculum)\b/i.test(field.label));
     let resume: { fieldId: string; data: string; name: string } | undefined;
     let resumeError = '';
-    if (resumeField && currentProfile.resumePath) {
-      try { resume = { fieldId: resumeField.frameFieldId ?? resumeField.id, ...await getResumeAttachment(currentProfile.resumePath) }; }
+    if (resumeField) {
+      try {
+        const { applicationResume } = await import('./resumeWorkspace');
+        const attachment = await applicationResume(uid, tabId, application.url, currentProfile.resumePath);
+        if (attachment) resume = { fieldId: resumeField.frameFieldId ?? resumeField.id, ...attachment };
+      }
       catch (reason) { resumeError = reason instanceof Error ? reason.message : 'Could not download your resume.'; }
     }
     if (resume && resumeField) valuesByFrame.set(resumeField.frameId ?? 0, valuesByFrame.get(resumeField.frameId ?? 0) ?? {});
