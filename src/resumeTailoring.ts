@@ -15,3 +15,16 @@ const tailoringSchema = z.object({
 }).strict();
 
 export interface ResumeProposal { profile: ResumeProfile; explanation: string; }
+
+export function validateResumeProposal(source: ResumeProfile, raw: unknown): ResumeProposal {
+  const proposal = tailoringSchema.parse(raw);
+  const ids = proposal.workExperience.map((entry) => entry.id);
+  if (new Set(ids).size !== ids.length || ids.length !== source.workExperience.length || source.workExperience.some((entry) => !ids.includes(entry.id))) throw new Error('AI omitted or changed a job entry. Your draft is unchanged; retry with a narrower instruction.');
+  const skills = new Set(source.skills.map((skill) => skill.toLowerCase().trim()));
+  if (proposal.skills.some((skill) => !skills.has(skill.toLowerCase().trim()))) throw new Error('AI added a skill absent from this resume. Your draft is unchanged. Add verified skills manually, then retry.');
+  const edits = new Map(proposal.workExperience.map((entry) => [entry.id, entry]));
+  return {
+    explanation: proposal.explanation,
+    profile: resumeProfileSchema.parse({ ...source, skills: proposal.skills, projects: proposal.projects, achievements: proposal.achievements, workExperience: source.workExperience.map((entry) => ({ ...entry, ...edits.get(entry.id) })) }),
+  };
+}
