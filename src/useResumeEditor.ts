@@ -136,7 +136,7 @@ export function useResumeEditor(uid: string) {
 
   const readPdfWithAI = async () => {
     if (busy || !allowCloud || (!selected && !importedPdf)) return;
-    if (dirty && !importedPdf && !window.confirm('Read the saved PDF and replace your current unsaved editable content?'))) return;
+    if (dirty && !window.confirm('Read the source PDF and replace your current unsaved editable content?')) return;
     setBusy('Reading PDF with AI…'); setError(''); setNotice('');
     try {
       const bytes = importedPdf?.pdf.bytes ?? base64ToBytes((await getResumeAttachment(selected!.pdfPath)).data);
