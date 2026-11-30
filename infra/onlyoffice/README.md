@@ -2,6 +2,10 @@
 
 This deploys ONLYOFFICE Docs Community Edition in Docker on one Compute Engine VM. It is the document-service foundation for the DOCX resume and cover-letter editor. It does not yet replace the extension's Tiptap editor or implement Firebase document download/save callbacks. The extension, Firebase rules, AI prompts and current saved resumes are unchanged.
 
+## Current deployment
+
+Deployed on 2026-11-30: [document service](https://docs-35-208-66-163.sslip.io), [health check](https://docs-35-208-66-163.sslip.io/healthcheck). Trusted HTTPS, the editor browser API and unsigned-request rejection were verified. A signed conversion of ONLYOFFICE's public sample DOCX produced a downloadable 140,563-byte PDF over HTTPS; no applicant data was used. The extension production build also passed. These checks cover the document service, not interactive editing, Firebase callbacks or application uploads.
+
 ## Resources
 
 - Project: `apply-ai-34486`; region/zone: `us-central1` / `us-central1-a`.

@@ -1,5 +1,7 @@
 # Resume studio
 
+The self-hosted ONLYOFFICE document server has been provisioned separately on Google Cloud. See [deployment and operations](infra/onlyoffice/README.md). The extension still uses the editor described below until the authenticated DOCX integration is implemented.
+
 Open **Resume library & editor** in the dashboard, or **Edit resume for this job** in the extension panel. The job-page editor floats above the application and can be dragged by its header or resized from its bottom-right corner.
 
 ## Workflow
