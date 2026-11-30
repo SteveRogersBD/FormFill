@@ -80,3 +80,16 @@ export function documentTargets(document: ResumeDocument): ResumeTextTarget[] {
   visit(document);
   return targets;
 }
+
+function sliceInline(content: JSONContent[], from: number, to: number): JSONContent[] {
+  const result: JSONContent[] = [];
+  let position = 0;
+  for (const node of content) {
+    const length = node.type === 'hardBreak' ? 1 : node.text?.length ?? 0;
+    const start = Math.max(from - position, 0);
+    const end = Math.min(to - position, length);
+    if (end > start) result.push(node.type === 'text' ? { ...node, text: node.text!.slice(start, end) } : { ...node });
+    position += length;
+  }
+  return result;
+}
