@@ -117,4 +117,3 @@ Unpacked extension development uses an App Check custom provider while debug mod
 
 
 Run the automated unit tests with `npm test`.
-
