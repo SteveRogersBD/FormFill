@@ -93,3 +93,33 @@ function sliceInline(content: JSONContent[], from: number, to: number): JSONCont
   }
   return result;
 }
+
+export function applyDocumentEdits(source: ResumeDocument, targets: ResumeTextTarget[], edits: ResumeTextEdit[]): ResumeDocument {
+  const document = structuredClone(source);
+  const byIndex = new Map<number, { target: ResumeTextTarget; edit: ResumeTextEdit }>();
+  for (const edit of edits) {
+    const target = targets.find((item) => item.id === edit.id);
+    if (!target || byIndex.has(target.index) || edit.before !== target.text) throw new Error('AI returned an edit that does not match the selected resume text. Your document is unchanged.');
+    byIndex.set(target.index, { target, edit });
+  }
+  let index = 0;
+  const visit = (node: JSONContent) => {
+    if (node.type !== 'paragraph' && node.type !== 'heading') { node.content?.forEach(visit); return; }
+    const change = byIndex.get(index++);
+    if (!change) return;
+    const { target, edit } = change;
+    const text = documentText(node);
+    if (text.slice(target.from, target.to) !== edit.before) throw new Error('The resume changed while AI was working. Retry using the current document.');
+    let prefix = 0; let suffix = 0;
+    while (prefix < edit.before.length && prefix < edit.after.length && edit.before[prefix] === edit.after[prefix]) prefix++;
+    while (suffix < edit.before.length - prefix && suffix < edit.after.length - prefix && edit.before.at(-1 - suffix) === edit.after.at(-1 - suffix)) suffix++;
+    const from = target.from + prefix;
+    const to = target.to - suffix;
+    const replacement = edit.after.slice(prefix, edit.after.length - suffix);
+    const previous = sliceInline(node.content ?? [], Math.max(0, from - 1), Math.min(text.length, from + 1)).find((item) => item.type === 'text');
+    const inserted = resumeParagraph(replacement).content?.map((item) => item.type === 'text' && previous?.marks ? { ...item, marks: previous.marks } : item) ?? [];
+    node.content = [...sliceInline(node.content ?? [], 0, from), ...inserted, ...sliceInline(node.content ?? [], to, text.length)];
+  };
+  visit(document);
+  return resumeDocumentSchema.parse(document);
+}
