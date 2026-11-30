@@ -19,6 +19,7 @@
   "action": { "default_title": "Open ApplyAI" },
   "side_panel": { "default_path": "sidepanel.html" },
   "options_ui": { "page": "dashboard.html", "open_in_tab": true },
+  "web_accessible_resources": [{ "resources": ["resume-editor.html"], "matches": ["http://*/*", "https://*/*"] }],
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'self'; frame-src https://*.web.app https://*.firebaseapp.com; connect-src 'self' https://apis.google.com https://www.gstatic.com https://www.googleapis.com https://securetoken.googleapis.com https://identitytoolkit.googleapis.com https://*.googleapis.com https://*.firebaseio.com https://*.firebasestorage.app https://*.appspot.com wss://*.firebaseio.com"
   }
