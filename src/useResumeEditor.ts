@@ -167,13 +167,14 @@ export function useResumeEditor(uid: string) {
   };
 
   const save = async (replace = false) => {
-    if (busy || !pdf || proposal) return;
+    if (busy || !documentEditor.current || proposal) return;
     if (replace && (!selected || !window.confirm(`Replace “${selected.name}” with this draft? Save a new version to keep both.`))) return;
     setBusy('Saving resume…'); setError(''); setNotice('');
     try {
-      const version = await saveResumeVersion(uid, { name, profile: draft, file: new File([pdf.bytes], resumePdfName(name), { type: 'application/pdf' }), ...(context ? { job: { company: job.company, role: job.role, url: context.url } } : {}), ...(replace && selected ? { replace: selected } : {}) });
+      const pdf = await documentEditor.current.exportPdf(name);
+      const version = await saveResumeVersion(uid, { name, profile: draft, document, file: new File([pdf.bytes], resumePdfName(name), { type: 'application/pdf' }), ...(context ? { job: { company: job.company, role: job.role, url: context.url } } : {}), ...(replace && selected ? { replace: selected } : {}) });
       const saved = await loadResumeLibrary(uid);
-      setPdf(null); setImportedPdf(null); setLibrary(saved); setSelectedId(version.id); setDraft(version.profile); setBaseline(version.profile); setName(version.name); setHistory([]); setNotice('Resume version saved. Your dashboard profile is unchanged.');
+      setPdf(null); setImportedPdf(null); setLibrary(saved); setSelectedId(version.id); setDraft(version.profile); setBaseline(document); setName(version.name); setSelection([]); setNotice('Resume text, formatting and PDF saved. Your dashboard profile is unchanged.');
       diagnostic('resume_version_saved', { replaced: replace, versions: saved.versions.length });
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not save the version. Your draft is still here.'); }
     finally { setBusy(''); }
