@@ -67,7 +67,7 @@ export function ResumeDocumentEditor({ value, disabled, onChange, onSelection, o
     bold: current?.isActive('bold') ?? false, italic: current?.isActive('italic') ?? false, underline: current?.isActive('underline') ?? false,
     bullet: current?.isActive('bulletList') ?? false, ordered: current?.isActive('orderedList') ?? false,
     heading: current?.getAttributes('heading').level ?? 0,
-    family: current?.getAttributes('textStyle').fontFamily ?? 'Arial', size: current?.getAttributes('textStyle').fontSize ?? '10.5pt',
+    family: current?.getAttributes('textStyle').fontFamily ?? 'ApplyAI Sans', size: current?.getAttributes('textStyle').fontSize ?? '10.5pt',
     undo: current?.can().undo() ?? false, redo: current?.can().redo() ?? false,
   }) });
   if (!editor) return <p>Opening your document…</p>;
@@ -76,7 +76,7 @@ export function ResumeDocumentEditor({ value, disabled, onChange, onSelection, o
       <button type="button" disabled={disabled || !format?.undo} onMouseDown={(event) => event.preventDefault()} onClick={() => editor.chain().focus().undo().run()} title="Undo (Ctrl+Z)">↶ Undo</button>
       <button type="button" disabled={disabled || !format?.redo} onMouseDown={(event) => event.preventDefault()} onClick={() => editor.chain().focus().redo().run()} title="Redo (Ctrl+Shift+Z)">↷ Redo</button>
       <label><span className="sr-only">Text style</span><select aria-label="Text style" disabled={disabled} value={format?.heading || 0} onChange={(event) => { const level = Number(event.target.value); if (level) editor.chain().focus().setHeading({ level: level as 1 | 2 | 3 }).run(); else editor.chain().focus().setParagraph().run(); }}><option value={0}>Normal text</option><option value={1}>Name / title</option><option value={2}>Section heading</option><option value={3}>Subheading</option></select></label>
-      <select aria-label="Font" disabled={disabled} value={format?.family} onChange={(event) => editor.chain().focus().setFontFamily(event.target.value).run()}><option>Arial</option><option>Times New Roman</option><option>Courier New</option></select>
+      <select aria-label="Font" disabled={disabled} value={format?.family} onChange={(event) => editor.chain().focus().setFontFamily(event.target.value).run()}><option value="ApplyAI Sans">Arial</option><option>Times New Roman</option><option>Courier New</option></select>
       <select aria-label="Font size" disabled={disabled} value={format?.size} onChange={(event) => editor.chain().focus().setFontSize(event.target.value).run()}>{['8', '9', '10', '10.5', '11', '12', '14', '16', '18', '22', '26'].map((size) => <option key={size} value={`${size}pt`}>{size}</option>)}</select>
       <button type="button" aria-label="Bold" aria-pressed={format?.bold} disabled={disabled} onMouseDown={(event) => event.preventDefault()} onClick={() => editor.chain().focus().toggleBold().run()}><b>B</b></button>
       <button type="button" aria-label="Italic" aria-pressed={format?.italic} disabled={disabled} onMouseDown={(event) => event.preventDefault()} onClick={() => editor.chain().focus().toggleItalic().run()}><i>I</i></button>
