@@ -30,3 +30,29 @@ export function resumeParagraph(text: string, attrs?: Record<string, string | nu
   }
   return { type: 'paragraph', ...(attrs ? { attrs } : {}), ...(content.length ? { content } : {}) };
 }
+
+export function documentFromProfile(profile: ResumeProfile): ResumeDocument {
+  const content: JSONContent[] = [{ ...resumeParagraph(profile.fullName || 'Your name'), type: 'heading', attrs: { level: 1, textAlign: 'center' } }];
+  const paragraph = (text: string) => { if (text.trim()) content.push(resumeParagraph(text)); };
+  const section = (title: string) => content.push({ type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: title }] });
+  content.push(resumeParagraph([profile.email, profile.phone, [profile.city, profile.state, profile.country].filter(Boolean).join(', ')].filter(Boolean).join(' | '), { textAlign: 'center' }));
+  if (profile.linkedin || profile.portfolio) content.push(resumeParagraph([profile.linkedin, profile.portfolio].filter(Boolean).join(' | '), { textAlign: 'center' }));
+  if (profile.workExperience.length) {
+    section('Experience');
+    for (const entry of profile.workExperience) {
+      content.push({ type: 'heading', attrs: { level: 3 }, content: [{ type: 'text', text: [entry.jobTitle, entry.company].filter(Boolean).join(' — ') || 'Position' }] });
+      paragraph([entry.location, [entry.startDate, entry.current ? 'Present' : entry.endDate].filter(Boolean).join(' – ')].filter(Boolean).join(' | '));
+      paragraph(entry.summary);
+      if (entry.description.length) content.push({ type: 'bulletList', content: entry.description.map((text) => ({ type: 'listItem', content: [resumeParagraph(text)] })) });
+    }
+  }
+  if (profile.university || profile.degree || profile.major) {
+    section('Education'); paragraph(profile.university);
+    paragraph([profile.degree, profile.major, profile.graduationDate, profile.gpa ? `GPA: ${profile.gpa}` : ''].filter(Boolean).join(' · '));
+  }
+  if (profile.skills.length) { section('Skills'); paragraph(profile.skills.join(' · ')); }
+  for (const [title, items] of [['Projects', profile.projects], ['Achievements', profile.achievements]] as const) {
+    if (items.length) { section(title); items.forEach(paragraph); }
+  }
+  return { type: 'doc', content };
+}
