@@ -119,5 +119,13 @@ export function useResumeEditor(uid: string) {
     setDraft(previous); setHistory((current) => current.slice(0, -1)); setProposal(null); setNotice('Previous edit restored.');
   };
 
+  const autoEdit = async () => {
+    if (busy || !allowCloud) return;
+    setBusy('Preparing AI changes…'); setError(''); setNotice(''); setProposal(null);
+    try { setProposal(await tailorResume(draft, job, instruction)); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : 'AI could not edit this resume. Your draft is unchanged.'); }
+    finally { setBusy(''); }
+  };
+
   return { library, selectedId, draft, name, context, job, instruction, allowCloud, proposal, history, pdf, loaded, busy, error, notice, previewError, dirty, selected, setName, setJob, setInstruction, setAllowCloud, setProposal };
 }
