@@ -23,7 +23,7 @@ function validDocumentFormatting(root: JSONContent): boolean {
     for (const attrs of [node.attrs, ...(node.marks?.map((mark) => mark.attrs) ?? [])]) {
       if (!attrs) continue;
       if (attrs.fontSize && (!/^\d+(\.\d+)?(pt|px)$/.test(attrs.fontSize) || parseFloat(attrs.fontSize) < 6 || parseFloat(attrs.fontSize) > 48)) return false;
-      if (attrs.fontFamily && !['Arial', 'ApplyAI Sans', 'Times New Roman', 'Courier New'].includes(attrs.fontFamily)) return false;
+      if (attrs.fontFamily && !['Arial', 'ApplyAI Sans', 'Times New Roman', 'Courier New'].includes(String(attrs.fontFamily).replace(/["']/g, ''))) return false;
       if (attrs.textAlign && !['left', 'center', 'right', 'justify'].includes(attrs.textAlign)) return false;
       if (attrs.lineHeight && !['1.15', '1.35', '1.5', '1.8'].includes(String(attrs.lineHeight))) return false;
       if (attrs.href && !/^(https?:|mailto:|tel:)/i.test(attrs.href)) return false;
