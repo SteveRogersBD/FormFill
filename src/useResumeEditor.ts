@@ -47,7 +47,7 @@ export function useResumeEditor(uid: string) {
       const version = saved.versions.find((item) => item.id === saved.defaultId) ?? saved.versions[0];
       let content = version?.profile ?? profile;
       let editable = version ? await loadResumeDocument(version) : documentFromProfile(profile);
-      const originalDocument = editable;
+      let originalDocument = editable;
       let title = version?.name ?? 'My resume';
       let selected = version?.id ?? '';
       if (contextId) {
@@ -61,8 +61,9 @@ export function useResumeEditor(uid: string) {
           title = typeof restored.name === 'string' ? restored.name.slice(0, 120) : title;
         }
       }
+      if (selected && selected !== version?.id) originalDocument = await loadResumeDocument(saved.versions.find((item) => item.id === selected)!);
       if (cancelled) return;
-      setLibrary(saved); setSelectedId(selected); setDraft(content); setDocument(editable); setBaseline(selected === version?.id ? originalDocument : documentFromProfile(content)); setName(title); setContext(jobContext);
+      setLibrary(saved); setSelectedId(selected); setDraft(content); setDocument(editable); setBaseline(selected ? originalDocument : documentFromProfile(profile)); setName(title); setContext(jobContext);
       setJob({ company: jobContext?.company ?? '', role: jobContext?.role ?? '', description: jobContext?.description ?? '' });
       setLoaded(true);
       diagnostic('resume_editor_loaded', { versions: saved.versions.length, hasJob: Boolean(jobContext) });
@@ -72,6 +73,10 @@ export function useResumeEditor(uid: string) {
 
   const onDocumentReady = useCallback((handle: ResumeDocumentHandle | null) => {
     documentEditor.current = handle; setDocumentReady(Boolean(handle));
+    if (handle && !state.current.dirty) {
+      const normalized = handle.getDocument();
+      setDocument(normalized); setBaseline(normalized);
+    }
   }, []);
 
   useEffect(() => {
