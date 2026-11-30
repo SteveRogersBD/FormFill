@@ -50,7 +50,8 @@ export async function saveResumeVersion(uid: string, input: { name: string; prof
   const { doc, runTransaction } = await import('firebase/firestore');
   const id = input.replace?.id ?? crypto.randomUUID();
   // Validate before uploading so invalid drafts cannot leave unused files behind.
-  const draft = versionSchema.parse({ name: input.name, profile: input.profile, pdfPath: 'pending', createdAt: input.replace?.createdAt ?? Date.now(), updatedAt: Date.now(), ...(input.job ? { job: input.job } : {}) });
+  const draft = versionSchema.parse({ name: input.name, profile: input.profile, pdfPath: 'pending', createdAt: input.replace?.createdAt ?? Date.now(), updatedAt: Math.max(Date.now(), (input.replace?.updatedAt ?? 0) + 1), ...(input.job ? { job: input.job } : {}) });
+  if (new TextEncoder().encode(JSON.stringify(draft)).length > 900_000) throw new Error('This resume has too much text to save as one version. Shorten its content and retry.');
   const pdfPath = await uploadResumePdf(input.file, uid);
   const version = { ...draft, profile: { ...draft.profile, resumePath: pdfPath }, pdfPath };
   try {
