@@ -43,7 +43,25 @@ export function installQuestionBots(fields: Field[]) {
     icons.push({ button, field }); shadow.append(button);
   }
   document.body.append(host);
-  const position = () => { for (const { button, field } of icons) { const control = document.querySelector<HTMLElement>(`[data-applyai-field="${CSS.escape(field.id)}"]`); const rect = control?.getBoundingClientRect(); button.hidden = !rect || rect.bottom < 0 || rect.top > innerHeight || !rect.width; if (rect) { button.style.left = `${Math.max(0, Math.min(innerWidth - 30, rect.right + 5))}px`; button.style.top = `${Math.max(0, rect.top)}px`; } } };
+  const position = () => {
+    const occupied: { left: number; right: number; top: number; bottom: number }[] = [];
+    const controls = [...document.querySelectorAll<HTMLElement>('input, textarea, select, button, [role="combobox"]')].map((control) => control.getBoundingClientRect()).filter((rect) => rect.width && rect.height);
+    for (const { button, field } of icons) {
+      const control = document.querySelector<HTMLElement>(`[data-applyai-field="${CSS.escape(field.id)}"]`);
+      // React-style searchable dropdowns use a tiny input inside the full widget.
+      const anchor = control?.closest<HTMLElement>('[class*="__control"], [class*="-control"]') ?? control;
+      const rect = anchor?.getBoundingClientRect();
+      button.hidden = true;
+      if (!rect?.width || rect.bottom < 0 || rect.top > innerHeight) continue;
+      const top = Math.max(4, rect.top);
+      for (const left of [rect.right + 5, rect.left - 32]) {
+        const slot = { left, right: left + 27, top, bottom: top + 27 };
+        const overlaps = [...controls, ...occupied].some((other) => slot.left < other.right && slot.right > other.left && slot.top < other.bottom && slot.bottom > other.top);
+        if (left < 4 || slot.right > innerWidth - 4 || overlaps) continue;
+        button.style.left = `${left}px`; button.style.top = `${top}px`; button.hidden = false; occupied.push(slot); break;
+      }
+    }
+  };
   const abort = new AbortController();
   addEventListener('scroll', position, { capture: true, passive: true, signal: abort.signal }); addEventListener('resize', position, { signal: abort.signal });
   const observer = new MutationObserver(() => { if (!host.isConnected) { abort.abort(); observer.disconnect(); } else position(); }); observer.observe(document.body, { subtree: true, childList: true }); position();
