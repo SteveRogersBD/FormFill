@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
-import { emptyProfile, resumeProfileSchema, PROFILE_FIELDS, type ProfileField, type ResumeProfile } from './profile';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { emptyProfile, resumeProfileSchema, type ResumeProfile } from './profile';
 import { getResumeAttachment, loadProfile } from './data';
-import { loadResumeLibrary, preserveUploadedResume, saveResumeVersion, setDefaultResume, type ResumeLibrary } from './resumeVersions';
+import { loadResumeDocument, loadResumeLibrary, preserveUploadedResume, saveResumeVersion, setDefaultResume, type ResumeLibrary } from './resumeVersions';
 import { loadResumeContext, chooseApplicationResume, type ResumeEditorContext } from './resumeWorkspace';
-import { generateResumePdf, resumePdfName, type ResumePdf } from './resumePdf';
+import { resumePdfName, type ResumePdf } from './resumePdf';
+import { documentFromProfile, documentFromText, documentText, resumeDocumentSchema, type ResumeDocument, type ResumeTextTarget } from './resumeDocument';
+import type { ResumeDocumentHandle } from './ResumeDocumentEditor';
 import { base64ToBytes, bytesToBase64 } from './binary';
 import { tailorResume, type ResumeProposal } from './resumeTailoring';
 import type { ApplicationScan } from './applicationPage';
@@ -13,7 +15,8 @@ export function useResumeEditor(uid: string) {
   const [library, setLibrary] = useState<ResumeLibrary>({ versions: [], defaultId: '' });
   const [selectedId, setSelectedId] = useState('');
   const [draft, setDraft] = useState<ResumeProfile>(emptyProfile);
-  const [baseline, setBaseline] = useState<ResumeProfile>(emptyProfile);
+  const [document, setDocument] = useState<ResumeDocument>(() => documentFromProfile(emptyProfile()));
+  const [baseline, setBaseline] = useState<ResumeDocument>(() => documentFromProfile(emptyProfile()));
   const [importedPdf, setImportedPdf] = useState<{ profile: ResumeProfile; pdf: ResumePdf } | null>(null);
   const [name, setName] = useState('My resume');
   const [context, setContext] = useState<ResumeEditorContext | null>(null);
@@ -21,7 +24,10 @@ export function useResumeEditor(uid: string) {
   const [instruction, setInstruction] = useState('');
   const [allowCloud, setAllowCloud] = useState(false);
   const [proposal, setProposal] = useState<ResumeProposal | null>(null);
-  const [history, setHistory] = useState<ResumeProfile[]>([]);
+  const [selection, setSelection] = useState<ResumeTextTarget[]>([]);
+  const [aiScope, setAiScope] = useState<'document' | 'selection'>('document');
+  const documentEditor = useRef<ResumeDocumentHandle | null>(null);
+  const [documentReady, setDocumentReady] = useState(false);
   const [pdf, setPdf] = useState<ResumePdf | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState('');
@@ -29,7 +35,7 @@ export function useResumeEditor(uid: string) {
   const [notice, setNotice] = useState('');
   const [previewError, setPreviewError] = useState('');
   const contextId = new URLSearchParams(location.search).get('context');
-  const dirty = JSON.stringify(draft) !== JSON.stringify(baseline);
+  const dirty = JSON.stringify(document) !== JSON.stringify(baseline);
   const selected = library.versions.find((version) => version.id === selectedId);
   const state = useRef({ busy, dirty, context });
   state.current = { busy, dirty, context };
