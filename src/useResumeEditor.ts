@@ -204,9 +204,10 @@ export function useResumeEditor(uid: string) {
   };
 
   const useForApplication = async () => {
-    if (!context || !pdf || busy || proposal) return;
+    if (!context || !documentEditor.current || busy || proposal) return;
     setBusy('Attaching resume…'); setError(''); setNotice('');
     try {
+      const pdf = await documentEditor.current.exportPdf(name);
       const attachment = { data: bytesToBase64(pdf.bytes), name: resumePdfName(name) };
       await chooseApplicationResume(context, attachment);
       if (!context.resumeField) { setNotice('Resume selected for this application. Press Autofill to attach it when a resume upload is available, or download and upload it manually.'); return; }
@@ -223,5 +224,5 @@ export function useResumeEditor(uid: string) {
     finally { setBusy(''); }
   };
 
-  return { library, selectedId, draft, name, context, job, instruction, allowCloud, proposal, history, pdf, loaded, busy, error, notice, previewError, dirty, selected, importedPdf, setName, setJob, setInstruction, setAllowCloud, setProposal, chooseVersion, change, changeField, undo, autoEdit, acceptProposal, save, makeDefault, download, useForApplication, close, importPdf, readPdfWithAI };
+  return { library, selectedId, document, name, context, job, instruction, allowCloud, proposal, pdf, loaded, busy, error, notice, previewError, dirty, selected, importedPdf, documentReady, selection, aiScope, setAiScope, setSelection, onDocumentReady, setName, setJob, setInstruction, setAllowCloud, setProposal, chooseVersion, change, undo, autoEdit, acceptProposal, save, makeDefault, download, useForApplication, close, importPdf, readPdfWithAI };
 }
