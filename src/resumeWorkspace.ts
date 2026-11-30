@@ -12,9 +12,13 @@ export type ResumeEditorContext = z.infer<typeof contextSchema>;
 const attachmentSchema = z.object({ data: z.string().min(1).max(8_000_000), name: z.string().min(1).max(200) });
 
 export async function createResumeContext(uid: string, tabId: number, application: ApplicationScan): Promise<ResumeEditorContext> {
+  const sessionKey = `applyAiResumeSession:${uid}:${tabId}`;
+  const previousId = (await chrome.storage.session.get(sessionKey))[sessionKey];
+  let previous: ResumeEditorContext | null = null;
+  if (typeof previousId === 'string') previous = await loadResumeContext(uid, previousId).catch(() => null);
   const field = application.fields.find((item) => item.type === 'file' && /\b(resume|cv|curriculum)\b/i.test(item.label));
-  const context = contextSchema.parse({ id: crypto.randomUUID(), uid, tabId, url: application.url, createdAt: Date.now(), company: application.company, role: application.role, description: application.description ?? '', ...(field ? { resumeField: { id: field.frameFieldId ?? field.id, frameId: field.frameId ?? 0 } } : {}) });
-  await chrome.storage.session.set({ [`applyAiResumeContext:${context.id}`]: context });
+  const context = contextSchema.parse({ id: previous?.url === application.url ? previous.id : crypto.randomUUID(), uid, tabId, url: application.url, createdAt: Date.now(), company: application.company, role: application.role, description: application.description ?? '', ...(field ? { resumeField: { id: field.frameFieldId ?? field.id, frameId: field.frameId ?? 0 } } : {}) });
+  await chrome.storage.session.set({ [`applyAiResumeContext:${context.id}`]: context, [sessionKey]: context.id });
   return context;
 }
 
@@ -42,6 +46,6 @@ export async function applicationResume(uid: string, tabId: number, url: string,
 
 export async function clearResumeSessions(uid: string): Promise<void> {
   const saved = await chrome.storage.session.get(null);
-  const keys = Object.keys(saved).filter((key) => key.startsWith(`applyAiSelectedResume:${uid}:`) || ((key.startsWith('applyAiResumeContext:') || key.startsWith('applyAiResumeDraft:')) && (saved[key] as { uid?: unknown } | undefined)?.uid === uid));
+  const keys = Object.keys(saved).filter((key) => key.startsWith(`applyAiSelectedResume:${uid}:`) || key.startsWith(`applyAiResumeSession:${uid}:`) || ((key.startsWith('applyAiResumeContext:') || key.startsWith('applyAiResumeDraft:')) && (saved[key] as { uid?: unknown } | undefined)?.uid === uid));
   if (keys.length) await chrome.storage.session.remove(keys);
 }
