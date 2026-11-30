@@ -515,6 +515,28 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     chrome.runtime.onMessage.addListener(listener);
     return () => chrome.runtime.onMessage.removeListener?.(listener);
   }, [scan, busy, user.uid, cloudConsent, showSteps]);
+  const openResumeEditor = async () => {
+    if (busy) return;
+    setBusy(true); setError(''); setNotice('Opening resume editor…');
+    try {
+      const tab = await getActiveApplicationTab();
+      if (!tab.hasSiteAccess && !await chrome.permissions.request({ origins: [tab.pattern] })) throw new Error('Allow ApplyAI access to this job page to open the floating resume editor.');
+      let application = scan?.url === tab.url && scan.tabId === tab.id ? scan : null;
+      if (!application) {
+        const attempt = await scanActivePage(tab.id);
+        if ('permissionOrigin' in attempt) throw new Error('This application uses another frame. Press Autofill first to grant access to that frame, then open the editor.');
+        application = await completeJobContext(attempt.scan);
+      }
+      const { createResumeContext } = await import('./resumeWorkspace');
+      const context = await createResumeContext(user.uid, tab.id, application);
+      await chrome.scripting.executeScript({ target: { tabId: tab.id, frameIds: [0] }, files: ['content.js'] });
+      const response = await chrome.tabs.sendMessage(tab.id, { type: 'APPLYAI_OPEN_RESUME_EDITOR', contextId: context.id }, { frameId: 0 });
+      if (!response?.ready) throw new Error('The page could not open the resume editor. Reload this job page and try again.');
+      setNotice('Resume editor opened on the job page. Choose a version, review changes, then use it for this application.');
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not open the resume editor.'); }
+    finally { setBusy(false); }
+  };
+
   return <main className="panel-shell">
     <header className="panel-header"><a className="brand" href="dashboard.html" target="_blank"><span className="brand-mark small">A</span><span>apply<span className="brand-accent">ai</span></span></a><a className="button quiet compact" href="dashboard.html" target="_blank">{profile.updatedAt ? 'Edit profile' : 'Set up profile'}</a><button className="button quiet compact" onClick={async () => { await discard(); await onLogout(); }}>Sign out</button></header>
     <section className="panel-intro"><p className="eyebrow">APPLICATION ASSISTANT</p><h1>Let’s fill this out.</h1><p className="muted">Your profile stays yours. You choose what gets filled.</p></section>
