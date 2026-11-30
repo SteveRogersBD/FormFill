@@ -1,6 +1,6 @@
 import { Annotation, END, START, StateGraph } from '@langchain/langgraph';
 import { RunnableLambda } from '@langchain/core/runnables';
-import { canPlan, fitsControl, makePlannerPrompt, parseProposalBatch, savedPlan, validateProposal, type InferenceSource, type PlanEntry, type PlannerInput, type PlannerResult } from './planner';
+import { canPlan, fitsControl, makePlannerPrompt, parseProposalBatch, savedPlan, validateProposal, type InferenceSource, type PlanEntry, type PlannerInput, type PlannerResult, type ValidationProblem } from './planner';
 import { diagnostic } from './diagnostics';
 import { matchQuestion } from './questions';
 
@@ -53,13 +53,14 @@ async function generateBatch(input: PlannerInput, state: PlanState, models: Plan
         code = 'invalid_answer_schema';
         reason = `AI returned invalid answer fields: ${batch.issues.find((issue) => issue.fieldId === field.id)?.paths.join(', ') || 'unknown format'}.`;
       } else {
-        const accepted = validateProposal(proposal, field, input, source);
+        const problems: ValidationProblem[] = [];
+        const accepted = validateProposal(proposal, field, input, source, (problem) => problems.push(problem));
         if (accepted) {
           diagnostic('answer_accepted', { fieldId: field.id, source, attempt: retry ? 2 : 1, evidenceKeys: accepted.evidence });
           return accepted;
         }
-        code = proposal.kind === 'unknown' ? 'ai_reported_unknown' : 'evidence_or_control_rejected';
-        reason = proposal.kind === 'unknown' ? proposal.reason || 'AI reported a missing personal fact.' : 'AI answer rejected: cite nonempty supporting profile/preference/job keys and use the exact offered option or required answer format.';
+        code = problems[0]?.code || 'evidence_or_control_rejected';
+        reason = problems[0]?.message || 'The answer did not satisfy the evidence or control requirements.';
         diagnostic('answer_validation_details', { fieldId: field.id, kind: proposal.kind, evidenceKeys: proposal.keys, fitsControl: Boolean(fitsControl(field, proposal.option || proposal.draft)), optionCount: field.options.length });
       }
       diagnostic('answer_unresolved', { fieldId: field.id, label: field.label, stage: 'planning', code, attempt: retry ? 2 : 1 });
@@ -117,10 +118,11 @@ export async function runPlanner(input: PlannerInput, models: PlannerModels, pro
     })
     .addNode('review', (state) => {
       const unresolved = pending(input, state.entries);
-      diagnostic('planner_complete', { total: input.fields.length, resolved: state.entries.filter((entry) => entry.value).length, unresolved: unresolved.map((field) => ({ fieldId: field.id, label: field.label })), aiCalls: state.attempts.length });
+      const required = unresolved.filter((field) => field.required);
+      diagnostic('planner_complete', { total: input.fields.length, resolved: state.entries.filter((entry) => entry.value).length, unresolved: unresolved.map((field) => ({ fieldId: field.id, label: field.label, required: field.required })), optionalBlank: unresolved.length - required.length, aiCalls: state.attempts.length });
       progress('Answer plan ready. Checking the live controls…');
-      const warnings = unresolved.length ? state.warnings : state.warnings.filter((warning) => !warning.includes('Saved and previously resolved answers were preserved.'));
-      return { warnings: [...warnings, ...(unresolved.length && state.attempts.length ? [`${unresolved.length} answer(s) remain unresolved after AI processing. Copy diagnostic logs for details.`] : [])] };
+      const warnings = required.length ? state.warnings : [];
+      return { warnings: [...warnings, ...(required.length && state.attempts.length ? [`${required.length} required answer(s) remain unresolved after AI processing. Copy diagnostic logs for details.`] : [])] };
     })
     .addEdge(START, 'prepare').addEdge('prepare', 'select_provider')
     .addConditionalEdges('select_provider', (state) => state.source ? 'generate' : 'review', ['generate', 'review'])

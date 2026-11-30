@@ -20,6 +20,12 @@ export interface DetectedField {
   sourceIds?: string[];
 }
 
+export function isWeakFieldLabel(label: string) {
+  const text = label.trim();
+  return !text || /^(?:cards\[|_?systemfield_|applyai-|[0-9a-f]{8}-[0-9a-f-]{27,}$)/i.test(text)
+    || /^(?:type (?:here|your response)|attach|pick date|start typing|search schools?)[.!…\s]*$/i.test(text);
+}
+
 type MatchKey = ProfileField | 'firstName' | 'lastName';
 
 interface ProfileRule {
