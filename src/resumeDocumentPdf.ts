@@ -101,7 +101,7 @@ export async function exportResumeDocumentPdf(root: HTMLElement, name: string): 
   for (const rule of root.querySelectorAll('hr')) {
     const rect = rule.getBoundingClientRect();
     const top = rect.top - bounds.top;
-    const previousLine = lines.findLast((line) => line <= top);
+    const previousLine = lines.filter((line) => line <= top).at(-1);
     const shifted = top + (previousLine === undefined ? 0 : lineShifts.get(previousLine) ?? 0);
     const pageIndex = Math.floor(shifted / RESUME_PAGE_STRIDE);
     while (pdf.getPageCount() <= pageIndex) pdf.addPage([RESUME_PAGE_WIDTH * 0.75, RESUME_PAGE_HEIGHT * 0.75]);
