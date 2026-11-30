@@ -32,7 +32,7 @@ export function resumeParagraph(text: string, attrs?: Record<string, string | nu
 }
 
 export function documentFromProfile(profile: ResumeProfile): ResumeDocument {
-  const content: JSONContent[] = [{ ...resumeParagraph(profile.fullName || 'Your name'), type: 'heading', attrs: { level: 1, textAlign: 'center' } }];
+  const content: JSONContent[] = [{ ...resumeParagraph(profile.fullName), type: 'heading', attrs: { level: 1, textAlign: 'center' } }];
   const paragraph = (text: string) => { if (text.trim()) content.push(resumeParagraph(text)); };
   const section = (title: string) => content.push({ type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: title }] });
   content.push(resumeParagraph([profile.email, profile.phone, [profile.city, profile.state, profile.country].filter(Boolean).join(', ')].filter(Boolean).join(' | '), { textAlign: 'center' }));
