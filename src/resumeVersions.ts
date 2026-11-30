@@ -42,3 +42,29 @@ export async function preserveUploadedResume(uid: string, profile: ResumeProfile
     if (!config.exists()) transaction.set(settings, { defaultId: id });
   });
 }
+
+export async function saveResumeVersion(uid: string, input: { name: string; profile: ResumeProfile; file: File; job?: ResumeVersion['job']; replace?: ResumeVersion; makeDefault?: boolean }): Promise<ResumeVersion> {
+  const { uploadResumePdf } = await import('./data');
+  const { db, storage } = await getFirebaseServices();
+  const { doc, runTransaction } = await import('firebase/firestore');
+  const id = input.replace?.id ?? crypto.randomUUID();
+  // Validate before uploading so invalid drafts cannot leave unused files behind.
+  const draft = versionSchema.parse({ name: input.name, profile: input.profile, pdfPath: 'pending', createdAt: input.replace?.createdAt ?? Date.now(), updatedAt: Date.now(), ...(input.job ? { job: input.job } : {}) });
+  const pdfPath = await uploadResumePdf(input.file, uid);
+  const version = { ...draft, profile: { ...draft.profile, resumePath: pdfPath }, pdfPath };
+  try {
+    const record = doc(db, 'users', uid, 'resumes', id);
+    const settings = doc(db, 'users', uid, 'resumeSettings', 'current');
+    await runTransaction(db, async (transaction) => {
+      const [saved, config] = await Promise.all([transaction.get(record), transaction.get(settings)]);
+      if (input.replace && (!saved.exists() || saved.data().updatedAt !== input.replace.updatedAt)) throw new Error('This version changed in another editor. Reopen it before replacing it, or save a new version.');
+      transaction.set(record, version);
+      if (input.makeDefault || !config.exists()) transaction.set(settings, { defaultId: id });
+    });
+  } catch (reason) {
+    const { ref, deleteObject } = await import('firebase/storage');
+    await deleteObject(ref(storage, pdfPath)).catch(() => undefined);
+    throw reason;
+  }
+  return { id, ...version };
+}
