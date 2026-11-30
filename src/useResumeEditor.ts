@@ -27,6 +27,8 @@ export function useResumeEditor(uid: string) {
   const [aiScope, setAiScope] = useState<'document' | 'selection'>('document');
   const documentEditor = useRef<ResumeDocumentHandle | null>(null);
   const [documentReady, setDocumentReady] = useState(false);
+  const [confirmation, setConfirmation] = useState('');
+  const confirmationAnswer = useRef<((accepted: boolean) => void) | null>(null);
   const [pdf, setPdf] = useState<ResumePdf | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState('');
@@ -37,6 +39,12 @@ export function useResumeEditor(uid: string) {
   const selected = library.versions.find((version) => version.id === selectedId);
   const state = useRef({ busy, dirty, context });
   state.current = { busy, dirty, context };
+
+  const confirmChange = (message: string): Promise<boolean> => {
+    if (confirmationAnswer.current) return Promise.resolve(false);
+    setConfirmation(message);
+    return new Promise((resolve) => { confirmationAnswer.current = resolve; });
+  };
 
   useEffect(() => {
     let cancelled = false;
