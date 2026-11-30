@@ -17,3 +17,10 @@ export async function createResumeContext(uid: string, tabId: number, applicatio
   await chrome.storage.session.set({ [`applyAiResumeContext:${context.id}`]: context });
   return context;
 }
+
+export async function loadResumeContext(uid: string, id: string): Promise<ResumeEditorContext> {
+  const key = `applyAiResumeContext:${id}`;
+  const parsed = contextSchema.safeParse((await chrome.storage.session.get(key))[key]);
+  if (!parsed.success || parsed.data.uid !== uid || Date.now() - parsed.data.createdAt > 24 * 60 * 60 * 1000) throw new Error('This editor session expired or belongs to another account. Reopen it from ApplyAI on the job page.');
+  return parsed.data;
+}
