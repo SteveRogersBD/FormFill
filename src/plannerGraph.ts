@@ -1,6 +1,8 @@
 import { Annotation, END, START, StateGraph } from '@langchain/langgraph';
 import { RunnableLambda } from '@langchain/core/runnables';
-import { canPlan, makePlannerPrompt, parseProposals, savedPlan, validateProposal, type InferenceSource, type PlanEntry, type PlannerInput, type PlannerResult } from './planner';
+import { canPlan, fitsControl, makePlannerPrompt, parseProposalBatch, savedPlan, validateProposal, type InferenceSource, type PlanEntry, type PlannerInput, type PlannerResult } from './planner';
+import { diagnostic } from './diagnostics';
+import { matchQuestion } from './questions';
 
 export interface PlannerModels {
   prepareDevice: (prompt: string) => Promise<boolean>;
@@ -8,69 +10,122 @@ export interface PlannerModels {
   cloud: (prompt: string) => Promise<string>;
 }
 const State = Annotation.Root({
-  input: Annotation<PlannerInput>(),
-  entries: Annotation<PlanEntry[]>(),
-  warnings: Annotation<string[]>(),
-  attempts: Annotation<InferenceSource[]>(),
-  source: Annotation<InferenceSource | null>(),
-  prompt: Annotation<string>(),
-  returned: Annotation<number>(),
+  entries: Annotation<PlanEntry[]>(), warnings: Annotation<string[]>(),
+  attempts: Annotation<InferenceSource[]>(), source: Annotation<InferenceSource | null>(),
+  sentIds: Annotation<string[]>(), returnedIds: Annotation<string[]>(),
 });
+type PlanState = typeof State.State;
+
+function pending(input: PlannerInput, entries: PlanEntry[]) {
+  return input.fields.filter((field) => canPlan(field) && !entries.find((entry) => entry.fieldId === field.id)?.value && input.fixedAnswers?.[field.id] === undefined);
+}
+
+function requestPrompt(input: PlannerInput, entries: PlanEntry[], retry: boolean) {
+  const fields = pending(input, entries);
+  const prompt = makePlannerPrompt({ ...input, fields }, fields.map((field) => field.id), []);
+  return retry ? `${prompt}\nRETRY: This is the only automatic recovery request. Return exactly one answer for each unresolved field. Resolved answers are preserved and are not part of this request. Correct the validation problems below. Missing personal facts must still remain unknown.\n${JSON.stringify(entries.filter((entry) => fields.some((field) => field.id === entry.fieldId)).map((entry) => ({ fieldId: entry.fieldId, previousProblem: entry.reason })))}` : prompt;
+}
+
+async function generateBatch(input: PlannerInput, state: PlanState, models: PlannerModels, source: InferenceSource, retry: boolean) {
+  const fields = pending(input, state.entries);
+  const ids = new Set(fields.map((field) => field.id));
+  const sentIds = [...new Set([...state.sentIds, ...ids])];
+  const attempts = [...state.attempts, source];
+  diagnostic('ai_batch_started', { attempt: retry ? 2 : 1, source, fieldIds: [...ids] });
+  try {
+    const chain = RunnableLambda.from(source === 'ON_DEVICE' ? models.device : models.cloud).pipe(RunnableLambda.from(parseProposalBatch));
+    const batch = await chain.invoke(requestPrompt(input, state.entries, retry), { runName: retry ? 'ApplyAI unresolved answer recovery' : 'ApplyAI application plan' });
+    for (const issue of batch.issues) diagnostic('ai_answer_schema_rejected', issue);
+    const unknownIds = [...batch.counts.keys()].filter((id) => !ids.has(id));
+    if (unknownIds.length) diagnostic('ai_unknown_field_ids', { fieldIds: unknownIds });
+    const entries = state.entries.map((entry) => {
+      // Preserve saved/user answers before inspecting AI coverage or validity.
+      if (!ids.has(entry.fieldId) || entry.value) return entry;
+      const field = fields.find((field) => field.id === entry.fieldId)!;
+      const count = batch.counts.get(field.id) ?? 0;
+      const proposal = batch.proposals.find((proposal) => proposal.fieldId === field.id);
+      let reason: string;
+      let code: string;
+      if (count !== 1) {
+        code = count ? 'duplicate_answer' : 'omitted_answer';
+        reason = count ? 'AI returned multiple answers for this question.' : 'AI omitted this question.';
+      } else if (!proposal) {
+        code = 'invalid_answer_schema';
+        reason = `AI returned invalid answer fields: ${batch.issues.find((issue) => issue.fieldId === field.id)?.paths.join(', ') || 'unknown format'}.`;
+      } else {
+        const accepted = validateProposal(proposal, field, input, source);
+        if (accepted) {
+          diagnostic('answer_accepted', { fieldId: field.id, source, attempt: retry ? 2 : 1, evidenceKeys: accepted.evidence });
+          return accepted;
+        }
+        code = proposal.kind === 'unknown' ? 'ai_reported_unknown' : 'evidence_or_control_rejected';
+        reason = proposal.kind === 'unknown' ? proposal.reason || 'AI reported a missing personal fact.' : 'AI answer rejected: cite nonempty supporting profile/preference/job keys and use the exact offered option or required answer format.';
+        diagnostic('answer_validation_details', { fieldId: field.id, kind: proposal.kind, evidenceKeys: proposal.keys, fitsControl: Boolean(fitsControl(field, proposal.option || proposal.draft)), optionCount: field.options.length });
+      }
+      diagnostic('answer_unresolved', { fieldId: field.id, label: field.label, stage: 'planning', code, attempt: retry ? 2 : 1 });
+      return { ...entry, source, reason };
+    });
+    const returnedIds = [...new Set([...state.returnedIds, ...batch.proposals.filter((proposal) => ids.has(proposal.fieldId) && batch.counts.get(proposal.fieldId) === 1).map((proposal) => proposal.fieldId)])];
+    diagnostic('ai_batch_finished', { attempt: retry ? 2 : 1, requested: fields.length, unresolved: pending(input, entries).length, malformed: batch.issues.length });
+    return { entries, attempts, sentIds, returnedIds, warnings: state.warnings };
+  } catch (reason) {
+    diagnostic('ai_batch_failed', { attempt: retry ? 2 : 1, source, errorType: reason instanceof Error ? reason.name : 'UnknownError' });
+    const detail = reason instanceof Error && reason.name === 'AISetupError' ? `${reason.message} ` : '';
+    const message = `${detail}AI ${retry ? 'recovery' : 'generation'} failed or returned invalid JSON. Saved and previously resolved answers were preserved.`;
+    return { entries: state.entries.map((entry) => ids.has(entry.fieldId) ? { ...entry, reason: message } : entry), attempts, sentIds, returnedIds: state.returnedIds, warnings: [...state.warnings, message] };
+  }
+}
 
 export async function runPlanner(input: PlannerInput, models: PlannerModels, progress: (message: string) => void = () => {}): Promise<PlannerResult> {
   const graph = new StateGraph(State)
     .addNode('prepare', () => {
-      progress('Preparing every question, the complete job description and dashboard profile…');
+      progress('Applying saved eligibility facts and preserving completed answers…');
       const entries = savedPlan(input);
-      return { entries, prompt: makePlannerPrompt(input, input.fields.map((field) => field.id), entries), attempts: [], warnings: [] };
+      for (const entry of entries) {
+        const field = input.fields.find((field) => field.id === entry.fieldId)!;
+        diagnostic('answer_prepared', { fieldId: field.id, label: field.label, type: field.type, resolved: Boolean(entry.value), evidenceKeys: entry.evidence, matchedPreferenceKey: matchQuestion(field.label)?.prefKey, manual: !canPlan(field) });
+      }
+      return { entries, warnings: [], attempts: [], sentIds: [], returnedIds: [], source: null };
     })
     .addNode('select_provider', async (state) => {
-      if (!input.fields.length) return { source: null };
-      progress('Checking whether the complete application fits the on-device model…');
+      if (!pending(input, state.entries).length) return { source: null };
+      progress('Selecting AI for the remaining questions…');
       let ready = false;
-      try { ready = await models.prepareDevice(state.prompt); } catch { /* Select before generating. */ }
-      if (ready) return { source: 'ON_DEVICE' as const };
-      if (input.allowCloud) return { source: 'IN_CLOUD' as const };
-      return { source: null, warnings: ['No AI request was made. The complete application does not fit an available on-device model. Allow cloud AI and analyze again.'] };
+      try { ready = await models.prepareDevice(requestPrompt(input, state.entries, false)); } catch { /* Cloud needs consent. */ }
+      const source = ready ? 'ON_DEVICE' as const : input.allowCloud ? 'IN_CLOUD' as const : null;
+      diagnostic('planner_provider_selected', { source, unresolved: pending(input, state.entries).length });
+      return { source, warnings: source ? [] : ['Saved answers are ready. Remaining questions need an available on-device model or cloud AI consent.'] };
     })
     .addNode('generate', async (state) => {
-      const source = state.source!;
-      progress(`Sending all ${input.fields.length} questions and complete context to ${source === 'ON_DEVICE' ? 'on-device' : 'cloud'} AI in one request…`);
-      try {
-        const chain = RunnableLambda.from(source === 'ON_DEVICE' ? models.device : models.cloud).pipe(RunnableLambda.from(parseProposals));
-        const proposals = await chain.invoke(state.prompt, { runName: 'ApplyAI complete application plan' });
-        const ids = new Set(input.fields.map((field) => field.id));
-        const counts = new Map<string, number>();
-        for (const proposal of proposals) counts.set(proposal.fieldId, (counts.get(proposal.fieldId) ?? 0) + 1);
-        const warnings: string[] = [];
-        if (proposals.some((proposal) => !ids.has(proposal.fieldId))) warnings.push('AI returned unknown question IDs. Those results were ignored.');
-        const entries = state.entries.map((entry) => {
-          const field = input.fields.find((field) => field.id === entry.fieldId)!;
-          const count = counts.get(entry.fieldId) ?? 0;
-          if (count !== 1) {
-            warnings.push(`${field.label}: AI ${count ? 'returned duplicate answers' : 'omitted this question'}. Review or enter this answer.`);
-            return { ...entry, reason: count ? 'AI returned conflicting duplicate results.' : 'AI did not return this question. Enter an answer or analyze again.' };
-          }
-          if (entry.value || !canPlan(field)) return entry;
-          const proposal = proposals.find((proposal) => proposal.fieldId === entry.fieldId)!;
-          return validateProposal(proposal, field, input, source) ?? {
-            ...entry, source, reason: proposal.kind === 'unknown' ? proposal.reason || 'Add the missing fact or answer this question yourself.' : 'The AI answer lacked supporting context or did not fit this control. Review and enter an answer.',
-          };
-        });
-        return { entries, warnings, attempts: [source], returned: [...ids].filter((id) => counts.get(id) === 1).length };
-      } catch (reason) {
-        const detail = reason instanceof Error && reason.name === 'AISetupError' ? `${reason.message} ` : '';
-        return { attempts: [source], warnings: [`${detail}AI failed or returned an invalid plan. No second generation was made. Your edited and existing application answers are preserved. Analyze again to retry or enter missing answers.`] };
-      }
+      progress(`Preparing ${pending(input, state.entries).length} unanswered questions with AI…`);
+      return generateBatch(input, state, models, state.source!, false);
     })
-    .addNode('review', () => { progress('Checking evidence and preparing answers for review…'); return {}; })
-    .addEdge(START, 'prepare')
-    .addEdge('prepare', 'select_provider')
+    .addNode('retry', async (state) => {
+      progress(`Retrying only ${pending(input, state.entries).length} unresolved questions once…`);
+      let source = state.source!;
+      // The device generation releases its session; recovery needs a new one.
+      if (source === 'ON_DEVICE') {
+        let ready = false;
+        try { ready = await models.prepareDevice(requestPrompt(input, state.entries, true)); } catch { /* Check approved cloud below. */ }
+        if (!ready && input.allowCloud) source = 'IN_CLOUD';
+        else if (!ready) {
+          diagnostic('retry_unavailable', { reason: 'device_unavailable_and_cloud_not_allowed' });
+          return { warnings: [...state.warnings, 'Automatic recovery could not start. Completed answers were preserved.'] };
+        }
+      }
+      return generateBatch(input, state, models, source, true);
+    })
+    .addNode('review', (state) => {
+      const unresolved = pending(input, state.entries);
+      diagnostic('planner_complete', { total: input.fields.length, resolved: state.entries.filter((entry) => entry.value).length, unresolved: unresolved.map((field) => ({ fieldId: field.id, label: field.label })), aiCalls: state.attempts.length });
+      progress('Answer plan ready. Checking the live controls…');
+      const warnings = unresolved.length ? state.warnings : state.warnings.filter((warning) => !warning.includes('Saved and previously resolved answers were preserved.'));
+      return { warnings: [...warnings, ...(unresolved.length && state.attempts.length ? [`${unresolved.length} answer(s) remain unresolved after AI processing. Copy diagnostic logs for details.`] : [])] };
+    })
+    .addEdge(START, 'prepare').addEdge('prepare', 'select_provider')
     .addConditionalEdges('select_provider', (state) => state.source ? 'generate' : 'review', ['generate', 'review'])
-    .addEdge('generate', 'review')
-    .addEdge('review', END)
-    .compile();
-  // Graph state and the complete answer plan stay in the panel's session workspace.
-  const result = await graph.invoke({ input, entries: [], warnings: [], attempts: [], source: null, prompt: '', returned: 0 }, { recursionLimit: 10 });
-  return { entries: result.entries, warnings: result.warnings, attempts: result.attempts, coverage: { sent: result.attempts.length ? input.fields.length : 0, returned: result.returned } };
+    .addConditionalEdges('generate', (state) => pending(input, state.entries).length ? 'retry' : 'review', ['retry', 'review'])
+    .addEdge('retry', 'review').addEdge('review', END).compile();
+  const result = await graph.invoke({ entries: [], warnings: [], attempts: [], source: null, sentIds: [], returnedIds: [] }, { recursionLimit: 12 });
+  return { entries: result.entries, warnings: result.warnings, attempts: result.attempts, coverage: { sent: result.sentIds.length, returned: result.returnedIds.length } };
 }

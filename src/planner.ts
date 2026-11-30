@@ -3,6 +3,7 @@ import { isCoverLetterField, isSensitiveField, type DetectedField } from './fiel
 import { PROFILE_FIELDS, profileFieldValue, type ProfileField, type ResumeProfile } from './profile';
 import { PREFERENCE_FIELDS, preferenceAnswer, preferenceSelections, type AnswerKey, type Preferences } from './preferences';
 import { matchQuestion } from './questions';
+import { diagnostic } from './diagnostics';
 
 export type InferenceSource = 'ON_DEVICE' | 'IN_CLOUD';
 export interface PlannerInput {
@@ -138,19 +139,38 @@ function priorInternshipAnswer(field: DetectedField, profile: ResumeProfile) {
   return bucket || '';
 }
 
+const definiteEligibilityKeys = new Set(['workAuthorized', 'requiresSponsorship', 'sponsorshipNowOrFuture', 'sponsorshipFuture']);
+
+function savedEligibilityAnswer(field: DetectedField, input: PlannerInput) {
+  const question = matchQuestion(field.label);
+  const key = question?.prefKey;
+  if (!key || !definiteEligibilityKeys.has(key)) return undefined;
+  // Compound/negative wording can reverse the meaning of a saved Yes/No.
+  // Leave those to semantic interpretation instead of flipping a personal fact.
+  if (/\b(not|without|unless|neither|never)\b/i.test(field.label)) return undefined;
+  if (/\bsponsor/i.test(field.label) && /\b(authorized|eligible|authorization)\b/i.test(field.label)) return undefined;
+  const stored = input.preferences[key];
+  if (stored !== 'yes' && stored !== 'no') return undefined;
+  const value = fitsControl(field, field.type === 'checkbox' ? String(stored === 'yes') : preferenceAnswer(stored));
+  return value ? { value, evidence: [`preferences.${key}`] } : undefined;
+}
+
 export function savedPlan(input: PlannerInput): PlanEntry[] {
   if (input.fields.length > 200) throw new Error('This form has more than 200 fields. Scan a smaller application step.');
   return input.fields.map((field) => {
     const fixed = input.fixedAnswers?.[field.id];
+    const existing = fitsControl(field, field.currentValue || '');
+    const standing = savedEligibilityAnswer(field, input);
     const derived = priorInternshipAnswer(field, input.profile);
     const previous = fitsControl(field, input.previousAnswers?.[field.id] ?? '');
-    const value = canPlan(field) ? fitsControl(field, fixed ?? (field.currentValue || derived || previous)) : '';
-    const calculated = value && !field.currentValue && fixed === undefined && derived;
-    const remembered = value && !field.currentValue && fixed === undefined && !derived && previous;
+    const value = canPlan(field) ? fitsControl(field, fixed ?? (existing || standing?.value || derived || previous)) : '';
+    const fromStanding = value && !existing && fixed === undefined && standing;
+    const calculated = value && !existing && fixed === undefined && !standing && derived;
+    const remembered = value && !existing && fixed === undefined && !standing && !derived && previous;
     return {
-      fieldId: field.id, value, source: fixed !== undefined ? 'user' : 'saved', evidence: value ? [fixed !== undefined ? 'user.answer' : calculated ? 'profile.workExperience' : remembered ? 'workspace.answer' : 'application.answer'] : [],
+      fieldId: field.id, value, source: fixed !== undefined ? 'user' : 'saved', evidence: fromStanding ? standing!.evidence : value ? [fixed !== undefined ? 'user.answer' : calculated ? 'profile.workExperience' : remembered ? 'workspace.answer' : 'application.answer'] : [],
       status: !canPlan(field) ? 'manual' : value ? 'ready' : 'needs_user',
-      reason: !canPlan(field) ? 'Complete this control on the application page.' : calculated ? 'Calculated from completed internship roles in your saved work experience.' : remembered ? 'Preserved a valid answer from this unchanged application.' : value ? 'Preserved from your application or edited answer.' : 'Waiting for the complete AI answer plan.',
+      reason: !canPlan(field) ? 'Complete this control on the application page.' : fromStanding ? 'Applied your saved eligibility answer directly; AI cannot replace it.' : calculated ? 'Calculated from completed internship roles in your saved work experience.' : remembered ? 'Preserved a valid answer from this unchanged application.' : value ? 'Preserved from your application or edited answer.' : 'Waiting for the complete AI answer plan.',
       requiresConfirmation: needsConfirmation(field),
     };
   });
@@ -251,7 +271,28 @@ export function validateProposal(proposal: Proposal, field: DetectedField, input
 }
 
 export function parseProposals(text: string) {
-  return proposalSchema.parse(JSON.parse(text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''))).answers;
+  return parseProposalBatch(text).proposals;
+}
+
+export function parseProposalBatch(text: string) {
+  const envelope = z.object({ answers: z.array(z.unknown()).max(200) }).parse(JSON.parse(text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')));
+  const proposals: Proposal[] = [];
+  const issues: { fieldId?: string; code: string; paths: string[] }[] = [];
+  const counts = new Map<string, number>();
+  for (const raw of envelope.answers) {
+    const item = raw && typeof raw === 'object' && !Array.isArray(raw) ? { ...raw } as Record<string, unknown> : undefined;
+    const fieldId = item && typeof item.fieldId === 'string' ? item.fieldId : undefined;
+    if (fieldId) counts.set(fieldId, (counts.get(fieldId) ?? 0) + 1);
+    // An explanation is metadata; shortening it must not discard the answer.
+    if (item && typeof item.reason === 'string' && item.reason.length > 300) {
+      item.reason = item.reason.slice(0, 300);
+      diagnostic('ai_explanation_trimmed', { fieldId });
+    }
+    const parsed = proposalSchema.shape.answers.element.safeParse(item ?? raw);
+    if (parsed.success) proposals.push(parsed.data);
+    else issues.push({ fieldId, code: 'invalid_answer_schema', paths: parsed.error.issues.map((issue) => issue.path.join('.')) });
+  }
+  return { proposals, issues, counts };
 }
 
 export function makePlannerPrompt(input: PlannerInput, targetIds = input.fields.map((field) => field.id), entries = savedPlan(input)): string {
