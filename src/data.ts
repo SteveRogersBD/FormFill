@@ -20,12 +20,12 @@ export interface ApplicationRecord {
   createdAt?: number;
 }
 
-export async function saveResume(file: File, profile: ResumeProfile, uid: string) {
-  const { db, storage } = await getFirebaseServices();
-  const [{ doc, setDoc }, { deleteObject, ref, uploadBytes }] = await Promise.all([import('firebase/firestore'), import('firebase/storage')]);
+export async function uploadResumePdf(file: File, uid: string) {
+  if (!file.size || file.size > 10 * 1024 * 1024 || file.type !== 'application/pdf') throw new Error('Choose a nonempty PDF up to 10 MB.');
+  const { storage } = await getFirebaseServices();
+  const { ref, uploadBytes } = await import('firebase/storage');
   const safeName = file.name.replace(/[^\w.-]/g, '_');
-  const path = `resumes/${uid}/${Date.now()}-${safeName}`;
-  const savedProfile = resumeProfileSchema.parse({ ...profile, resumePath: path, updatedAt: Date.now() });
+  const path = `resumes/${uid}/${crypto.randomUUID()}-${safeName}`;
   const newResume = ref(storage, path);
   try { await uploadBytes(newResume, file, { contentType: 'application/pdf' }); }
   catch (reason) {
@@ -38,10 +38,18 @@ export async function saveResume(file: File, profile: ResumeProfile, uid: string
     if (code === 'storage/retry-limit-exceeded') throw new Error('The resume upload timed out. Check network access and Storage setup, or choose Save profile only. Your imported details are still available.', { cause: reason });
     throw reason;
   }
+  return path;
+}
+
+export async function saveResume(file: File, profile: ResumeProfile, uid: string) {
+  const { db, storage } = await getFirebaseServices();
+  const [{ doc, setDoc }, { deleteObject, ref }] = await Promise.all([import('firebase/firestore'), import('firebase/storage')]);
+  const path = await uploadResumePdf(file, uid);
+  const savedProfile = resumeProfileSchema.parse({ ...profile, resumePath: path, updatedAt: Date.now() });
   try {
     await setDoc(doc(db, 'users', uid, 'profile', 'current'), savedProfile);
   } catch (error) {
-    await deleteObject(newResume).catch(() => undefined);
+    await deleteObject(ref(storage, path)).catch(() => undefined);
     throw error;
   }
   if (profile.resumePath && profile.resumePath !== path) {
