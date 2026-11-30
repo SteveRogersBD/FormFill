@@ -4,7 +4,7 @@ import { getResumeAttachment, loadProfile } from './data';
 import { loadResumeDocument, loadResumeLibrary, preserveUploadedResume, saveResumeVersion, setDefaultResume, type ResumeLibrary } from './resumeVersions';
 import { loadResumeContext, chooseApplicationResume, type ResumeEditorContext } from './resumeWorkspace';
 import { resumePdfName, type ResumePdf } from './resumePdf';
-import { documentFromProfile, documentFromText, documentText, resumeDocumentSchema, type ResumeDocument, type ResumeTextTarget } from './resumeDocument';
+import { documentFromProfile, documentFromText, resumeDocumentSchema, type ResumeDocument, type ResumeTextTarget } from './resumeDocument';
 import type { ResumeDocumentHandle } from './ResumeDocumentEditor';
 import { base64ToBytes, bytesToBase64 } from './binary';
 import { tailorResume, type ResumeProposal } from './resumeTailoring';
@@ -33,7 +33,6 @@ export function useResumeEditor(uid: string) {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [previewError, setPreviewError] = useState('');
   const contextId = new URLSearchParams(location.search).get('context');
   const dirty = JSON.stringify(document) !== JSON.stringify(baseline);
   const selected = library.versions.find((version) => version.id === selectedId);
@@ -203,6 +202,14 @@ export function useResumeEditor(uid: string) {
     finally { setBusy(''); }
   };
 
+  const preview = async () => {
+    if (!documentEditor.current || busy || proposal) return;
+    setBusy('Preparing print preview…'); setError('');
+    try { setPdf(await documentEditor.current.exportPdf(name)); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not create the print preview.'); }
+    finally { setBusy(''); }
+  };
+
   const useForApplication = async () => {
     if (!context || !documentEditor.current || busy || proposal) return;
     setBusy('Attaching resume…'); setError(''); setNotice('');
@@ -224,5 +231,5 @@ export function useResumeEditor(uid: string) {
     finally { setBusy(''); }
   };
 
-  return { library, selectedId, document, name, context, job, instruction, allowCloud, proposal, pdf, loaded, busy, error, notice, previewError, dirty, selected, importedPdf, documentReady, selection, aiScope, setAiScope, setSelection, onDocumentReady, setName, setJob, setInstruction, setAllowCloud, setProposal, chooseVersion, change, undo, autoEdit, acceptProposal, save, makeDefault, download, useForApplication, close, importPdf, readPdfWithAI };
+  return { library, selectedId, document, name, context, job, instruction, allowCloud, proposal, pdf, loaded, busy, error, notice, dirty, selected, importedPdf, documentReady, selection, aiScope, setAiScope, setSelection, onDocumentReady, setName, setJob, setInstruction, setAllowCloud, setProposal, chooseVersion, change, undo, autoEdit, acceptProposal, save, makeDefault, download, preview, closePreview: () => setPdf(null), useForApplication, close, importPdf, readPdfWithAI };
 }
