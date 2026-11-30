@@ -8,7 +8,7 @@ import { documentTargets, type ResumeDocument, type ResumeTextTarget } from './r
 import { exportResumeDocumentPdf } from './resumeDocumentPdf';
 import type { ResumePdf } from './resumePdf';
 
-export interface ResumeDocumentHandle { exportPdf: (name: string) => Promise<ResumePdf>; }
+export interface ResumeDocumentHandle { exportPdf: (name: string) => Promise<ResumePdf>; getDocument: () => ResumeDocument; }
 interface Props {
   value: ResumeDocument;
   disabled: boolean;
@@ -71,7 +71,7 @@ export function ResumeDocumentEditor({ value, disabled, onChange, onSelection, o
   useEffect(() => { editor?.setEditable(!disabled); }, [editor, disabled]);
   useEffect(() => {
     if (!editor) return;
-    onReady({ exportPdf: (name) => exportResumeDocumentPdf(editor.view.dom, name) });
+    onReady({ exportPdf: (name) => exportResumeDocumentPdf(editor.view.dom, name), getDocument: () => editor.getJSON() as ResumeDocument });
     return () => onReady(null);
   }, [editor, onReady]);
   const format = useEditorState({ editor, selector: ({ editor: current }) => ({
