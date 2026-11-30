@@ -9,7 +9,7 @@ const contextSchema = z.object({
   resumeField: z.object({ id: z.string(), frameId: z.number().int() }).optional(),
 });
 export type ResumeEditorContext = z.infer<typeof contextSchema>;
-const attachmentSchema = z.object({ data: z.string().min(1).max(8_000_000), name: z.string().min(1).max(200) });
+const attachmentSchema = z.object({ data: z.string().min(1).max(8_000_000, 'This PDF is too large for a temporary application choice. Download it and upload it manually, or use a smaller PDF.'), name: z.string().min(1).max(200) });
 
 export async function createResumeContext(uid: string, tabId: number, application: ApplicationScan): Promise<ResumeEditorContext> {
   const sessionKey = `applyAiResumeSession:${uid}:${tabId}`;
