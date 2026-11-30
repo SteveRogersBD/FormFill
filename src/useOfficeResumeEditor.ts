@@ -25,6 +25,7 @@ export function useOfficeResumeEditor(uid: string) {
   const [instruction, setInstruction] = useState(''); const [allowCloud, setAllowCloud] = useState(false);
   const [proposal, setProposal] = useState<Proposal | null>(null);
   const [loaded, setLoaded] = useState(false); const [ready, setReady] = useState(false);
+  const [generation, setGeneration] = useState(0);
   const [busy, setBusy] = useState(''); const [error, setError] = useState(''); const [notice, setNotice] = useState('');
   const [pdf, setPdf] = useState<ResumePdf | null>(null); const [changes, setChanges] = useState(0);
   const [confirmation, setConfirmation] = useState(''); const answer = useRef<((accepted: boolean) => void) | null>(null);
@@ -165,6 +166,10 @@ export function useOfficeResumeEditor(uid: string) {
     });
   };
   const makeDefault = () => run('Updating default…', async () => { if (!selected) return; await setDefaultResume(uid, selected.id); setLibrary((value) => ({ ...value, defaultId: selected.id })); setNotice(`“${selected.name}” is now the default saved resume.`); });
+  const retryEditor = async () => {
+    if (dirty && !await confirmChange('Reopen the last preserved server draft? Edits that have not reached the server may be lost.')) return;
+    await run('Reopening document…', async () => { if (!session) return; setSession(await officeSession(`sessions/${session.id}`)); setGeneration((value) => value + 1); setChanges(0); });
+  };
   const exportFile = async (format: 'pdf' | 'docx') => {
     if (!session) throw new Error('Open a resume first.');
     await snapshot(); return await officeRequest(`sessions/${session.id}/file/${format}`, undefined, true) as Uint8Array;
@@ -187,5 +192,5 @@ export function useOfficeResumeEditor(uid: string) {
     if (!result?.filled || result.failed?.includes(target.id)) throw new Error('The site did not accept the PDF. Your selection is preserved; download it and upload manually.');
     setNotice('PDF attached. Save a named version separately to keep this draft in your library.'); diagnostic('office_resume_attached', { bytes: bytes.length });
   });
-  return { library, session, selectedId, selected, name, job, context, instruction, allowCloud, proposal, loaded, ready, busy, error, notice, dirty, pdf, confirmation, editorRef, setName, setJob, setInstruction, setAllowCloud, setReady, setError, setProposal, resolveConfirmation, chooseVersion, importFile, autoEdit, acceptProposal, undoAi, save, makeDefault, download, preview, closePreview: () => setPdf(null), useForApplication, close, changed: () => { setContentDirty(true); setChanges((count) => count + 1); setNotice(''); } };
+  return { library, session, generation, selectedId, selected, name, job, context, instruction, allowCloud, proposal, loaded, ready, busy, error, notice, dirty, pdf, confirmation, editorRef, setName, setJob, setInstruction, setAllowCloud, setReady, setError, setProposal, resolveConfirmation, chooseVersion, importFile, autoEdit, acceptProposal, undoAi, save, makeDefault, retryEditor, download, preview, closePreview: () => setPdf(null), useForApplication, close, changed: () => { setContentDirty(true); setChanges((count) => count + 1); setNotice(''); } };
 }

@@ -17,7 +17,14 @@
           onDocumentReady: () => { status.hidden = true; emit('loaded'); },
           onDocumentStateChange: (change) => { if (change.data) emit('changed'); },
           onDownloadAs: (result) => {
-            if (!pending) return;
+            if (!pending) {
+              // Support ONLYOFFICE's own File > Download controls too.
+              const url = new URL(result.data.url, location.origin);
+              if (url.origin !== location.origin || !/^\/(?:[\w.-]+\/)?cache\/files\//.test(url.pathname)) return;
+              const link = document.createElement('a'); link.href = url.href;
+              link.download = 'Resume.' + (result.data.fileType === 'pdf' ? 'pdf' : 'docx'); link.click();
+              return;
+            }
             emit('exported', { requestId: pending, url: result.data.url, editorKey: event.data.config.document.key }); pending = null;
           },
           onError: (result) => { status.textContent = 'The document editor reported an error. Reopen this draft to retry.'; status.hidden = false; emit('error', { code: result.data?.errorCode }); },

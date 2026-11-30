@@ -97,7 +97,7 @@ async function config(uid, id, name) {
 async function snapshot(uid, id, value) {
   const record = await session(uid, id);
   const bytes = await fetchBytes(value); const saved = await store(uid, id, bytes);
-  await sessionRef(uid, id).update({ ...saved, updatedAt: Date.now(), expiresAt: Date.now() + 7 * 86400000 });
+  await sessionRef(uid, id).update({ ...saved, updatedAt: Date.now(), expiresAt: Date.now() + 7 * 86400000, expireAt: new Date(Date.now() + 7 * 86400000) });
   const { targets } = await readDocx(bytes);
   log('document_snapshot', { changed: record.revision !== saved.revision, bytes: bytes.length, paragraphs: targets.length });
   return { revision: saved.revision, targets };
@@ -169,7 +169,7 @@ app.post('/api/sessions', async (req, res) => {
   const profile = resumeProfileSchema.parse(input.profile ?? version?.profile ?? (await db.doc(`users/${uid}/profile/current`).get()).data() ?? emptyProfile());
   const bytes = input.data ? Buffer.from(input.data, 'base64') : version?.docxPath ? await download(uid, version.docxPath) : await templateDocx(input.document ?? version?.document ?? documentFromProfile(profile));
   const id = randomUUID(); const saved = await store(uid, id, bytes);
-  await sessionRef(uid, id).set({ id, ...saved, name: input.name, profile, sourceVersionId: input.versionId ?? '', createdAt: Date.now(), updatedAt: Date.now(), expiresAt: Date.now() + 7 * 86400000, undo: [] });
+  await sessionRef(uid, id).set({ id, ...saved, name: input.name, profile, sourceVersionId: input.versionId ?? '', createdAt: Date.now(), updatedAt: Date.now(), expiresAt: Date.now() + 7 * 86400000, expireAt: new Date(Date.now() + 7 * 86400000), undo: [] });
   log('document_session_created', { bytes: bytes.length, importedDocx: Boolean(input.data), fromVersion: Boolean(input.versionId) });
   res.json(await config(uid, id));
 });
