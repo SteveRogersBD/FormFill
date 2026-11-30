@@ -68,3 +68,12 @@ export async function saveResumeVersion(uid: string, input: { name: string; prof
   }
   return { id, ...version };
 }
+
+export async function setDefaultResume(uid: string, id: string): Promise<void> {
+  const { db } = await getFirebaseServices();
+  const { doc, runTransaction } = await import('firebase/firestore');
+  await runTransaction(db, async (transaction) => {
+    if (!(await transaction.get(doc(db, 'users', uid, 'resumes', id))).exists()) throw new Error('This saved resume no longer exists. Reload the library.');
+    transaction.set(doc(db, 'users', uid, 'resumeSettings', 'current'), { defaultId: id });
+  });
+}
