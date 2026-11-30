@@ -34,4 +34,7 @@ $payload = @{
 $conversion = Invoke-RestMethod -Uri "$Url/converter" -Method Post -Body $payload -ContentType 'application/json' -Headers @{ Accept = 'application/json' } -TimeoutSec 30
 if ($conversion.error -ne -8) { throw 'Unsigned conversion was not rejected with invalid-token error -8. Inspect JWT settings.' }
 Write-Host '[applyai-docs] Unsigned conversion correctly rejected: OK'
-Write-Host '[applyai-docs] Server checks passed. This does not verify extension integration or saving private documents.'
+$application = Invoke-RestMethod -Uri "$Url/api/health" -TimeoutSec 30
+if ($application.ready -ne $true -or $application.service -ne 'applyai-documents') { throw 'The authenticated document application is unavailable.' }
+Write-Host '[applyai-docs] Authenticated document application health: OK'
+Write-Host '[applyai-docs] Server checks passed. Use the studio to verify editing and version saving.'

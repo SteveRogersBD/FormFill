@@ -218,11 +218,18 @@ app.post('/api/sessions/:id/save', async (req, res) => {
   res.json(await locked(`${req.uid}/${req.params.id}`, async () => {
     const record = await session(req.uid, req.params.id); const uid = req.uid;
     const bytes = await download(uid, record.path); const exported = await pdf(uid, record); const fileId = randomUUID();
-    const docxPath = `documents/${uid}/${fileId}.docx`; const pdfPath = `resumes/${uid}/${fileId}.pdf`;
+    const docxPath = `documents/${uid}/${fileId}.docx`;
+    const filename = input.name.replace(/\.(pdf|docx)$/i, '').replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 100) || 'Resume';
+    const pdfPath = `resumes/${uid}/${fileId}-${filename}.pdf`;
     const versionId = input.replaceId ?? randomUUID(); const ref = db.doc(`users/${uid}/resumes/${versionId}`);
     const settings = db.doc(`users/${uid}/resumeSettings/current`);
     try {
-      await Promise.all([bucket.file(docxPath).save(bytes, { resumable: false, contentType: DOCX }), bucket.file(pdfPath).save(exported, { resumable: false, contentType: 'application/pdf' })]);
+      await Promise.all([
+        bucket.file(docxPath).save(bytes, { resumable: false, contentType: DOCX, metadata: { cacheControl: 'private, no-store' } }),
+        // Preserve the existing extension's Firebase getDownloadURL upload path.
+        // This token is private metadata and is never returned by this API or logged.
+        bucket.file(pdfPath).save(exported, { resumable: false, contentType: 'application/pdf', metadata: { cacheControl: 'private, no-store', metadata: { firebaseStorageDownloadTokens: randomUUID() } } }),
+      ]);
       await db.runTransaction(async (tx) => {
         const [previous, defaults] = await Promise.all([tx.get(ref), tx.get(settings)]);
         if (input.replaceId && (!previous.exists || previous.data().updatedAt !== input.expectedUpdatedAt)) throw error(409, 'This version changed in another editor. Save as a new version or reopen it.');
@@ -238,7 +245,7 @@ app.post('/api/sessions/:id/save', async (req, res) => {
 app.use((reason, req, res, _next) => {
   const status = reason instanceof z.ZodError ? 400 : reason.status ?? 500;
   log('document_request_failed', { status, kind: reason instanceof z.ZodError ? 'validation' : String(reason.code ?? reason.name ?? 'unknown') });
-  if (!res.headersSent) res.status(status).json({ error: status < 500 ? (reason instanceof z.ZodError ? 'Invalid document request. Check the selected file and fields.' : reason.message) : 'The document service could not complete this request. Your draft is preserved; retry.' });
+  if (!res.headersSent) res.status(status).json({ error: reason instanceof z.ZodError ? 'Invalid document request. Check the selected file and fields.' : reason.status ? reason.message : 'The document service could not complete this request. Your draft is preserved; retry.' });
 });
 setInterval(() => { for (const [uid, usage] of rate) if (usage.until < Date.now()) rate.delete(uid); }, 60000).unref();
 app.listen(Number(process.env.PORT || 8080), '0.0.0.0', () => log('document_service_started'));
