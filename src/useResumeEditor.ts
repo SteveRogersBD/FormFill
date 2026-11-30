@@ -46,6 +46,10 @@ export function useResumeEditor(uid: string) {
     return new Promise((resolve) => { confirmationAnswer.current = resolve; });
   };
 
+  const resolveConfirmation = (accepted: boolean) => {
+    confirmationAnswer.current?.(accepted); confirmationAnswer.current = null; setConfirmation('');
+  };
+
   useEffect(() => {
     let cancelled = false;
     void (async () => {
