@@ -120,6 +120,20 @@ export function useResumeEditor(uid: string) {
     setDraft(previous); setHistory((current) => current.slice(0, -1)); setProposal(null); setNotice('Previous edit restored.');
   };
 
+  const importPdf = async (file: File) => {
+    if (busy || (dirty && !window.confirm('Import another PDF and discard the current unsaved edits?'))) return;
+    if (!file.size || file.size > 10 * 1024 * 1024 || !/\.pdf$/i.test(file.name)) { setError('Choose a nonempty PDF up to 10 MB.'); return; }
+    setBusy('Reading PDF…'); setError(''); setNotice('');
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const { extractProfile } = await import('./resumeParser');
+      const content = await extractProfile(file);
+      setSelectedId(''); setDraft(content); setBaseline(emptyProfile()); setName(file.name.replace(/\.pdf$/i, '').slice(0, 120)); setProposal(null); setHistory([]); setImportedPdf({ profile: content, pdf: { bytes, name: file.name } });
+      setNotice('PDF imported locally. Review the editable fields; use Read PDF with AI if the local import missed information. Save a new version to keep this resume.');
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not import this PDF.'); }
+    finally { setBusy(''); }
+  };
+
   const autoEdit = async () => {
     if (busy || !allowCloud) return;
     setBusy('Preparing AI changes…'); setError(''); setNotice(''); setProposal(null);
