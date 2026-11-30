@@ -72,24 +72,17 @@ export function useResumeEditor(uid: string) {
     return () => { cancelled = true; };
   }, [uid, contextId]);
 
-  useEffect(() => {
-    if (!loaded) return;
-    let cancelled = false;
-    setPdf(null); setPreviewError('');
-    const timeout = setTimeout(() => {
-      const source = importedPdf && JSON.stringify(draft) === JSON.stringify(importedPdf.profile) ? Promise.resolve({ ...importedPdf.pdf, name: resumePdfName(name) }) : selected && !dirty ? getResumeAttachment(selected.pdfPath).then((attachment) => ({ bytes: base64ToBytes(attachment.data), name: resumePdfName(name) })) : generateResumePdf(draft, name);
-      void source.then((result) => { if (!cancelled) setPdf(result); }).catch((reason) => { if (!cancelled) setPreviewError(reason instanceof Error ? reason.message : 'Could not create the resume PDF.'); });
-    }, 350);
-    return () => { cancelled = true; clearTimeout(timeout); };
-  }, [draft, name, selected, dirty, loaded, importedPdf]);
+  const onDocumentReady = useCallback((handle: ResumeDocumentHandle | null) => {
+    documentEditor.current = handle; setDocumentReady(Boolean(handle));
+  }, []);
 
   useEffect(() => {
     if (!loaded || !contextId) return;
     const timer = setTimeout(() => {
-      void chrome.storage.session.set({ [`applyAiResumeDraft:${contextId}`]: { uid, selectedId, name, profile: draft } }).catch(() => setError('This temporary draft could not be preserved. Save a version or download the PDF before closing.'));
+      void chrome.storage.session.set({ [`applyAiResumeDraft:${contextId}`]: { uid, selectedId, name, profile: draft, document } }).catch(() => setError('This temporary draft could not be preserved. Save a version or download the PDF before closing.'));
     }, 300);
     return () => clearTimeout(timer);
-  }, [uid, contextId, selectedId, name, draft, loaded]);
+  }, [uid, contextId, selectedId, name, draft, document, loaded]);
 
   const close = () => {
     if (state.current.busy) return;
