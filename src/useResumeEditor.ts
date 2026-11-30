@@ -134,6 +134,21 @@ export function useResumeEditor(uid: string) {
     finally { setBusy(''); }
   };
 
+  const readPdfWithAI = async () => {
+    if (busy || !allowCloud || (!selected && !importedPdf)) return;
+    if (dirty && !importedPdf && !window.confirm('Read the saved PDF and replace your current unsaved editable content?'))) return;
+    setBusy('Reading PDF with AI…'); setError(''); setNotice('');
+    try {
+      const bytes = importedPdf?.pdf.bytes ?? base64ToBytes((await getResumeAttachment(selected!.pdfPath)).data);
+      const { extractResumeText } = await import('./resumeParser');
+      const { extractResumeWithAI } = await import('./ai');
+      const result = await extractResumeWithAI(await extractResumeText(bytes.slice().buffer), true);
+      change({ ...result.profile, resumePath: draft.resumePath });
+      setNotice('PDF content read with AI. Review every field against the original before tailoring or saving. Your original saved version is unchanged.');
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not read the PDF with AI. Your draft is unchanged.'); }
+    finally { setBusy(''); }
+  };
+
   const autoEdit = async () => {
     if (busy || !allowCloud) return;
     setBusy('Preparing AI changes…'); setError(''); setNotice(''); setProposal(null);
@@ -198,5 +213,5 @@ export function useResumeEditor(uid: string) {
     finally { setBusy(''); }
   };
 
-  return { library, selectedId, draft, name, context, job, instruction, allowCloud, proposal, history, pdf, loaded, busy, error, notice, previewError, dirty, selected, setName, setJob, setInstruction, setAllowCloud, setProposal, chooseVersion, change, changeField, undo, autoEdit, acceptProposal, save, makeDefault, download, useForApplication, close };
+  return { library, selectedId, draft, name, context, job, instruction, allowCloud, proposal, history, pdf, loaded, busy, error, notice, previewError, dirty, selected, importedPdf, setName, setJob, setInstruction, setAllowCloud, setProposal, chooseVersion, change, changeField, undo, autoEdit, acceptProposal, save, makeDefault, download, useForApplication, close, importPdf, readPdfWithAI };
 }
