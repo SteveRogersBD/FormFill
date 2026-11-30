@@ -108,5 +108,10 @@ export function useResumeEditor(uid: string) {
     setHistory((current) => [...current.slice(-19), draft]); setDraft(next); setProposal(null); setNotice('');
   };
 
+  const changeField = (key: ProfileField, value: string) => {
+    const field = PROFILE_FIELDS.find((item) => item.key === key);
+    change({ ...draft, [key]: field?.list ? value.split(key === 'skills' ? /\n|,/ : key === 'projects' ? /\n\s*\n/ : /\n/).map((item) => item.trim()).filter(Boolean) : value });
+  };
+
   return { library, selectedId, draft, name, context, job, instruction, allowCloud, proposal, history, pdf, loaded, busy, error, notice, previewError, dirty, selected, setName, setJob, setInstruction, setAllowCloud, setProposal };
 }
