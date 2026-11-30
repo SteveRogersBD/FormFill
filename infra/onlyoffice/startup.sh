@@ -82,6 +82,6 @@ echo "[applyai-docs] Pulling pinned images; the first download can take several 
 docker compose config --quiet
 docker compose pull
 docker compose up -d --wait --wait-timeout 900
-curl --fail --silent --show-error --retry 8 --retry-delay 5 "https://${DOCS_HOSTNAME}/healthcheck"
+curl --fail --silent --show-error --retry 12 --retry-all-errors --retry-delay 5 --connect-timeout 10 --max-time 30 "https://${DOCS_HOSTNAME}/healthcheck"
 echo
 echo "[applyai-docs] Ready: https://${DOCS_HOSTNAME} at $(date -Is)"
