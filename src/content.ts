@@ -164,10 +164,11 @@ function controlOptions(element: HTMLElement): HTMLElement[] {
   // on every poll, and follow every referenced popup instead of a stale ID.
   const ids = `${element.getAttribute('aria-controls') ?? ''} ${element.getAttribute('aria-owns') ?? ''}`.trim().split(/\s+/).filter(Boolean);
   const linked = ids.flatMap((id) => { const scope = document.getElementById(id); return scope ? collect(scope) : []; });
-  if (linked.length) return linked;
-  const local = element.closest(questionContainer);
+  if (ids.length) return linked;
+  const local = element.closest(`${questionContainer}, .select-shell, .select`);
   const inside = local ? collect(local) : [];
-  if (inside.length) return inside;
+  if (inside.length || local?.querySelector('[role="listbox"], [role="menu"]')) return inside;
+  if (element.getAttribute('aria-expanded') === 'false') return [];
   const popupGroups = [...document.querySelectorAll<HTMLElement>('[role="listbox"], [role="menu"]')].filter(visibleControl).map(collect).filter((options) => options.length);
   if (popupGroups.length === 1) return popupGroups[0];
   const options = collect(document);
@@ -188,6 +189,7 @@ async function closeListbox(element: HTMLElement) {
   // after Escape can reopen the menu that the queued handler just closed.
   if (element.getAttribute('aria-expanded') !== 'false') {
     element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true }));
+    element.dispatchEvent(new KeyboardEvent('keyup', { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true }));
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   element.blur();
@@ -211,7 +213,7 @@ function scanNativeFields(): DetectedField[] {
   const elements = [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('input, textarea, select')]
     .filter((element) => {
       const label = labelFor(element).toLowerCase();
-      return !element.disabled && !element.closest('[hidden], [aria-hidden="true"]') && element.type !== 'hidden' && element.type !== 'submit' && element.type !== 'button' && element.type !== 'reset'
+      return !element.disabled && !element.matches('input[type="search"], .iti__search-input') && !element.closest('[hidden], [aria-hidden="true"]') && element.type !== 'hidden' && element.type !== 'submit' && element.type !== 'button' && element.type !== 'reset'
         && !element.closest('.ashby-application-form-autofill-input-root, .ashby-application-form-input-yesno, .grecaptcha-badge')
         && !/\b(search|newsletter|job alert|subscribe)\b/.test(label);
     });
@@ -276,7 +278,7 @@ function scanNativeFields(): DetectedField[] {
     });
   }
   for (const element of document.querySelectorAll<HTMLElement>('[role="combobox"]:not(input):not(select):not(textarea), button[aria-haspopup="listbox"]')) {
-    if (element.matches(':disabled, [aria-disabled="true"]') || element.closest('[hidden], [aria-hidden="true"]') || (element instanceof HTMLButtonElement && element.form && element.type !== 'button')) continue;
+    if (element.matches(':disabled, [aria-disabled="true"], input[type="search"], .iti__search-input') || !visibleControl(element) || (element instanceof HTMLButtonElement && element.form && element.type !== 'button')) continue;
     const label = questionTitle(element) || cleanLabelText(element.getAttribute('aria-label')) || cleanLabelText(element.getAttribute('aria-labelledby')?.split(/\s+/).map((id) => document.getElementById(id)?.textContent).join(' '));
     if (!label) continue;
     const id = stableFieldId(label, element.id || 'combobox', fields.filter((field) => field.label === label).length);
@@ -291,9 +293,17 @@ function selectedControlValue(element: HTMLElement) {
   for (let parent = element.parentElement, depth = 0; parent && depth < 5; parent = parent.parentElement, depth++) {
     if ([...parent.querySelectorAll('[role="combobox"], [aria-autocomplete]')].some((control) => control !== element)) break;
     const selected = parent.querySelector<HTMLElement>('[class*="singleValue"], [class*="single-value"], [data-selected-value]');
-    if (selected && cleanLabelText(selected.textContent)) return cleanLabelText(selected.textContent);
+    if (selected && cleanLabelText(selected.textContent)) {
+      const flag = countryFlag(selected);
+      const labels: { flag: string; label: string }[] = JSON.parse(element.getAttribute('data-applyai-country-options') || '[]');
+      return (flag && labels.find((option) => option.flag === flag)?.label) || cleanLabelText(selected.textContent);
+    }
   }
   return element.getAttribute('data-applyai-current') || '';
+}
+
+function countryFlag(element: HTMLElement) {
+  return [...(element.querySelector('.iti__flag')?.classList ?? [])].find((name) => /^iti__[a-z]{2}$/.test(name)) || '';
 }
 
 function scanFields(): DetectedField[] {
@@ -377,13 +387,16 @@ function applicationFrameOrigins(): string[] {
 
 async function scoutCustomOptions() {
   for (const element of document.querySelectorAll<HTMLElement>('[role="combobox"], [aria-autocomplete], button[aria-haspopup="listbox"]')) {
-    if (element.matches(':disabled, [aria-disabled="true"]') || element.closest('[hidden], [aria-hidden="true"]') || (element instanceof HTMLButtonElement && element.form && element.type !== 'button')) continue;
+    if (element.matches(':disabled, [aria-disabled="true"], input[type="search"], .iti__search-input') || !visibleControl(element) || (element instanceof HTMLButtonElement && element.form && element.type !== 'button')) continue;
     const wasOpen = element.getAttribute('aria-expanded') === 'true';
     element.removeAttribute('data-applyai-current');
     if (!wasOpen) {
       element.focus();
       activateControl(element);
-      if (element.getAttribute('aria-expanded') !== 'true') element.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', code: 'ArrowDown', bubbles: true }));
+      if (element.getAttribute('aria-expanded') !== 'true') {
+        element.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', code: 'ArrowDown', bubbles: true }));
+        element.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowDown', code: 'ArrowDown', bubbles: true }));
+      }
     }
     let options: HTMLElement[] = [];
     for (let attempt = 0; attempt < 10; attempt++) {
@@ -392,6 +405,7 @@ async function scoutCustomOptions() {
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
     element.setAttribute('data-applyai-options', JSON.stringify(options.map(controlLabel).filter(Boolean)));
+    element.setAttribute('data-applyai-country-options', JSON.stringify(options.map((option) => ({ flag: countryFlag(option), label: controlLabel(option) })).filter((option) => option.flag)));
     const selected = options.filter((option) => option.getAttribute('aria-selected') === 'true').map(controlLabel).join(' ');
     const displayed = selectedControlValue(element) || (element instanceof HTMLInputElement ? element.value : cleanLabelText(element.textContent));
     element.setAttribute('data-applyai-current', selected || (options.some((option) => controlLabel(option) === displayed) ? displayed : ''));

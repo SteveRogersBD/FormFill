@@ -29,6 +29,51 @@ beforeEach(async () => {
 });
 
 describe('Ashby controls', () => {
+  it('ignores the phone widget internal country-search input and never opens it', async () => {
+    document.body.innerHTML = '<fieldset aria-label="Phone"><label for="country">Country</label><select id="country"><option value="us">United States +1</option></select><label for="phone">Phone</label><input id="phone" type="tel"><div style="display:none"><input id="iti-0__search-input" class="iti__search-input" type="search" role="combobox" aria-label="Search" placeholder="Search" aria-expanded="false"></div></fieldset>';
+    const search = document.getElementById('iti-0__search-input')!;
+    const open = vi.fn(); search.addEventListener('mouseup', open);
+    expect((await scan()).fields.map((field: any) => field.label)).toEqual(['Country', 'Phone']);
+    expect(open).not.toHaveBeenCalled();
+    expect(search.getAttribute('data-applyai-field')).toBeNull();
+  });
+
+  it('fills Greenhouse country, gender and veteran widgets that close on Escape key-up', async () => {
+    const definitions = [
+      { id: 'country', label: 'Country', choices: ['United States +1', 'Canada +1'], flags: ['us', 'ca'], answer: 'United States +1' },
+      { id: 'gender', label: 'Gender', choices: ['Male', 'Female'], answer: 'Male' },
+      { id: 'veteran', label: 'Veteran Status', choices: ['I am not a protected veteran', "I don't wish to answer"], answer: 'I am not a protected veteran' },
+    ];
+    document.body.innerHTML = definitions.map(({ id, label }) => `<div class="select"><label for="${id}">${label}</label><div class="select-shell"><div class="select__control"><div class="select__single-value"></div><input id="${id}" role="combobox" aria-expanded="false"></div><div id="${id}-options" role="listbox"></div></div></div>`).join('');
+    for (const definition of definitions) {
+      const input = document.getElementById(definition.id) as HTMLInputElement;
+      const list = document.getElementById(`${definition.id}-options`)!;
+      input.parentElement!.addEventListener('mouseup', () => {
+        input.setAttribute('aria-expanded', 'true'); input.setAttribute('aria-controls', list.id);
+        list.innerHTML = definition.choices.map((label, index) => `<div role="option">${definition.flags ? `<div class="iti__flag iti__${definition.flags[index]}"></div>` : ''}${label}</div>`).join('');
+        list.querySelectorAll<HTMLElement>('[role="option"]').forEach((option, index) => option.addEventListener('click', () => {
+          input.parentElement!.querySelector('.select__single-value')!.innerHTML = definition.flags ? `<div class="iti__flag iti__${definition.flags[index]}"></div><span>+1</span>` : option.textContent!;
+          input.value = ''; input.setAttribute('aria-expanded', 'false'); list.replaceChildren();
+        }));
+      });
+      // Greenhouse's controlled menu uses code on key-up, not React Select's key-down.
+      input.parentElement!.addEventListener('keyup', (event) => {
+        if (event.code === 'Escape') { input.setAttribute('aria-expanded', 'false'); list.replaceChildren(); }
+      });
+    }
+    const { fields } = await scan();
+    expect(fields.map((field: any) => field.options)).toEqual(definitions.map(({ choices }) => choices));
+    expect(document.querySelectorAll('[aria-expanded="true"]')).toHaveLength(0);
+    expect(await fill(Object.fromEntries(fields.map((field: any, index: number) => [field.id, definitions[index].answer])))).toMatchObject({ filled: 3, failed: [] });
+    expect((await scan()).fields.map((field: any) => field.currentValue)).toEqual(definitions.map(({ answer }) => answer));
+    expect(document.querySelectorAll('[aria-expanded="true"]')).toHaveLength(0);
+  });
+
+  it('does not borrow another open dropdown menu when the linked list is empty', async () => {
+    document.body.innerHTML = '<div class="select"><label for="empty">Empty dropdown<input id="empty" role="combobox" aria-controls="empty-list" aria-expanded="true"></label><div id="empty-list" role="listbox"></div></div><div role="listbox"><div role="option">Wrong question option</div></div>';
+    expect((await scan()).fields[0].options).toEqual([]);
+  });
+
   it('waits for asynchronous Escape handlers without reopening menus during repeated scans', async () => {
     document.body.innerHTML = '<label>Degree<input role="combobox" aria-controls="degrees" aria-expanded="false"></label><div id="degrees"></div>';
     const input = document.querySelector('input')!;
