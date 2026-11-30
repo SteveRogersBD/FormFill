@@ -1,5 +1,6 @@
 import { ResumeDocumentEditor } from './ResumeDocumentEditor';
 import { ResumePdfDialog } from './ResumePdfDialog';
+import { ResumeConfirmDialog } from './ResumeConfirmDialog';
 import { documentText } from './resumeDocument';
 import { ResumeChanges } from './ResumeChanges';
 import { useResumeEditor } from './useResumeEditor';
@@ -31,6 +32,7 @@ export function ResumeEditor({ uid }: { uid: string }) {
     <div className="resume-document-caption"><span>Click anywhere on the resume to edit. Select text to format it.</span><span>{documentText(editor.document).trim().split(/\s+/).filter(Boolean).length} words · Letter</span></div>
     <ResumeDocumentEditor key={editor.selectedId || 'new'} value={editor.document} disabled={locked} onChange={editor.change} onSelection={editor.setSelection} onReady={editor.onDocumentReady} />
     {pdf && <ResumePdfDialog pdf={pdf} onClose={editor.closePreview} />}
+    {editor.confirmation && <ResumeConfirmDialog message={editor.confirmation} onResolve={editor.resolveConfirmation} />}
     <footer className="resume-studio-footer"><span role="status">{busy || (dirty ? 'Unsaved edits' : 'Ready')}</span><div className="resume-actions"><button className="button secondary" disabled={locked || !editor.documentReady} onClick={() => { void editor.preview(); }}>Print preview</button><button className="button secondary" disabled={locked || !editor.documentReady} onClick={() => { void editor.download(); }}>Download PDF</button><button className="button secondary" disabled={locked || !editor.documentReady || !editor.name.trim()} onClick={() => { void editor.save(); }}>Save new version</button>{editor.selected && <button className="button quiet" disabled={locked || !editor.documentReady || !editor.name.trim()} onClick={() => { void editor.save(true); }}>Replace selected version</button>}{editor.context && <button className="button primary" disabled={locked || !editor.documentReady} onClick={() => { void editor.useForApplication(); }}>Use for this application</button>}</div></footer>
   </main>;
 }
