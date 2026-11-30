@@ -131,21 +131,6 @@ export function useResumeEditor(uid: string) {
     finally { setBusy(''); }
   };
 
-  const readPdfWithAI = async () => {
-    if (busy || !allowCloud || (!selected && !importedPdf)) return;
-    if (dirty && !window.confirm('Read the source PDF and replace your current unsaved editable content?')) return;
-    setBusy('Reading PDF with AI…'); setError(''); setNotice('');
-    try {
-      const bytes = importedPdf?.pdf.bytes ?? base64ToBytes((await getResumeAttachment(selected!.pdfPath)).data);
-      const { extractResumeText } = await import('./resumeParser');
-      const { extractResumeWithAI } = await import('./ai');
-      const result = await extractResumeWithAI(await extractResumeText(bytes.slice().buffer), true);
-      setDraft({ ...result.profile, resumePath: draft.resumePath }); change(documentFromProfile(result.profile));
-      setNotice('AI organized the original PDF into an editable document. Review all text before saving; your original saved version is unchanged.');
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not read the PDF with AI. Your draft is unchanged.'); }
-    finally { setBusy(''); }
-  };
-
   const autoEdit = async () => {
     if (busy || !allowCloud) return;
     if (aiScope === 'selection' && !selection.length) { setError('Select text in the resume before asking AI to edit the selection.'); return; }
@@ -226,5 +211,6 @@ export function useResumeEditor(uid: string) {
     finally { setBusy(''); }
   };
 
-  return { library, selectedId, document, name, context, job, instruction, allowCloud, proposal, pdf, loaded, busy, error, notice, dirty, selected, importedPdf, documentReady, selection, aiScope, setAiScope, setSelection, onDocumentReady, setName, setJob, setInstruction, setAllowCloud, setProposal, chooseVersion, change, autoEdit, acceptProposal, save, makeDefault, download, preview, closePreview: () => setPdf(null), useForApplication, close, importPdf, readPdfWithAI };
+  return { library, selectedId, document, name, context, job, instruction, allowCloud, proposal, pdf, loaded, busy, error, notice, dirty, selected, importedPdf, documentReady, selection, aiScope, setAiScope, setSelection, onDocumentReady, setName, setJob, setInstruction, setAllowCloud, setProposal, chooseVersion, change, autoEdit, acceptProposal, save, makeDefault, download, preview, closePreview: () => setPdf(null), useForApplication, close, importPdf };
 }
+
