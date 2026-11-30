@@ -21,3 +21,12 @@ export function documentText(node: JSONContent): string {
   if (node.type === 'hardBreak') return '\n';
   return (node.content ?? []).map(documentText).join(['doc', 'bulletList', 'orderedList', 'listItem'].includes(node.type ?? '') ? '\n' : '');
 }
+
+export function resumeParagraph(text: string, attrs?: Record<string, string | number>): JSONContent {
+  const content: JSONContent[] = [];
+  for (const [index, line] of text.split('\n').entries()) {
+    if (index) content.push({ type: 'hardBreak' });
+    if (line) content.push({ type: 'text', text: line });
+  }
+  return { type: 'paragraph', ...(attrs ? { attrs } : {}), ...(content.length ? { content } : {}) };
+}
