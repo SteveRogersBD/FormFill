@@ -43,7 +43,7 @@ function measureDocument(root: HTMLElement): TextGlyph[] {
     const number = [...(item.parentElement?.children ?? [])].indexOf(item) + Number(item.parentElement?.getAttribute('start') ?? 1);
     glyphs.push({ ...model, text: ordered ? `${number}.` : '•', x: first.getBoundingClientRect().left - bounds.left - 18 });
   }
-  return glyphs;
+  return glyphs.sort((a, b) => Math.round(a.baseline) - Math.round(b.baseline) || a.x - b.x);
 }
 
 export async function exportResumeDocumentPdf(root: HTMLElement, name: string): Promise<ResumePdf> {
