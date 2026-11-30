@@ -48,19 +48,23 @@ export function useResumeEditor(uid: string) {
       const [saved, jobContext] = await Promise.all([loadResumeLibrary(uid), contextId ? loadResumeContext(uid, contextId) : null]);
       const version = saved.versions.find((item) => item.id === saved.defaultId) ?? saved.versions[0];
       let content = version?.profile ?? profile;
+      let editable = version ? await loadResumeDocument(version) : documentFromProfile(profile);
+      const originalDocument = editable;
       let title = version?.name ?? 'My resume';
       let selected = version?.id ?? '';
       if (contextId) {
         const key = `applyAiResumeDraft:${contextId}`;
-        const restored = (await chrome.storage.session.get(key))[key] as { uid?: unknown; profile?: unknown; selectedId?: unknown; name?: unknown } | undefined;
+        const restored = (await chrome.storage.session.get(key))[key] as { uid?: unknown; profile?: unknown; document?: unknown; selectedId?: unknown; name?: unknown } | undefined;
         const parsed = resumeProfileSchema.safeParse(restored?.profile);
-        if (restored?.uid === uid && parsed.success && typeof restored.selectedId === 'string' && (restored.selectedId === '' || saved.versions.some((item) => item.id === restored.selectedId))) {
+        const restoredDocument = resumeDocumentSchema.safeParse(restored?.document);
+        if (restored?.uid === uid && parsed.success && restoredDocument.success && typeof restored.selectedId === 'string' && (restored.selectedId === '' || saved.versions.some((item) => item.id === restored.selectedId))) {
           content = parsed.data; selected = restored.selectedId;
+          editable = restoredDocument.data;
           title = typeof restored.name === 'string' ? restored.name.slice(0, 120) : title;
         }
       }
       if (cancelled) return;
-      setLibrary(saved); setSelectedId(selected); setDraft(content); setBaseline(saved.versions.find((item) => item.id === selected)?.profile ?? profile); setName(title); setContext(jobContext);
+      setLibrary(saved); setSelectedId(selected); setDraft(content); setDocument(editable); setBaseline(selected === version?.id ? originalDocument : documentFromProfile(content)); setName(title); setContext(jobContext);
       setJob({ company: jobContext?.company ?? '', role: jobContext?.role ?? '', description: jobContext?.description ?? '' });
       setLoaded(true);
       diagnostic('resume_editor_loaded', { versions: saved.versions.length, hasJob: Boolean(jobContext) });
