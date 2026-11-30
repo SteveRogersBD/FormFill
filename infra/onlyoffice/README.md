@@ -35,6 +35,8 @@ gcloud compute ssh applyai-docs --project=apply-ai-34486 --zone=us-central1-a --
 
 The status command checks trusted HTTPS, `/healthcheck` returning `true`, the editor JavaScript endpoint, and rejection of unsigned conversion requests. It uses a public sample URL, not an applicant's resume. Public `/example`, `/internal`, `/metrics` and `/info` routes are blocked by the proxy. Private-address and cloud-metadata downloads are disabled in ONLYOFFICE. The server does not expose a public sample file manager.
 
+For a real conversion check without any applicant data, copy `check_conversion.py` onto the VM and run it with `sudo python3`. It reads the root-only signing key locally, converts ONLYOFFICE's public sample DOCX into PDF, checks the download origin and PDF header, and logs only the outcome and byte count. It never prints keys, tokens or signed download URLs.
+
 If boot failed after a transient package/network/IAM issue, inspect the startup log first. To rerun the installed startup script:
 
 ```powershell
