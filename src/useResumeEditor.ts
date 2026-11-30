@@ -127,5 +127,10 @@ export function useResumeEditor(uid: string) {
     finally { setBusy(''); }
   };
 
+  const acceptProposal = () => {
+    if (!proposal || busy) return;
+    change(proposal.profile); setNotice('AI changes accepted. Review the PDF, then save a version or use it for this application.');
+  };
+
   return { library, selectedId, draft, name, context, job, instruction, allowCloud, proposal, history, pdf, loaded, busy, error, notice, previewError, dirty, selected, setName, setJob, setInstruction, setAllowCloud, setProposal };
 }
