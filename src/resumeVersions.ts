@@ -25,7 +25,7 @@ export async function loadResumeLibrary(uid: string): Promise<ResumeLibrary> {
   return { versions, defaultId: typeof settings.data()?.defaultId === 'string' ? settings.data()!.defaultId : '' };
 }
 
-export async function preserveUploadedResume(uid: string, profile: ResumeProfile): Promise<void> {
+export async function preserveUploadedResume(uid: string, profile: ResumeProfile, options: { updateProfile?: boolean; makeDefault?: boolean } = {}): Promise<void> {
   if (!profile.resumePath) return;
   const { db } = await getFirebaseServices();
   const { collection, doc, getDocs, query, where, runTransaction } = await import('firebase/firestore');
@@ -39,7 +39,8 @@ export async function preserveUploadedResume(uid: string, profile: ResumeProfile
     if (saved.exists()) return;
     const time = profile.updatedAt ?? Date.now();
     transaction.set(record, versionSchema.parse({ name: 'Uploaded resume', profile, pdfPath: profile.resumePath, createdAt: time, updatedAt: time }));
-    if (!config.exists()) transaction.set(settings, { defaultId: id });
+    if (options.updateProfile) transaction.set(doc(db, 'users', uid, 'profile', 'current'), profile);
+    if (options.makeDefault || !config.exists()) transaction.set(settings, { defaultId: id });
   });
 }
 
