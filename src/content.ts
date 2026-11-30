@@ -757,6 +757,10 @@ if (!contentWorld.__applyAiPageListenerInstalled) {
       openResumeOverlay(message.contextId); sendResponse({ ready: true });
     }
     if (message?.type === 'APPLYAI_SCAN_FIELDS') {
+      if (location.protocol === 'chrome-extension:') {
+        sendResponse({ fields: [], title: document.title, url: location.href, platform: 'standard', company: '', role: '' } satisfies ApplicationScan);
+        return false;
+      }
       // Remove annotations from older builds before reading labels or opening menus.
       clearUnansweredFields();
       const title = document.title;
