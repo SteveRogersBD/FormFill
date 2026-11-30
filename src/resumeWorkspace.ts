@@ -30,3 +30,12 @@ export async function chooseApplicationResume(context: ResumeEditorContext, atta
   const selected = attachmentSchema.parse(attachment);
   await chrome.storage.session.set({ [`applyAiSelectedResume:${context.uid}:${context.tabId}`]: { url: context.url, attachment: selected } });
 }
+
+export async function applicationResume(uid: string, tabId: number, url: string, fallbackPath: string): Promise<{ data: string; name: string } | null> {
+  const key = `applyAiSelectedResume:${uid}:${tabId}`;
+  const selected = (await chrome.storage.session.get(key))[key];
+  if (selected?.url === url) return attachmentSchema.parse(selected.attachment);
+  const library = await loadResumeLibrary(uid);
+  const path = library.versions.find((version) => version.id === library.defaultId)?.pdfPath || fallbackPath;
+  return path ? getResumeAttachment(path) : null;
+}
