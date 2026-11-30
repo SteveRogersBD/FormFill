@@ -80,5 +80,22 @@ export function useResumeEditor(uid: string) {
     return () => clearTimeout(timer);
   }, [uid, contextId, selectedId, name, draft, loaded]);
 
+  const close = () => {
+    if (state.current.busy) return;
+    if (state.current.dirty && !window.confirm('Close this editor? Unsaved changes are not in your resume library. Application drafts remain available during this browser session.')) return;
+    if (state.current.context && window.parent !== window) window.parent.postMessage({ type: 'APPLYAI_RESUME_CLOSED', contextId: state.current.context.id }, new URL(state.current.context.url).origin);
+    else window.close();
+  };
+
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      const current = state.current.context;
+      if (current && event.source === window.parent && event.origin === new URL(current.url).origin && event.data?.contextId === current.id && event.data?.type === 'APPLYAI_RESUME_CLOSE_REQUEST') close();
+    };
+    const beforeUnload = (event: BeforeUnloadEvent) => { if (state.current.dirty || state.current.busy) { event.preventDefault(); event.returnValue = ''; } };
+    window.addEventListener('message', onMessage); window.addEventListener('beforeunload', beforeUnload);
+    return () => { window.removeEventListener('message', onMessage); window.removeEventListener('beforeunload', beforeUnload); };
+  }, []);
+
   return { library, selectedId, draft, name, context, job, instruction, allowCloud, proposal, history, pdf, loaded, busy, error, notice, previewError, dirty, selected, setName, setJob, setInstruction, setAllowCloud, setProposal };
 }
