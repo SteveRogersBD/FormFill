@@ -14,6 +14,7 @@ export function useResumeEditor(uid: string) {
   const [selectedId, setSelectedId] = useState('');
   const [draft, setDraft] = useState<ResumeProfile>(emptyProfile);
   const [baseline, setBaseline] = useState<ResumeProfile>(emptyProfile);
+  const [importedPdf, setImportedPdf] = useState<{ profile: ResumeProfile; pdf: ResumePdf } | null>(null);
   const [name, setName] = useState('My resume');
   const [context, setContext] = useState<ResumeEditorContext | null>(null);
   const [job, setJob] = useState({ company: '', role: '', description: '' });
@@ -66,11 +67,11 @@ export function useResumeEditor(uid: string) {
     let cancelled = false;
     setPdf(null); setPreviewError('');
     const timeout = setTimeout(() => {
-      const source = selected && !dirty ? getResumeAttachment(selected.pdfPath).then((attachment) => ({ bytes: base64ToBytes(attachment.data), name: resumePdfName(name) })) : generateResumePdf(draft, name);
+      const source = importedPdf && JSON.stringify(draft) === JSON.stringify(importedPdf.profile) ? Promise.resolve({ ...importedPdf.pdf, name: resumePdfName(name) }) : selected && !dirty ? getResumeAttachment(selected.pdfPath).then((attachment) => ({ bytes: base64ToBytes(attachment.data), name: resumePdfName(name) })) : generateResumePdf(draft, name);
       void source.then((result) => { if (!cancelled) setPdf(result); }).catch((reason) => { if (!cancelled) setPreviewError(reason instanceof Error ? reason.message : 'Could not create the resume PDF.'); });
     }, 350);
     return () => { cancelled = true; clearTimeout(timeout); };
-  }, [draft, name, selected, dirty, loaded]);
+  }, [draft, name, selected, dirty, loaded, importedPdf]);
 
   useEffect(() => {
     if (!loaded || !contextId) return;
@@ -101,7 +102,7 @@ export function useResumeEditor(uid: string) {
     if (busy || (dirty && !window.confirm('Switch resumes and discard the current unsaved edits?'))) return;
     const version = library.versions.find((item) => item.id === id);
     if (!version) return;
-    setSelectedId(id); setDraft(version.profile); setBaseline(version.profile); setName(version.name); setProposal(null); setHistory([]); setError(''); setNotice('');
+    setSelectedId(id); setDraft(version.profile); setBaseline(version.profile); setName(version.name); setProposal(null); setHistory([]); setImportedPdf(null); setError(''); setNotice('');
   };
 
   const change = (next: ResumeProfile) => {
