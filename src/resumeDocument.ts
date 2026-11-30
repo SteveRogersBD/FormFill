@@ -15,3 +15,9 @@ const nodeSchema: z.ZodType<JSONContent> = z.lazy(() => z.object({
 }).strict());
 
 export const resumeDocumentSchema = nodeSchema.refine((node) => node.type === 'doc' && Boolean(node.content?.length), 'The resume document is empty.').transform((node) => node as ResumeDocument);
+
+export function documentText(node: JSONContent): string {
+  if (node.type === 'text') return node.text ?? '';
+  if (node.type === 'hardBreak') return '\n';
+  return (node.content ?? []).map(documentText).join(['doc', 'bulletList', 'orderedList', 'listItem'].includes(node.type ?? '') ? '\n' : '');
+}
