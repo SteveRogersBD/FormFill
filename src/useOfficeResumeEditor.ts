@@ -12,7 +12,7 @@ import { resumePdfName, type ResumePdf } from './resumePdf';
 import type { ApplicationScan } from './applicationPage';
 import { diagnostic } from './diagnostics';
 
-interface Proposal { explanation: string; edits: ResumeTextEdit[]; revision: string; }
+interface Proposal { explanation: string; edits: ResumeTextEdit[]; sourceText: string; }
 export function useOfficeResumeEditor(uid: string) {
   const [library, setLibrary] = useState<ResumeLibrary>({ versions: [], defaultId: '' });
   const [session, setSession] = useState<OfficeSession | null>(null);
@@ -83,7 +83,7 @@ export function useOfficeResumeEditor(uid: string) {
   useEffect(() => {
     if (!ready || !changes || busy || proposal) return;
     const timer = setTimeout(() => { void run('Preserving draft…', async () => {
-      const saved = await snapshot(); setContentDirty(saved.revision !== baselineRevision); diagnostic('office_draft_preserved', { paragraphs: saved.targets.length });
+      const saved = await snapshot(); diagnostic('office_draft_preserved', { paragraphs: saved.targets.length });
     }); }, 3500);
     return () => clearTimeout(timer);
   // Changes are debounced after typing; completing a preservation must not
@@ -139,19 +139,22 @@ export function useOfficeResumeEditor(uid: string) {
     if (!allowCloud) return;
     const source = await snapshot();
     const result = await tailorOfficeResume(source.targets, job, instruction);
-    setProposal({ ...result, revision: source.revision }); diagnostic('office_ai_proposed', { edits: result.edits.length });
+    setProposal({ ...result, sourceText: JSON.stringify(source.targets) }); diagnostic('office_ai_proposed', { edits: result.edits.length });
   });
   const acceptProposal = () => run('Applying reviewed changes…', async () => {
     if (!session || !proposal) return;
     const source = await snapshot();
-    if (source.revision !== proposal.revision) throw new Error('The resume changed after this proposal. Reject it and generate a new one.');
+    if (JSON.stringify(source.targets) !== proposal.sourceText) throw new Error('The resume changed after this proposal. Reject it and generate a new one.');
     const updated = await officeSession(`sessions/${session.id}/revise`, { revision: source.revision, edits: proposal.edits });
     setSession(updated); setProposal(null); setContentDirty(true); setChanges(0); setNotice('AI changes applied. Use Undo AI change below to restore the document before this revision.');
   });
-  const undoAi = () => run('Undoing AI change…', async () => {
-    if (!session) return;
-    await snapshot(); setSession(await officeSession(`sessions/${session.id}/undo`, {})); setContentDirty(true); setChanges(0); setNotice('The previous document was restored.');
-  });
+  const undoAi = async () => {
+    if (!await confirmChange('Restore the document from before the last AI change, including its formatting? Manual text changes after that revision must be undone in the editor first.')) return;
+    await run('Undoing AI change…', async () => {
+      if (!session) return;
+      await snapshot(); setSession(await officeSession(`sessions/${session.id}/undo`, {})); setContentDirty(true); setChanges(0); setNotice('The previous document was restored.');
+    });
+  };
   const save = async (replace = false) => {
     if (replace && (!selected || !await confirmChange(`Replace “${selected.name}”? Save a new version to keep both.`))) return;
     await run('Saving resume version…', async () => {

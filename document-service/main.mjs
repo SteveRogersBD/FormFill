@@ -189,7 +189,8 @@ app.post('/api/sessions/:id/revise', async (req, res) => {
     if (record.revision !== input.revision) throw error(409, 'The resume changed. Generate a new AI proposal.');
     const bytes = await reviseDocx(await download(req.uid, record.path), input.edits);
     const saved = await store(req.uid, req.params.id, bytes);
-    await sessionRef(req.uid, req.params.id).update({ ...saved, updatedAt: Date.now(), undo: [...record.undo, { path: record.path, revision: record.revision, appliedRevision: saved.revision }].slice(-10) });
+    const appliedText = digest(Buffer.from(JSON.stringify((await readDocx(bytes)).targets)));
+    await sessionRef(req.uid, req.params.id).update({ ...saved, updatedAt: Date.now(), undo: [...record.undo, { path: record.path, revision: record.revision, appliedText }].slice(-10) });
     log('document_ai_revision_applied', { paragraphs: input.edits.length });
     return config(req.uid, req.params.id);
   }));
@@ -198,7 +199,8 @@ app.post('/api/sessions/:id/undo', async (req, res) => {
   res.json(await locked(`${req.uid}/${req.params.id}`, async () => {
     const record = await session(req.uid, req.params.id); const previous = record.undo.at(-1);
     if (!previous) throw error(409, 'There is no AI revision to undo.');
-    if (record.revision !== previous.appliedRevision) throw error(409, 'The document has manual changes after this AI revision. Undo those in the editor first.');
+    const currentText = digest(Buffer.from(JSON.stringify((await readDocx(await download(req.uid, record.path))).targets)));
+    if (currentText !== previous.appliedText) throw error(409, 'The document has manual changes after this AI revision. Undo those in the editor first.');
     await sessionRef(req.uid, req.params.id).update({ path: previous.path, revision: previous.revision, undo: record.undo.slice(0, -1), updatedAt: Date.now() });
     log('document_ai_revision_undone');
     return config(req.uid, req.params.id);

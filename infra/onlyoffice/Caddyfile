@@ -11,7 +11,14 @@
     @root path /
     respond @root "ApplyAI document service. Use /healthcheck to check readiness." 200
 
-    reverse_proxy documentserver:80 {
-        header_up X-Forwarded-Host {host}
+    @application path /studio /studio/* /api/*
+    handle @application {
+        reverse_proxy document-service:8080
+    }
+
+    handle {
+        reverse_proxy documentserver:80 {
+            header_up X-Forwarded-Host {host}
+        }
     }
 }

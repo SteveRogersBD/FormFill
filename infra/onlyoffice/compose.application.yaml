@@ -1,0 +1,32 @@
+services:
+  document-service:
+    image: applyai-documents:local
+    restart: unless-stopped
+    env_file:
+      - onlyoffice.env
+      - application.env
+    expose:
+      - "8080"
+    mem_limit: 512m
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:8080/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 20s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+  proxy:
+    depends_on:
+      document-service:
+        condition: service_healthy

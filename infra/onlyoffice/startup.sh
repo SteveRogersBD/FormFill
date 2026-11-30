@@ -79,9 +79,14 @@ PY
 chmod 600 .env onlyoffice.env
 
 echo "[applyai-docs] Pulling pinned images; the first download can take several minutes"
-docker compose config --quiet
-docker compose pull
-docker compose up -d --wait --wait-timeout 900
+compose_args=(-f compose.yaml)
+if [[ -f compose.application.yaml ]]; then
+    compose_args+=(-f compose.application.yaml)
+fi
+docker compose "${compose_args[@]}" config --quiet
+# The optional application image is built locally during deploy-application.
+docker compose "${compose_args[@]}" pull documentserver proxy
+docker compose "${compose_args[@]}" up -d --wait --wait-timeout 900
 curl --fail --silent --show-error --retry 12 --retry-all-errors --retry-delay 5 --connect-timeout 10 --max-time 30 "https://${DOCS_HOSTNAME}/healthcheck"
 echo
 echo "[applyai-docs] Ready: https://${DOCS_HOSTNAME} at $(date -Is)"
