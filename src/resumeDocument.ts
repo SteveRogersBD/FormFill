@@ -133,8 +133,9 @@ export function applyDocumentEdits(source: ResumeDocument, targets: ResumeTextTa
     const from = target.from + prefix;
     const to = target.to - suffix;
     const replacement = edit.after.slice(prefix, edit.after.length - suffix);
-    const previous = sliceInline(node.content ?? [], Math.max(0, from - 1), Math.min(text.length, from + 1)).find((item) => item.type === 'text');
-    const inserted = resumeParagraph(replacement).content?.map((item) => item.type === 'text' && previous?.marks ? { ...item, marks: previous.marks } : item) ?? [];
+    const formatSource = sliceInline(node.content ?? [], from, Math.min(text.length, from + 1)).find((item) => item.type === 'text')
+      ?? sliceInline(node.content ?? [], Math.max(0, from - 1), from).find((item) => item.type === 'text');
+    const inserted = resumeParagraph(replacement).content?.map((item) => item.type === 'text' && formatSource?.marks ? { ...item, marks: formatSource.marks } : item) ?? [];
     node.content = [...sliceInline(node.content ?? [], 0, from), ...inserted, ...sliceInline(node.content ?? [], to, text.length)];
   };
   visit(document);
