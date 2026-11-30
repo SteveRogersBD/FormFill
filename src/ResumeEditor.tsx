@@ -5,8 +5,13 @@ import { documentText } from './resumeDocument';
 import { ResumeChanges } from './ResumeChanges';
 import { useResumeEditor } from './useResumeEditor';
 import './resumeEditor.css';
+import { OfficeResumeEditor } from './OfficeResumeEditor';
 
 export function ResumeEditor({ uid }: { uid: string }) {
+  return import.meta.env.VITE_DOCUMENT_SERVICE_URL ? <OfficeResumeEditor uid={uid} /> : <LegacyResumeEditor uid={uid} />;
+}
+
+function LegacyResumeEditor({ uid }: { uid: string }) {
   const editor = useResumeEditor(uid);
   const { loaded, busy, proposal, pdf, dirty } = editor;
   const locked = Boolean(busy || proposal);
