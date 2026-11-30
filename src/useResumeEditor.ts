@@ -61,5 +61,16 @@ export function useResumeEditor(uid: string) {
     return () => { cancelled = true; };
   }, [uid, contextId]);
 
+  useEffect(() => {
+    if (!loaded) return;
+    let cancelled = false;
+    setPdf(null); setPreviewError('');
+    const timeout = setTimeout(() => {
+      const source = selected && !dirty ? getResumeAttachment(selected.pdfPath).then((attachment) => ({ bytes: base64ToBytes(attachment.data), name: resumePdfName(name) })) : generateResumePdf(draft, name);
+      void source.then((result) => { if (!cancelled) setPdf(result); }).catch((reason) => { if (!cancelled) setPreviewError(reason instanceof Error ? reason.message : 'Could not create the resume PDF.'); });
+    }, 350);
+    return () => { cancelled = true; clearTimeout(timeout); };
+  }, [draft, name, selected, dirty, loaded]);
+
   return { library, selectedId, draft, name, context, job, instruction, allowCloud, proposal, history, pdf, loaded, busy, error, notice, previewError, dirty, selected, setName, setJob, setInstruction, setAllowCloud, setProposal };
 }
