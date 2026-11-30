@@ -156,5 +156,12 @@ export function useResumeEditor(uid: string) {
     finally { setBusy(''); }
   };
 
+  const download = () => {
+    if (!pdf || busy || proposal) return;
+    const url = URL.createObjectURL(new Blob([pdf.bytes], { type: 'application/pdf' }));
+    const link = document.createElement('a'); link.href = url; link.download = resumePdfName(name); link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 30_000);
+  };
+
   return { library, selectedId, draft, name, context, job, instruction, allowCloud, proposal, history, pdf, loaded, busy, error, notice, previewError, dirty, selected, setName, setJob, setInstruction, setAllowCloud, setProposal };
 }
