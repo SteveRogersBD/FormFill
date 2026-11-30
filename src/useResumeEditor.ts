@@ -154,15 +154,16 @@ export function useResumeEditor(uid: string) {
 
   const autoEdit = async () => {
     if (busy || !allowCloud) return;
+    if (aiScope === 'selection' && !selection.length) { setError('Select text in the resume before asking AI to edit the selection.'); return; }
     setBusy('Preparing AI changes…'); setError(''); setNotice(''); setProposal(null);
-    try { setProposal(await tailorResume(draft, job, instruction)); }
+    try { setProposal(await tailorResume(document, job, instruction, aiScope === 'selection' ? selection : undefined)); }
     catch (reason) { setError(reason instanceof Error ? reason.message : 'AI could not edit this resume. Your draft is unchanged.'); }
     finally { setBusy(''); }
   };
 
   const acceptProposal = () => {
     if (!proposal || busy) return;
-    change(proposal.profile); setNotice('AI changes accepted. Review the PDF, then save a version or use it for this application.');
+    change(proposal.document); setNotice('AI changes accepted in your document. Use Undo to restore the previous text.');
   };
 
   const save = async (replace = false) => {
