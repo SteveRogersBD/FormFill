@@ -1,5 +1,7 @@
 # ApplyAI prototype
 
+DOCX resume editing, version saving, reviewed AI changes and PDF export are available in [Resume studio](RESUME_EDITOR.md), backed by self-hosted ONLYOFFICE.
+
 ApplyAI is a Manifest V3 Chrome extension prototype. It stores the original PDF in Firebase Storage and the user-reviewed profile and application history in Firestore. PDF text extraction happens in the browser; extracted fields are suggestions until the user checks and saves them.
 
 ## 1. Configure Firebase
