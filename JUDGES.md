@@ -21,4 +21,6 @@ Keep career facts such as work history, skills and projects in your dashboard pr
 
 For an update, replace the files in the same extracted folder containing `manifest.json`, then click **Reload** on ApplyAI in `chrome://extensions`. Refresh the application page before trying Autofill again so Chrome uses the updated page script.
 
+For troubleshooting, run Autofill and click **Copy diagnostic logs** in the extension panel. Share the copied text with the organizer. The last 600 events are kept for this browser session, with a run ID for each Autofill attempt. Logs identify saved-fact mappings, AI omissions/rejections, the single recovery request, and browser fill outcomes. Saved answer values, resume contents, credentials and raw AI responses are excluded.
+
 This is a private hackathon demo build containing a development App Check credential. Share it directly with judges; do not publish the ZIP or its compiled files. The organizer can revoke that credential after judging.

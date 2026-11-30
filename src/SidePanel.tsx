@@ -9,6 +9,7 @@ import { completeJobContext, hostPermissionPattern, type ApplicationScan } from 
 import { applicationFingerprint, clearWorkspace, loadWorkspace, prepareFill, saveWorkspace } from './applicationWorkspace';
 import type { AppCheckDebugDetails } from './appCheckDebug';
 import { matchQuestion } from './questions';
+import { beginDiagnosticRun, diagnostic, readDiagnosticLog } from './diagnostics';
 
 type UnansweredQuestion = { id: string; label: string; reason: string; frameId?: number };
 
@@ -81,7 +82,9 @@ async function rescanApplicationFrames(tabId: number, previous: ApplicationScan)
 
 async function understandApplication(tabId: number, application: ApplicationScan, allowCloud: boolean, progress: (text: string) => void) {
   const { extractApplication } = await import('./applicationExtraction');
+  diagnostic('application_capture_ready', { fieldCount: application.fields.length, frames: application.captures?.map((capture) => ({ frameId: capture.frameId, fields: capture.fields.length, textLength: capture.text.length })) });
   const extracted = await extractApplication(application, allowCloud, progress);
+  diagnostic('application_extracted', { fields: extracted.fields.map((field) => ({ fieldId: field.id, sourceIds: field.sourceIds, label: field.label, type: field.type, required: field.required, optionCount: field.options.length })), hasJobDescription: Boolean(extracted.description?.trim()) });
   for (const frameId of new Set(extracted.fields.map((field) => field.frameId ?? 0))) {
     const expected = extracted.fields.filter((field) => (field.frameId ?? 0) === frameId);
     const response = await chrome.tabs.sendMessage(tabId, { type: 'APPLYAI_APPLY_EXTRACTION', fields: expected.map((field) => ({ ...field, id: field.frameFieldId ?? field.id })) }, { frameId }) as { fields?: ApplicationScan['fields'] };
@@ -132,6 +135,8 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
   const [restored, setRestored] = useState(false);
   const [stale, setStale] = useState(false);
   const [debugSetup, setDebugSetup] = useState<Omit<AppCheckDebugDetails, 'token'> | null>(null);
+  const [diagnosticStatus, setDiagnosticStatus] = useState('');
+  const [diagnosticFallback, setDiagnosticFallback] = useState('');
   const [debugTokenFallback, setDebugTokenFallback] = useState('');
   const editedFields = useRef(new Set<string>());
   const operation = useRef(0);
@@ -219,6 +224,8 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
   };
 
   const autofill = async () => {
+    beginDiagnosticRun();
+    setDiagnosticStatus(''); setDiagnosticFallback('');
     const uid = user.uid;
     const token = ++operation.current;
     setBusy(true); setError(''); setNotice(''); setFilled(false); setPaused(false);
@@ -241,6 +248,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
       const [latestProfile, latestPreferences] = await Promise.all([loadProfile(uid).catch(() => { setError('Saved profile details could not be loaded. You can still autofill using the profile facts already loaded.'); return null; }), loadPreferences(uid).catch(() => { setError('Saved standing answers could not be loaded. Available profile facts can still be used.'); return null; })]);
       const currentProfile = latestProfile ?? profile;
       const currentPreferences = latestPreferences ?? preferences;
+      diagnostic('saved_context_loaded', { profileLoaded: Boolean(latestProfile), preferencesLoaded: Boolean(latestPreferences), populatedProfileKeys: Object.entries(currentProfile).filter(([, value]) => (typeof value === 'string' && value.trim()) || (Array.isArray(value) && value.length)).map(([key]) => key), populatedPreferenceKeys: Object.entries(currentPreferences).filter(([, value]) => typeof value === 'string' && value.trim()).map(([key]) => key), hasResume: Boolean(currentProfile.resumePath), eeoSharingEnabled: currentPreferences.eeoOptIn });
       setProfile(currentProfile); setPreferences(currentPreferences);
       let application = await completeJobContext(attempt.scan);
       application = await understandApplication(tab.id, application, cloudConsent, setNotice);
@@ -268,7 +276,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
       if (!analyzed || token !== operation.current || owner.current !== uid) return;
       const answerValues = Object.fromEntries(analyzed.entries.map((entry) => [entry.fieldId, entry.value]));
       await fillApplication(tab.id, application, analyzed, answerValues, currentProfile, currentPreferences, token, uid);
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not autofill this page. Try again.'); }
+    } catch (reason) { diagnostic('autofill_aborted', { errorType: reason instanceof Error ? reason.name : 'UnknownError', stage: 'scan_plan_or_fill' }); setError(reason instanceof Error ? reason.message : 'Could not autofill this page. Try again.'); }
     finally { setBusy(false); }
   };
 
@@ -278,6 +286,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     const before = await rescanApplicationFrames(tabId, application);
     if (token !== operation.current || owner.current !== uid) return;
     const prepared = prepareFill(application, before, applicationPlan, answerValues, {});
+    diagnostic('fill_prepared', { pass: pass + 1, targets: prepared.targets.map(({ field, originalId }) => ({ fieldId: originalId, controlId: field.id, type: field.type })), skipped: prepared.skipped });
     const valuesByFrame = new Map<number, Record<string, string>>();
     const originalIds = new Map<string, string>();
     for (const { field, originalId, value } of prepared.targets) {
@@ -325,6 +334,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     const failedCount = results.reduce((total, { result }) => total + (result.failed?.length ?? 0), 0);
     const transportErrors = results.map(({ transportError }) => transportError).filter(Boolean);
     const after = await rescanApplicationFrames(tabId, before);
+    diagnostic('fill_results', { pass: pass + 1, filled: filledCount, failed: results.flatMap(({ frameId, result }) => (result.failed ?? []).map((fieldId) => ({ frameId, fieldId }))), transportFailures: transportErrors.length });
     const revealed = after.fields.some((field) => !before.fields.some((original) => original.id === field.id));
     if (revealed && pass < 2 && !results.some(({ result }) => 'stopped' in result && result.stopped) && token === operation.current && owner.current === uid) {
       setNotice('New questions appeared. Preparing their answers…');
@@ -355,6 +365,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
       return { ...field, reason };
     });
     const markings = await markUnansweredOnPage(tabId, after.fields, unresolved);
+    diagnostic('autofill_complete', { pass: pass + 1, filled: filledCount, unresolved: unresolved.map((field) => ({ fieldId: field.id, label: field.label, required: field.required, stage: outcomeMap[field.id] === 'failed' ? 'browser_verification' : outcomeMap[field.id] === 'skipped' ? 'control_matching' : 'planning_or_manual' })) });
     setUnanswered(markings.fields);
     const changed = applicationFingerprint(after) !== applicationFingerprint(before);
     setStale(changed);
@@ -404,6 +415,18 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
       setNotice(await checkAIConnection());
     } catch (reason) { setNotice(''); setError(reason instanceof Error ? reason.message : 'Could not check the AI connection.'); }
     finally { setBusy(false); }
+  };
+
+  const copyDiagnostics = async () => {
+    const log = await readDiagnosticLog();
+    try {
+      await navigator.clipboard.writeText(log);
+      setDiagnosticStatus('Diagnostic logs copied. Paste them into this chat.');
+      setDiagnosticFallback('');
+    } catch {
+      setDiagnosticFallback(log);
+      setDiagnosticStatus('Select and copy the diagnostic log below.');
+    }
   };
 
   const copyDebugToken = async () => {
@@ -494,6 +517,10 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
       {import.meta.env.VITE_FIREBASE_APPCHECK_DEBUG === 'true' && <button className="button secondary wide" disabled={busy} onClick={copyDebugToken}>Copy App Check debug token</button>}
       {debugSetup && <div className="notice info compact-notice"><p className="field-hint">Register this token under project <strong>{debugSetup.projectId}</strong>, web app <strong>{debugSetup.appId}</strong>.</p><a href={debugSetup.consoleUrl} target="_blank" rel="noreferrer">Open this app’s App Check settings</a>{debugTokenFallback && <label className="form-field"><span>Extension debug token — paste into Firebase</span><input readOnly value={debugTokenFallback} onFocus={(event) => event.target.select()} /></label>}</div>}
       <button className="button secondary wide" disabled={busy} onClick={checkConnection}>Check AI Connection</button>
+      <button className="button secondary wide" disabled={busy} onClick={copyDiagnostics}>Copy diagnostic logs</button>
+      <p className="field-hint">Logs contain question labels and processing events, without saved answer values, resume contents or credentials.</p>
+      {diagnosticStatus && <p className="field-hint" role="status">{diagnosticStatus}</p>}
+      {diagnosticFallback && <textarea aria-label="Diagnostic logs" readOnly rows={8} value={diagnosticFallback} onFocus={(event) => event.target.select()} />}
     </div>
     <label className="cloud-consent"><input type="checkbox" checked={showSteps} disabled={busy} onChange={(event) => setShowSteps(event.target.checked)} /> Show steps — watch each answer being filled</label>
     {busy && showSteps && scan && <div><button className="button secondary" onClick={() => { void controlSteps(paused ? 'resume' : 'pause'); }}>{paused ? 'Resume' : 'Pause'}</button><button className="button secondary" onClick={() => { void controlSteps('stop'); }}>Stop</button></div>}
