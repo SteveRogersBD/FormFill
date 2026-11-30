@@ -33,5 +33,33 @@ export function useResumeEditor(uid: string) {
   const state = useRef({ busy, dirty, context });
   state.current = { busy, dirty, context };
 
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const profile = await loadProfile(uid) ?? emptyProfile();
+      await preserveUploadedResume(uid, profile);
+      const [saved, jobContext] = await Promise.all([loadResumeLibrary(uid), contextId ? loadResumeContext(uid, contextId) : null]);
+      const version = saved.versions.find((item) => item.id === saved.defaultId) ?? saved.versions[0];
+      let content = version?.profile ?? profile;
+      let title = version?.name ?? 'My resume';
+      let selected = version?.id ?? '';
+      if (contextId) {
+        const key = `applyAiResumeDraft:${contextId}`;
+        const restored = (await chrome.storage.session.get(key))[key];
+        const parsed = resumeProfileSchema.safeParse(restored?.profile);
+        if (restored?.uid === uid && parsed.success && (restored.selectedId === '' || saved.versions.some((item) => item.id === restored.selectedId))) {
+          content = parsed.data; selected = restored.selectedId;
+          title = typeof restored.name === 'string' ? restored.name.slice(0, 120) : title;
+        }
+      }
+      if (cancelled) return;
+      setLibrary(saved); setSelectedId(selected); setDraft(content); setBaseline(saved.versions.find((item) => item.id === selected)?.profile ?? profile); setName(title); setContext(jobContext);
+      setJob({ company: jobContext?.company ?? '', role: jobContext?.role ?? '', description: jobContext?.description ?? '' });
+      setLoaded(true);
+      diagnostic('resume_editor_loaded', { versions: saved.versions.length, hasJob: Boolean(jobContext) });
+    })().catch((reason) => { if (!cancelled) setError(reason instanceof Error ? reason.message : 'Could not load your resumes.'); });
+    return () => { cancelled = true; };
+  }, [uid, contextId]);
+
   return { library, selectedId, draft, name, context, job, instruction, allowCloud, proposal, history, pdf, loaded, busy, error, notice, previewError, dirty, selected, setName, setJob, setInstruction, setAllowCloud, setProposal };
 }
