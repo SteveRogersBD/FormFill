@@ -1,0 +1,63 @@
+name: applyai-docs
+
+services:
+  documentserver:
+    image: ${ONLYOFFICE_IMAGE:?Set ONLYOFFICE_IMAGE}
+    restart: unless-stopped
+    env_file: onlyoffice.env
+    environment:
+      JWT_ENABLED: "true"
+      JWT_HEADER: Authorization
+      JWT_IN_BODY: "true"
+      ALLOW_PRIVATE_IP_ADDRESS: "false"
+      ALLOW_META_IP_ADDRESS: "false"
+    expose:
+      - "80"
+    shm_size: 256mb
+    mem_limit: 6g
+    volumes:
+      - docs_data:/var/www/onlyoffice/Data
+      - docs_lib:/var/lib/onlyoffice
+      - docs_db:/var/lib/postgresql
+      - docs_logs:/var/log/onlyoffice
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://localhost/healthcheck"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 180s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  proxy:
+    image: ${CADDY_IMAGE:?Set CADDY_IMAGE}
+    restart: unless-stopped
+    environment:
+      DOCS_HOSTNAME: ${DOCS_HOSTNAME:?Set DOCS_HOSTNAME}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      documentserver:
+        condition: service_healthy
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  docs_data:
+  docs_lib:
+  docs_db:
+  docs_logs:
+  caddy_data:
+  caddy_config:
