@@ -116,11 +116,6 @@ export function useResumeEditor(uid: string) {
     setPdf(null); setDocument(next); setProposal(null); setNotice('');
   };
 
-  const undo = () => {
-    if (busy) return;
-    documentEditor.current?.undo(); setProposal(null);
-  };
-
   const importPdf = async (file: File) => {
     if (busy || (dirty && !window.confirm('Import another PDF and discard the current unsaved edits?'))) return;
     if (!file.size || file.size > 10 * 1024 * 1024 || !/\.pdf$/i.test(file.name)) { setError('Choose a nonempty PDF up to 10 MB.'); return; }
@@ -231,5 +226,5 @@ export function useResumeEditor(uid: string) {
     finally { setBusy(''); }
   };
 
-  return { library, selectedId, document, name, context, job, instruction, allowCloud, proposal, pdf, loaded, busy, error, notice, dirty, selected, importedPdf, documentReady, selection, aiScope, setAiScope, setSelection, onDocumentReady, setName, setJob, setInstruction, setAllowCloud, setProposal, chooseVersion, change, undo, autoEdit, acceptProposal, save, makeDefault, download, preview, closePreview: () => setPdf(null), useForApplication, close, importPdf, readPdfWithAI };
+  return { library, selectedId, document, name, context, job, instruction, allowCloud, proposal, pdf, loaded, busy, error, notice, dirty, selected, importedPdf, documentReady, selection, aiScope, setAiScope, setSelection, onDocumentReady, setName, setJob, setInstruction, setAllowCloud, setProposal, chooseVersion, change, autoEdit, acceptProposal, save, makeDefault, download, preview, closePreview: () => setPdf(null), useForApplication, close, importPdf, readPdfWithAI };
 }
