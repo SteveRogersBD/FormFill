@@ -45,3 +45,52 @@ function measureDocument(root: HTMLElement): TextGlyph[] {
   }
   return glyphs;
 }
+
+export async function exportResumeDocumentPdf(root: HTMLElement, name: string): Promise<ResumePdf> {
+  await document.fonts.ready;
+  const glyphs = measureDocument(root);
+  if (!glyphs.length) throw new Error('Write some resume content before creating a PDF.');
+  const pdf = await PDFDocument.create(); pdf.registerFontkit(fontkit);
+  const fonts = new Map<string, PDFFont>();
+  const variants = [regularUrl, boldUrl, italicUrl, boldItalicUrl];
+  for (const glyph of glyphs) {
+    const variant = (glyph.bold ? 1 : 0) + (glyph.italic ? 2 : 0);
+    const family = /Times New Roman/i.test(glyph.family) ? 'serif' : /Courier New/i.test(glyph.family) ? 'mono' : 'sans';
+    const key = `${family}-${variant}`;
+    if (fonts.has(key)) continue;
+    if (family === 'sans') {
+      const response = await fetch(variants[variant]);
+      if (!response.ok) throw new Error('The resume font could not load. Reload the extension and retry.');
+      fonts.set(key, await pdf.embedFont(await response.arrayBuffer(), { subset: true }));
+    } else {
+      const standard = family === 'serif'
+        ? [StandardFonts.TimesRoman, StandardFonts.TimesRomanBold, StandardFonts.TimesRomanItalic, StandardFonts.TimesRomanBoldItalic]
+        : [StandardFonts.Courier, StandardFonts.CourierBold, StandardFonts.CourierOblique, StandardFonts.CourierBoldOblique];
+      fonts.set(key, await pdf.embedFont(standard[variant]));
+    }
+  }
+  let shift = 0;
+  const lines = [...new Set(glyphs.map((glyph) => Math.round(glyph.y * 10) / 10))].sort((a, b) => a - b);
+  const lineShifts = new Map<number, number>();
+  for (const line of lines) {
+    const height = Math.max(...glyphs.filter((glyph) => Math.abs(glyph.y - line) < 0.11).map((glyph) => glyph.height));
+    const y = line + shift;
+    const page = Math.floor(y / RESUME_PAGE_STRIDE);
+    if (y + height > page * RESUME_PAGE_STRIDE + RESUME_PAGE_HEIGHT - RESUME_PAGE_MARGIN) shift += (page + 1) * RESUME_PAGE_STRIDE + RESUME_PAGE_MARGIN - y;
+    lineShifts.set(line, shift);
+  }
+  for (const glyph of glyphs) {
+    const y = glyph.y + (lineShifts.get(Math.round(glyph.y * 10) / 10) ?? 0);
+    const pageIndex = Math.floor(y / RESUME_PAGE_STRIDE);
+    while (pdf.getPageCount() <= pageIndex) pdf.addPage([RESUME_PAGE_WIDTH * 0.75, RESUME_PAGE_HEIGHT * 0.75]);
+    const page = pdf.getPage(pageIndex);
+    const family = /Times New Roman/i.test(glyph.family) ? 'serif' : /Courier New/i.test(glyph.family) ? 'mono' : 'sans';
+    const font = fonts.get(`${family}-${(glyph.bold ? 1 : 0) + (glyph.italic ? 2 : 0)}`)!;
+    const baseline = (RESUME_PAGE_HEIGHT - (glyph.baseline + y - glyph.y - pageIndex * RESUME_PAGE_STRIDE)) * 0.75;
+    try { page.drawText(glyph.text, { x: glyph.x * 0.75, y: baseline, size: glyph.size * 0.75, font, color: rgb(0.1, 0.13, 0.16) }); }
+    catch { throw new Error('A character cannot be exported with the selected font. Select that text and choose Arial, or replace the character.'); }
+    if (glyph.underline) page.drawLine({ start: { x: glyph.x * 0.75, y: baseline - 1 }, end: { x: (glyph.x + font.widthOfTextAtSize(glyph.text, glyph.size)) * 0.75, y: baseline - 1 }, thickness: 0.5 });
+  }
+  pdf.setTitle(name); pdf.setProducer('ApplyAI Resume studio');
+  return { bytes: await pdf.save(), name: resumePdfName(name) };
+}
