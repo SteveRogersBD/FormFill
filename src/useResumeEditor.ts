@@ -45,9 +45,9 @@ export function useResumeEditor(uid: string) {
       let selected = version?.id ?? '';
       if (contextId) {
         const key = `applyAiResumeDraft:${contextId}`;
-        const restored = (await chrome.storage.session.get(key))[key];
+        const restored = (await chrome.storage.session.get(key))[key] as { uid?: unknown; profile?: unknown; selectedId?: unknown; name?: unknown } | undefined;
         const parsed = resumeProfileSchema.safeParse(restored?.profile);
-        if (restored?.uid === uid && parsed.success && (restored.selectedId === '' || saved.versions.some((item) => item.id === restored.selectedId))) {
+        if (restored?.uid === uid && parsed.success && typeof restored.selectedId === 'string' && (restored.selectedId === '' || saved.versions.some((item) => item.id === restored.selectedId))) {
           content = parsed.data; selected = restored.selectedId;
           title = typeof restored.name === 'string' ? restored.name.slice(0, 120) : title;
         }
