@@ -128,10 +128,11 @@ export function useResumeEditor(uid: string) {
     setBusy('Reading PDF…'); setError(''); setNotice('');
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
-      const { extractProfile } = await import('./resumeParser');
-      const content = await extractProfile(file);
-      setSelectedId(''); setDraft(content); setBaseline(emptyProfile()); setName(file.name.replace(/\.pdf$/i, '').slice(0, 120)); setProposal(null); setHistory([]); setImportedPdf({ profile: content, pdf: { bytes, name: file.name } });
-      setNotice('PDF imported locally. Review the editable fields; use Read PDF with AI if the local import missed information. Save a new version to keep this resume.');
+      const { extractResumeText, extractProfileFromText } = await import('./resumeParser');
+      const text = await extractResumeText(bytes.slice().buffer);
+      const content = extractProfileFromText(text);
+      setSelectedId(''); setDraft(content); setDocument(documentFromText(text)); setBaseline(documentFromProfile(emptyProfile())); setName(file.name.replace(/\.pdf$/i, '').slice(0, 120)); setProposal(null); setSelection([]); setImportedPdf({ profile: content, pdf: { bytes, name: file.name } });
+      setNotice('PDF text imported locally. Click directly on the resume to edit text and formatting, then save a version to keep it.');
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not import this PDF.'); }
     finally { setBusy(''); }
   };
@@ -145,8 +146,8 @@ export function useResumeEditor(uid: string) {
       const { extractResumeText } = await import('./resumeParser');
       const { extractResumeWithAI } = await import('./ai');
       const result = await extractResumeWithAI(await extractResumeText(bytes.slice().buffer), true);
-      change({ ...result.profile, resumePath: draft.resumePath });
-      setNotice('PDF content read with AI. Review every field against the original before tailoring or saving. Your original saved version is unchanged.');
+      setDraft({ ...result.profile, resumePath: draft.resumePath }); change(documentFromProfile(result.profile));
+      setNotice('AI organized the original PDF into an editable document. Review all text before saving; your original saved version is unchanged.');
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not read the PDF with AI. Your draft is unchanged.'); }
     finally { setBusy(''); }
   };
