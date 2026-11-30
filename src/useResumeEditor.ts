@@ -191,11 +191,16 @@ export function useResumeEditor(uid: string) {
     finally { setBusy(''); }
   };
 
-  const download = () => {
-    if (!pdf || busy || proposal) return;
-    const url = URL.createObjectURL(new Blob([pdf.bytes], { type: 'application/pdf' }));
-    const link = document.createElement('a'); link.href = url; link.download = resumePdfName(name); link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 30_000);
+  const download = async () => {
+    if (!documentEditor.current || busy || proposal) return;
+    setBusy('Creating PDF…'); setError('');
+    try {
+      const pdf = await documentEditor.current.exportPdf(name);
+      const url = URL.createObjectURL(new Blob([pdf.bytes], { type: 'application/pdf' }));
+      const link = window.document.createElement('a'); link.href = url; link.download = resumePdfName(name); link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not export the document.'); }
+    finally { setBusy(''); }
   };
 
   const useForApplication = async () => {
