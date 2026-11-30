@@ -104,5 +104,9 @@ export function useResumeEditor(uid: string) {
     setSelectedId(id); setDraft(version.profile); setBaseline(version.profile); setName(version.name); setProposal(null); setHistory([]); setError(''); setNotice('');
   };
 
+  const change = (next: ResumeProfile) => {
+    setHistory((current) => [...current.slice(-19), draft]); setDraft(next); setProposal(null); setNotice('');
+  };
+
   return { library, selectedId, draft, name, context, job, instruction, allowCloud, proposal, history, pdf, loaded, busy, error, notice, previewError, dirty, selected, setName, setJob, setInstruction, setAllowCloud, setProposal };
 }
