@@ -4,7 +4,7 @@ import { cloudResumeSchema, withTimeout } from './ai';
 import { firebaseAppCheckReady, getFirebaseAI, verifyAppCheck } from './firebase';
 import { aiSetupError } from './plannerModel';
 import { diagnostic } from './diagnostics';
-import { applyDocumentEdits, documentTargets, type ResumeDocument, type ResumeTextEdit, type ResumeTextTarget } from './resumeDocument';
+import { applyDocumentEdits, documentTargets, resumeParagraph, type ResumeDocument, type ResumeTextEdit, type ResumeTextTarget } from './resumeDocument';
 
 const tailoringSchema = z.object({
   explanation: z.string().max(4000),
@@ -12,6 +12,15 @@ const tailoringSchema = z.object({
 }).strict();
 
 export interface ResumeProposal { document: ResumeDocument; explanation: string; edits: ResumeTextEdit[]; }
+
+export async function tailorOfficeResume(targets: { id: string; text: string }[], job: { company: string; role: string; description: string }, instruction: string): Promise<{ explanation: string; edits: ResumeTextEdit[] }> {
+  // This temporary text representation is for the existing Gemini planner only.
+  // The actual DOCX and its formatting stay on the document service.
+  const source: ResumeDocument = { type: 'doc', content: targets.map((target) => resumeParagraph(target.text)) };
+  const proposal = await tailorResume(source, job, `${instruction}\nPreserve each paragraph's tabs and explicit line breaks in their original order. Do not merge or split paragraphs.`);
+  const ids = new Map(documentTargets(source).map((target, index) => [target.id, targets[index].id]));
+  return { explanation: proposal.explanation, edits: proposal.edits.map((edit) => ({ ...edit, id: ids.get(edit.id)! })) };
+}
 
 export function validateResumeProposal(source: ResumeDocument, targets: ResumeTextTarget[], raw: unknown): ResumeProposal {
   const proposal = tailoringSchema.parse(raw);
