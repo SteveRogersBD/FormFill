@@ -24,3 +24,21 @@ export async function loadResumeLibrary(uid: string): Promise<ResumeLibrary> {
   const versions = records.docs.map((record) => ({ id: record.id, ...versionSchema.parse(record.data()) })).sort((a, b) => b.updatedAt - a.updatedAt);
   return { versions, defaultId: typeof settings.data()?.defaultId === 'string' ? settings.data()!.defaultId : '' };
 }
+
+export async function preserveUploadedResume(uid: string, profile: ResumeProfile): Promise<void> {
+  if (!profile.resumePath) return;
+  const { db } = await getFirebaseServices();
+  const { collection, doc, getDocs, query, where, runTransaction } = await import('firebase/firestore');
+  const existing = await getDocs(query(collection(db, 'users', uid, 'resumes'), where('pdfPath', '==', profile.resumePath)));
+  if (!existing.empty) return;
+  const id = `import-${encodeURIComponent(profile.resumePath.split('/').pop()!).slice(0, 300)}`;
+  const record = doc(db, 'users', uid, 'resumes', id);
+  const settings = doc(db, 'users', uid, 'resumeSettings', 'current');
+  await runTransaction(db, async (transaction) => {
+    const [saved, config] = await Promise.all([transaction.get(record), transaction.get(settings)]);
+    if (saved.exists()) return;
+    const time = profile.updatedAt ?? Date.now();
+    transaction.set(record, versionSchema.parse({ name: 'Uploaded resume', profile, pdfPath: profile.resumePath, createdAt: time, updatedAt: time }));
+    if (!config.exists()) transaction.set(settings, { defaultId: id });
+  });
+}
