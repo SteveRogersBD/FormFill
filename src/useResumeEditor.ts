@@ -46,7 +46,11 @@ export function useResumeEditor(uid: string) {
       const [saved, jobContext] = await Promise.all([loadResumeLibrary(uid), contextId ? loadResumeContext(uid, contextId) : null]);
       const version = saved.versions.find((item) => item.id === saved.defaultId) ?? saved.versions[0];
       let content = version?.profile ?? profile;
-      let editable = version ? await loadResumeDocument(version) : documentFromProfile(profile);
+      let conversionWarning = '';
+      let editable = version ? await loadResumeDocument(version).catch(() => {
+        conversionWarning = 'The original PDF could not be converted to editable text. This document starts from the saved resume profile; review it and add any missing content manually, or import a text-based PDF.';
+        return documentFromProfile(version.profile);
+      }) : documentFromProfile(profile);
       let originalDocument = editable;
       let title = version?.name ?? 'My resume';
       let selected = version?.id ?? '';
@@ -66,6 +70,7 @@ export function useResumeEditor(uid: string) {
       setLibrary(saved); setSelectedId(selected); setDraft(content); setDocument(editable); setBaseline(selected ? originalDocument : documentFromProfile(profile)); setName(title); setContext(jobContext);
       setJob({ company: jobContext?.company ?? '', role: jobContext?.role ?? '', description: jobContext?.description ?? '' });
       setLoaded(true);
+      if (conversionWarning) setError(conversionWarning);
       diagnostic('resume_editor_loaded', { versions: saved.versions.length, hasJob: Boolean(jobContext) });
     })().catch((reason) => { if (!cancelled) setError(reason instanceof Error ? reason.message : 'Could not load your resumes.'); });
     return () => { cancelled = true; };
