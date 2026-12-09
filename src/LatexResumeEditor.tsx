@@ -108,11 +108,13 @@ export function LatexResumeEditor({ uid }: { uid: string }) {
       </section>
       <section className="latex-pane latex-pdf" aria-label="Compiled resume">
         <header>
-          <span role="status">{preview.compiling ? 'Compiling…' : preview.current ? 'Preview up to date' : 'Waiting for preview'}</span>
+          <span role="status">
+            {preview.compiling ? 'Compiling…' : preview.error ? 'Preview failed' : preview.current ? 'Preview up to date' : draft.source.trim() ? 'Waiting to compile…' : 'Enter LaTeX to preview'}
+          </span>
           <button className="button secondary" disabled={!draft.source.trim() || preview.compiling} onClick={preview.recompile}>Recompile</button>
         </header>
         {preview.error && <p className="notice error" role="alert">{preview.error}{preview.bytes && ' Showing the last successful preview.'}</p>}
-        <ResumePreview bytes={preview.bytes} />
+        {preview.bytes && <ResumePreview bytes={preview.bytes} />}
       </section>
     </div>
     <footer className="resume-studio-footer">
