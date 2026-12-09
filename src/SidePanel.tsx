@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { savedPlan, type PlannerResult } from './planner';
+import { savedPlan, type PlanEntry, type PlannerInput, type PlannerResult } from './planner';
+import type { DetectedField } from './fields';
+import { needsExtraction } from './applicationExtraction';
 import type { User } from 'firebase/auth';
 import { listApplications, loadPreferences, loadProfile, saveApplication, updateApplication, type ApplicationRecord } from './data';
 import { emptyProfile, type ResumeProfile } from './profile';
@@ -14,6 +16,42 @@ import { JobChat, type JobChatContext } from './JobChat';
 import { ProfileLinkShortcuts } from './ProfileLinkShortcuts';
 
 type UnansweredQuestion = { id: string; label: string; reason: string; frameId?: number };
+type SingleFillResponse = {
+  filled: number;
+  failed?: string[];
+  stopped?: boolean;
+  skipped?: boolean;
+  reason?: string;
+  outcomes?: Record<string, 'verified' | 'failed' | 'skipped'>;
+};
+
+async function dispatchSingleFill(
+  tabId: number,
+  field: DetectedField,
+  value: string,
+  showSteps: boolean,
+  resume?: { fieldId: string; data: string; name: string },
+): Promise<{ response: SingleFillResponse; transportError: string }> {
+  const frameId = field.frameId ?? 0;
+  const localId = field.frameFieldId ?? field.id;
+  try {
+    const response = await chrome.tabs.sendMessage(tabId, {
+      type: 'APPLYAI_FILL_FIELD',
+      fieldId: localId,
+      value,
+      expectedCurrentValue: field.currentValue ?? '',
+      showSteps,
+      resume,
+    }, { frameId }) as SingleFillResponse | undefined;
+    if (!response || typeof response.filled !== 'number') throw new Error('The application script returned no fill result.');
+    return { response, transportError: '' };
+  } catch (reason) {
+    return {
+      response: { filled: 0, failed: [localId], outcomes: { [localId]: 'failed' } },
+      transportError: reason instanceof Error ? reason.message : 'Could not send answers to an application frame.',
+    };
+  }
+}
 
 async function getActiveApplicationTab() {
   const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
