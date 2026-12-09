@@ -11,6 +11,7 @@ import type { OfficeDocumentHandle } from './OfficeDocumentEditor';
 import { bytesToBase64 } from './binary';
 import { resumePdfName, type ResumePdf } from './resumePdf';
 import { diagnostic } from './diagnostics';
+import { readApplicationJob } from './applicationPage';
 
 interface Proposal { explanation: string; edits: ResumeTextEdit[]; sourceText: string; }
 export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'resume') {
@@ -189,8 +190,9 @@ export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'r
   };
   const autoEdit = () => run('Preparing AI changes…', async () => {
     if (!allowCloud) return;
-    const source = await snapshot();
-    const result = await tailorOfficeResume(source.targets, job, instruction);
+    const [source, currentJob] = await Promise.all([snapshot(), context ? readApplicationJob(context.tabId, context.url) : job]);
+    setJob(currentJob);
+    const result = await tailorOfficeResume(source.targets, currentJob, instruction);
     setProposal({ ...result, sourceText: JSON.stringify(source.targets) }); diagnostic('office_ai_proposed', { edits: result.edits.length });
   });
 
@@ -201,8 +203,12 @@ export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'r
     setError('');
     setProposal(null);
     try {
-      const [source, profile] = await Promise.all([snapshot(), loadProfile(uid)]);
-      const result = await tailorOfficeResume(source.targets, job, instruction.trim(), profile ?? emptyProfile());
+      const [source, profile, currentJob] = await Promise.all([
+        snapshot(), loadProfile(uid), context ? readApplicationJob(context.tabId, context.url) : job,
+      ]);
+      if (!mounted.current || current.current.session?.id !== session.id) return;
+      setJob(currentJob);
+      const result = await tailorOfficeResume(source.targets, currentJob, instruction.trim(), profile ?? emptyProfile());
       if (mounted.current && current.current.session?.id === session.id) {
         setProposal({ ...result, sourceText: JSON.stringify(source.targets) });
       }
@@ -267,5 +273,5 @@ export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'r
     }
     setNotice('PDF attached. Save a named version separately to keep this draft in your library.'); diagnostic('office_resume_attached', { bytes: bytes.length });
   });
-  return { library, libraryError, refreshLibrary, session, generation, selectedId, selected, name, job, context, instruction, allowCloud, proposal, loaded, ready, busy, error, notice, dirty, pdf, confirmation, editorRef, setName, setJob, setInstruction, setAllowCloud, setReady, setError, setProposal, resolveConfirmation, chooseVersion, importFile, autoEdit, editLetterWithAi, generatingLetter, acceptProposal, undoAi, save, makeDefault, retryEditor, download, preview, closePreview: () => setPdf(null), useForApplication, close, changed: () => { setContentDirty(true); setChanges((count) => count + 1); setNotice(''); } };
+  return { library, libraryError, refreshLibrary, session, generation, selectedId, selected, name, job, context, instruction, allowCloud, proposal, loaded, ready, busy, error, notice, dirty, pdf, confirmation, editorRef, setName, setInstruction, setAllowCloud, setReady, setError, setProposal, resolveConfirmation, chooseVersion, importFile, autoEdit, editLetterWithAi, generatingLetter, acceptProposal, undoAi, save, makeDefault, retryEditor, download, preview, closePreview: () => setPdf(null), useForApplication, close, changed: () => { setContentDirty(true); setChanges((count) => count + 1); setNotice(''); } };
 }
