@@ -55,13 +55,22 @@ export async function preserveUploadedResume(uid: string, profile: ResumeProfile
   });
 }
 
-export async function saveResumeVersion(uid: string, input: { name: string; profile: ResumeProfile; document?: ResumeDocument; file: File; job?: ResumeVersion['job']; replace?: ResumeVersion; makeDefault?: boolean }): Promise<ResumeVersion> {
+export async function saveResumeVersion(uid: string, input: { name: string; profile: ResumeProfile; document?: ResumeDocument; latexSource?: string; file: File; job?: ResumeVersion['job']; replace?: ResumeVersion; makeDefault?: boolean }): Promise<ResumeVersion> {
   const { uploadResumePdf } = await import('./data');
   const { db, storage } = await getFirebaseServices();
   const { doc, runTransaction } = await import('firebase/firestore');
   const id = input.replace?.id ?? crypto.randomUUID();
   // Validate before uploading so invalid drafts cannot leave unused files behind.
-  const draft = versionSchema.parse({ name: input.name, profile: input.profile, ...(input.document ? { document: input.document } : {}), pdfPath: 'pending', createdAt: input.replace?.createdAt ?? Date.now(), updatedAt: Math.max(Date.now(), (input.replace?.updatedAt ?? 0) + 1), ...(input.job ? { job: input.job } : {}) });
+  const draft = versionSchema.parse({
+    name: input.name,
+    profile: input.profile,
+    ...(input.document ? { document: input.document } : {}),
+    ...(input.latexSource !== undefined ? { latexSource: input.latexSource } : {}),
+    pdfPath: 'pending',
+    createdAt: input.replace?.createdAt ?? Date.now(),
+    updatedAt: Math.max(Date.now(), (input.replace?.updatedAt ?? 0) + 1),
+    ...(input.job ? { job: input.job } : {}),
+  });
   if (new TextEncoder().encode(JSON.stringify(draft)).length > 900_000) throw new Error('This resume has too much text to save as one version. Shorten its content and retry.');
   const pdfPath = await uploadResumePdf(input.file, uid);
   const version = { ...draft, profile: { ...draft.profile, resumePath: pdfPath }, pdfPath };
