@@ -33,6 +33,8 @@ export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'r
   const [loaded, setLoaded] = useState(false); const [ready, setReady] = useState(false);
   const [generation, setGeneration] = useState(0);
   const [busy, setBusy] = useState(''); const [error, setError] = useState(''); const [notice, setNotice] = useState('');
+  const [libraryError, setLibraryError] = useState('');
+  const libraryRequest = useRef(0);
   const [pdf, setPdf] = useState<ResumePdf | null>(null); const [changes, setChanges] = useState(0);
   const [confirmation, setConfirmation] = useState(''); const answer = useRef<((accepted: boolean) => void) | null>(null);
   const editorRef = useRef<OfficeDocumentHandle>(null); const active = useRef(false); const mounted = useRef(true);
@@ -49,6 +51,22 @@ export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'r
     try { await work(); }
     catch (reason) { if (mounted.current) setError(reason instanceof Error ? reason.message : 'The document action failed. Your draft is preserved.'); diagnostic('office_action_failed', { action: label }); }
     finally { active.current = false; if (mounted.current) setBusy(''); }
+  };
+  const refreshLibrary = async () => {
+    const request = ++libraryRequest.current;
+    try {
+      const saved = await loadLibrary();
+      if (mounted.current && request === libraryRequest.current) {
+        setLibrary(saved);
+        setLibraryError('');
+      }
+      return saved;
+    } catch (reason) {
+      if (!isLetter) throw reason;
+      if (mounted.current && request === libraryRequest.current) setLibraryError('Couldn’t load saved cover letters.');
+      diagnostic('office_library_load_failed', { kind, status: reason instanceof Error && 'status' in reason ? reason.status : undefined });
+      return null;
+    }
   };
   const openVersion = async (version: ResumeVersion | undefined) => {
     if (isLetter) {
@@ -76,15 +94,10 @@ export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'r
         const profile = await loadProfile(uid) ?? emptyProfile();
         await preserveUploadedResume(uid, profile);
       }
-      const [saved, restored] = await Promise.all([loadLibrary().catch((reason) => {
-        if (!isLetter) throw reason;
-        if (mounted.current) setError('The saved cover letter library is unavailable. You can still generate and review text.');
-        return { versions: [], defaultId: '' } satisfies ResumeLibrary;
-      }), chrome.storage.session.get(storageKey)]);
+      const libraryTask = refreshLibrary();
+      const [saved, restored] = await Promise.all([isLetter ? null : libraryTask, chrome.storage.session.get(storageKey)]);
       const draft = restored[storageKey] as { uid?: string; sessionId?: string; selectedId?: string; name?: string; baselineRevision?: string; baselineName?: string; dirty?: boolean; letterJob?: LetterJob } | undefined;
-      const version = isLetter && jobContext
-        ? saved.versions.find((item) => item.job?.url === jobContext.url)
-        : saved.versions.find((item) => item.id === saved.defaultId) ?? saved.versions[0];
+      const version = saved?.versions.find((item) => item.id === saved.defaultId) ?? saved?.versions[0];
       let opened: OfficeSession; let restoredDraft = false;
       try {
         if (draft?.uid !== uid || !draft.sessionId) throw new Error('No draft');
@@ -93,7 +106,7 @@ export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'r
         restoredDraft = true;
       } catch { opened = await openVersion(version); }
       if (!mounted.current) return;
-      setLibrary(saved); setContext(jobContext); setJob({ company: jobContext?.company ?? '', role: jobContext?.role ?? '', description: jobContext?.description ?? '' });
+      setContext(jobContext); setJob({ company: jobContext?.company ?? '', role: jobContext?.role ?? '', description: jobContext?.description ?? '' });
       setSelectedId(restoredDraft ? draft?.selectedId ?? '' : version?.id ?? '');
       const title = opened.name;
       if (isLetter) setLetterJob(restoredDraft ? draft?.letterJob : version?.job);
@@ -101,7 +114,7 @@ export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'r
       setBaselineName(restoredDraft ? draft?.baselineName ?? title : title);
       setBaselineRevision(restoredDraft ? draft?.baselineRevision ?? opened.revision : opened.revision);
       setContentDirty(restoredDraft ? Boolean(draft?.dirty) : false); setSession(opened); setLoaded(true);
-      diagnostic('office_editor_opened', { restoredDraft, versions: saved.versions.length, hasJob: Boolean(jobContext) });
+      diagnostic('office_editor_opened', { kind, restoredDraft, hasJob: Boolean(jobContext) });
     });
     return () => { mounted.current = false; answer.current?.(false); };
   }, [uid, contextId, kind]);
@@ -199,7 +212,7 @@ export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'r
       const sourceJob = isLetter && letterJob ? letterJob : job;
       const jobUrl = isLetter ? selected?.job?.url ?? context?.url : context?.url;
       const saved = await officeRequest(`sessions/${session.id}/save`, { name, ...(replace && selected ? { replaceId: selected.id, expectedUpdatedAt: selected.updatedAt } : {}), ...(jobUrl ? { job: { company: sourceJob.company, role: sourceJob.role, url: jobUrl } } : {}) }) as { id: string };
-      setLibrary(await loadLibrary()); setSelectedId(saved.id); setBaselineRevision(source.revision); setBaselineName(name); setContentDirty(false);
+      await refreshLibrary(); setSelectedId(saved.id); setBaselineRevision(source.revision); setBaselineName(name); setContentDirty(false);
       setNotice(isLetter ? 'Cover letter saved as DOCX and PDF.' : 'DOCX and matching PDF saved. Your dashboard profile is unchanged.');
       diagnostic('office_version_saved', { kind, replaced: replace });
     });
@@ -251,5 +264,5 @@ export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'r
     }
     setNotice('PDF attached. Save a named version separately to keep this draft in your library.'); diagnostic('office_resume_attached', { bytes: bytes.length });
   });
-  return { library, session, generation, selectedId, selected, name, job, context, instruction, allowCloud, proposal, loaded, ready, busy, error, notice, dirty, pdf, confirmation, editorRef, setName, setJob, setInstruction, setAllowCloud, setReady, setError, setProposal, resolveConfirmation, chooseVersion, importFile, autoEdit, acceptProposal, undoAi, save, makeDefault, openGeneratedLetter, retryEditor, download, preview, closePreview: () => setPdf(null), useForApplication, close, changed: () => { setContentDirty(true); setChanges((count) => count + 1); setNotice(''); } };
+  return { library, libraryError, refreshLibrary, session, generation, selectedId, selected, name, job, context, instruction, allowCloud, proposal, loaded, ready, busy, error, notice, dirty, pdf, confirmation, editorRef, setName, setJob, setInstruction, setAllowCloud, setReady, setError, setProposal, resolveConfirmation, chooseVersion, importFile, autoEdit, acceptProposal, undoAi, save, makeDefault, openGeneratedLetter, retryEditor, download, preview, closePreview: () => setPdf(null), useForApplication, close, changed: () => { setContentDirty(true); setChanges((count) => count + 1); setNotice(''); } };
 }
