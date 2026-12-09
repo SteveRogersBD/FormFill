@@ -21,7 +21,7 @@ export async function officeRequest(path: string, body?: unknown, binary = false
   });
   if (!response.ok) {
     const failure = await response.json().catch(() => ({})) as { error?: string };
-    throw new Error(failure.error || `Document service request failed (${response.status}). Your draft is preserved.`);
+    throw Object.assign(new Error(failure.error || `Document service request failed (${response.status}). Your draft is preserved.`), { status: response.status });
   }
   return binary ? new Uint8Array(await response.arrayBuffer()) : response.json();
 }
