@@ -6,9 +6,22 @@ import { ResumeChanges } from './ResumeChanges';
 import { useResumeEditor } from './useResumeEditor';
 import './resumeEditor.css';
 import { OfficeResumeEditor } from './OfficeResumeEditor';
+import { LatexResumeEditor } from './LatexResumeEditor';
 
 export function ResumeEditor({ uid }: { uid: string }) {
-  return import.meta.env.VITE_DOCUMENT_SERVICE_URL ? <OfficeResumeEditor uid={uid} /> : <LegacyResumeEditor uid={uid} />;
+  if (!import.meta.env.VITE_DOCUMENT_SERVICE_URL) return <LegacyResumeEditor uid={uid} />;
+  const url = new URL(location.href);
+  const docx = url.searchParams.get('editor') === 'docx';
+  url.searchParams.delete('editor');
+  const latexUrl = url.href;
+  url.searchParams.set('editor', 'docx');
+  return <>
+    <nav className="resume-editor-nav" aria-label="Resume editor format">
+      <a href={latexUrl} aria-current={docx ? undefined : 'page'}>LaTeX resume</a>
+      <a href={url.href} aria-current={docx ? 'page' : undefined}>DOCX editor</a>
+    </nav>
+    {docx ? <OfficeResumeEditor uid={uid} /> : <LatexResumeEditor uid={uid} />}
+  </>;
 }
 
 function LegacyResumeEditor({ uid }: { uid: string }) {
