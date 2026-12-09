@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { loadProfile } from './data';
 import { emptyProfile } from './profile';
-import { loadResumeLibrary, type ResumeLibrary } from './resumeVersions';
+import { loadResumeLibrary, saveResumeVersion, setDefaultResume, type ResumeLibrary } from './resumeVersions';
 import { loadResumeContext, type ResumeEditorContext } from './resumeWorkspace';
 import starter from './resume-template.tex?raw';
 import { generateLatexResume } from './resumeLatex';
+import { resumePdfName } from './resumePdf';
 
 const initialJob = { company: '', role: '', description: '' };
 type Job = typeof initialJob;
@@ -35,6 +36,8 @@ export function useLatexResumeEditor(uid: string) {
   const [generating, setGenerating] = useState(false);
   const [generated, setGenerated] = useState('');
   const generationInFlight = useRef(false);
+  const [action, setAction] = useState('');
+  const actionInFlight = useRef(false);
   const current = useRef(draft);
   current.current = draft;
 
@@ -135,8 +138,45 @@ export function useLatexResumeEditor(uid: string) {
     }
   };
 
+  const runAction = async (label: string, operation: () => Promise<void>) => {
+    if (actionInFlight.current) return;
+    actionInFlight.current = true;
+    setAction(label);
+    setError('');
+    try {
+      await operation();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not complete this action.');
+    } finally {
+      actionInFlight.current = false;
+      setAction('');
+    }
+  };
+
+  const save = (pdf: Uint8Array) => runAction('Saving version…', async () => {
+    const { name, source, job } = current.current;
+    const version = await saveResumeVersion(uid, {
+      name,
+      latexSource: source,
+      profile,
+      file: new File([pdf], resumePdfName(name), { type: 'application/pdf' }),
+      ...(context ? { job: { company: job.company, role: job.role, url: context.url } } : {}),
+    });
+    setLibrary(await loadResumeLibrary(uid));
+    if (current.current.source === source && current.current.name === name) update({ selectedId: version.id });
+    setNotice(`Saved “${version.name}” with its LaTeX source and PDF.`);
+  });
+
+  const makeDefault = () => runAction('Updating default…', async () => {
+    const id = current.current.selectedId;
+    if (!id) return;
+    await setDefaultResume(uid, id);
+    setLibrary((previous) => ({ ...previous, defaultId: id }));
+    setNotice('The selected saved version is now the default resume.');
+  });
+
   return {
-    library, setLibrary, profile, context, draft, loaded, error, notice, setError, setNotice, update, openVersion, importTemplate,
+    library, context, draft, loaded, error, notice, update, openVersion, importTemplate, action, save, makeDefault,
     generate, generating, generated,
     loadGenerated: () => { update({ source: generated }); setGenerated(''); },
   };
