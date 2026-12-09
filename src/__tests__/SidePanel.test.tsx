@@ -46,6 +46,25 @@ beforeEach(async () => {
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe('AI side panel workflow', () => {
+  it('fills clear saved facts when AI extraction fails and leaves essays for review', async () => {
+    const fields = [
+      { id: 'email', label: 'Email address', type: 'email', options: [], selector: '#email', required: true },
+      { id: 'essay', label: 'Why do you want to join?', type: 'textarea', options: [], selector: '#essay', required: true },
+    ];
+    mocks.profile.mockResolvedValue({ ...emptyProfile(), email: 'applicant@example.com', updatedAt: 1 });
+    let filled = false;
+    mocks.message.mockImplementation(async (_tab: number, message: { type: string; fields?: unknown[] }) => {
+      if (message.type === 'APPLYAI_FILL_FIELDS') { filled = true; return { filled: 1, failed: [], outcomes: { email: 'verified' } }; }
+      if (message.type === 'APPLYAI_MARK_UNANSWERED') return { marked: true, fields: message.fields };
+      return { ...application, fields: fields.map((field) => ({ ...field, currentValue: filled && field.id === 'email' ? 'applicant@example.com' : '' })) };
+    });
+    await act(async () => button('Autofill').click());
+    expect(mocks.message).toHaveBeenCalledWith(1, expect.objectContaining({ type: 'APPLYAI_FILL_FIELDS', values: { email: 'applicant@example.com' } }), { frameId: 0 });
+    expect(mocks.plan).not.toHaveBeenCalled();
+    expect(host.textContent).toContain('Autofilled 1 field');
+    expect(host.textContent).toContain('1 unresolved question');
+  });
+
   it('answers a job chat question before Autofill and keeps the job for follow-ups', async () => {
     mocks.message.mockResolvedValue(application);
     mocks.chat.mockResolvedValue('The role matches my backend work.');
