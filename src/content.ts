@@ -528,6 +528,45 @@ function enqueueFill<T>(work: () => Promise<T>): Promise<T> {
   return next;
 }
 
+interface SingleFillRequest {
+  fieldId: string;
+  value: string;
+  expectedCurrentValue?: string;
+  showSteps?: boolean;
+  resume?: { fieldId: string; data: string; name: string };
+}
+
+function liveControlChanged(fieldId: string, elements: HTMLElement[], expectedCurrentValue?: string) {
+  if (expectedCurrentValue === undefined) return false;
+  if (!expectedCurrentValue) return currentFieldHasAnswer(fieldId);
+  const first = elements[0];
+  if (first instanceof HTMLInputElement && !['checkbox', 'radio', 'file'].includes(first.type)) return first.value !== expectedCurrentValue;
+  if (first instanceof HTMLTextAreaElement || (first instanceof HTMLSelectElement && !first.multiple)) return first.value !== expectedCurrentValue;
+  return false;
+}
+
+async function fillSingleField(request: SingleFillRequest) {
+  return enqueueFill(async () => {
+    const { fieldId, value, expectedCurrentValue, showSteps, resume } = request;
+    while (fillPaused && !fillStopped) await new Promise((resolve) => setTimeout(resolve, 100));
+    if (fillStopped) return { filled: 0, failed: [fieldId], stopped: true, skipped: true, reason: 'stopped', outcomes: { [fieldId]: 'skipped' as const } };
+    if (userEditedFields.has(fieldId)) return { filled: 0, failed: [] as string[], stopped: false, skipped: true, reason: 'user_edited', outcomes: { [fieldId]: 'skipped' as const } };
+    const elements = [...document.querySelectorAll<HTMLElement>(`[data-applyai-field="${CSS.escape(fieldId)}"]`)];
+    if (!elements.length) return { filled: 0, failed: [fieldId], stopped: false, skipped: true, reason: 'missing_control', outcomes: { [fieldId]: 'skipped' as const } };
+    if (!resume && liveControlChanged(fieldId, elements, expectedCurrentValue)) {
+      return { filled: 0, failed: [] as string[], stopped: false, skipped: true, reason: 'user_edited', outcomes: { [fieldId]: 'skipped' as const } };
+    }
+    const values = value ? { [fieldId]: value } : {};
+    const result = await fillFields(values, resume, Boolean(showSteps), false);
+    const failed = result.failed.includes(fieldId);
+    return {
+      ...result,
+      skipped: false,
+      outcomes: { [fieldId]: failed ? ('failed' as const) : ('verified' as const) },
+    };
+  });
+}
+
 async function fillFields(values: Record<string, string>, resume?: { fieldId: string; data: string; name: string }, showSteps = false, resetControls = true) {
   if (resetControls) { fillPaused = false; fillStopped = false; }
   if (showSteps && !document.getElementById('applyai-step-style')) { const style = document.createElement('style'); style.id = 'applyai-step-style'; style.textContent = '[data-applyai-filling]{outline:3px solid #43815d!important;outline-offset:4px!important}'; document.head.append(style); }
