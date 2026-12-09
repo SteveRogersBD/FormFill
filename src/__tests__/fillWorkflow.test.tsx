@@ -35,7 +35,7 @@ vi.mock('../plannerModel', async () => {
 vi.mock('../applicationExtraction', async (original) => {
   const actual = await original<typeof import('../applicationExtraction')>();
   return { ...actual, extractApplication: (scan: Parameters<typeof actual.extractApplication>[0], allow: boolean, progress: (text: string) => void) => actual.extractApplication(scan, allow, progress, async (prompt) => {
-    const data = JSON.parse(prompt.split('DATA:\n')[1]);
+    const data = JSON.parse(prompt.split('DATA:\n')[1].split('\nRETRY:')[0]);
     return { company: '', role: '', description: data.text.includes('fixture job context') ? 'Build test and automation tools using TypeScript. This is fixture job context.' : '', fields: data.candidates.map((candidate: any) => ({ sourceIds: [candidate.sourceId], label: candidate.label, required: candidate.required, description: '' })) };
   }) };
 });
@@ -46,7 +46,7 @@ beforeEach(() => {
   vi.clearAllMocks(); vi.resetModules(); modelWork.current = null; modelWork.fill = null; modelWork.appCheck = false; modelWork.sharing = true; modelWork.notionQuestions = false; modelWork.conditionalRace = false; modelWork.resume = false;
   modelWork.prepare.mockResolvedValue(true);
   modelWork.device.mockImplementation(async (prompt: string) => {
-    const data = JSON.parse(prompt.split('DATA:\n')[1]);
+    const data = JSON.parse(prompt.split('DATA:\n')[1].split('\nRETRY:')[0]);
     const answers: Record<string, [string, string]> = {
       'Full name': ['Riley Example', 'profile.fullName'], 'First name': ['Riley', 'profile.fullName'], 'Last name': ['Example', 'profile.fullName'],
       Email: ['riley@example.test', 'profile.email'], Phone: ['+15550101234', 'profile.phone'], 'Zip code': ['60601', 'profile.postalCode'], 'Please identify your race': ['Asian', 'preferences.raceEthnicity'],
@@ -171,7 +171,7 @@ describe('complete contact autofill integration', () => {
     modelWork.notionQuestions = true;
     const original = modelWork.device.getMockImplementation()!;
     modelWork.device.mockImplementation(async (prompt: string) => {
-      const data = JSON.parse(prompt.split('DATA:\n')[1]);
+      const data = JSON.parse(prompt.split('DATA:\n')[1].split('\nRETRY:')[0]);
       const result = JSON.parse(await original(prompt));
       const groups = data.fields.filter((field: any) => field.type === 'checkbox-group');
       if (groups.length) expect(groups.map((field: any) => field.options)).toEqual([['iOS', 'Android'], ['New York, NY', 'San Francisco, CA']]);
@@ -224,7 +224,7 @@ describe('complete contact autofill integration', () => {
     modelWork.appCheck = true; modelWork.prepare.mockResolvedValue(false);
     const answerBatch = modelWork.cloud.getMockImplementation()!;
     modelWork.cloud.mockImplementation(async (prompt: string) => {
-      const data = JSON.parse(prompt.split('DATA:\n')[1]);
+      const data = JSON.parse(prompt.split('DATA:\n')[1].split('\nRETRY:')[0]);
       const batch = JSON.parse(await answerBatch(prompt));
       const essay = batch.answers.find((answer: any) => data.fields.find((field: any) => field.id === answer.fieldId).label === 'Why are you interested?');
       Object.assign(essay, { kind: 'answer', keys: ['profile.skills'], draft: 'My TypeScript skills align with the role.' });
@@ -270,7 +270,7 @@ describe('complete contact autofill integration', () => {
     expect(JSON.parse(job.querySelector('output[aria-label="Accepted choice values"]')!.textContent!)).toEqual({ gender: 'Man', veteran: 'none', arrangement: 'Hybrid' });
     expect(job.querySelectorAll('[data-applyai-unanswered-note]')).toHaveLength(0);
     expect(panel.querySelector('[aria-label="Questions needing attention"]')!.textContent).toContain('Why are you interested?');
-    expect(panel.querySelector('[role="alert"]')).toBeNull();
+    expect(panel.querySelector('[role="alert"]')?.textContent).toContain('1 required answer(s) remain unresolved');
     expect(messages.filter((message: any) => message.type === 'APPLYAI_FILL_FIELD')).toHaveLength(10);
     expect(modelWork.submit).not.toHaveBeenCalled();
   });
