@@ -9,6 +9,7 @@ import type { ResumeDocumentHandle } from './ResumeDocumentEditor';
 import { bytesToBase64 } from './binary';
 import { tailorResume, type ResumeProposal } from './resumeTailoring';
 import { diagnostic } from './diagnostics';
+import { readApplicationJob } from './applicationPage';
 
 export function useResumeEditor(uid: string) {
   const [library, setLibrary] = useState<ResumeLibrary>({ versions: [], defaultId: '' });
@@ -155,7 +156,11 @@ export function useResumeEditor(uid: string) {
     if (busy || !allowCloud) return;
     if (aiScope === 'selection' && !selection.length) { setError('Select text in the resume before asking AI to edit the selection.'); return; }
     setBusy('Preparing AI changes…'); setError(''); setNotice(''); setProposal(null);
-    try { setProposal(await tailorResume(document, job, instruction, aiScope === 'selection' ? selection : undefined)); }
+    try {
+      const currentJob = context ? await readApplicationJob(context.tabId, context.url) : job;
+      setJob(currentJob);
+      setProposal(await tailorResume(document, currentJob, instruction, aiScope === 'selection' ? selection : undefined));
+    }
     catch (reason) { setError(reason instanceof Error ? reason.message : 'AI could not edit this resume. Your draft is unchanged.'); }
     finally { setBusy(''); }
   };
