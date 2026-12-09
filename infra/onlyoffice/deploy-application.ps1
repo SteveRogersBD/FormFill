@@ -2,8 +2,20 @@
 param([ValidatePattern('^$|^[a-z0-9][a-z0-9._-]+$')][string]$StorageBucket = '')
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot/../..").Path
-$state = Get-Content -LiteralPath "$PSScriptRoot/deployment.local.json" -Raw | ConvertFrom-Json
-$projectId = $state.projectId; $zone = $state.zone; $instance = $state.instance; $hostname = $state.hostname
+$stateFile = Join-Path $PSScriptRoot 'deployment.local.json'
+if (Test-Path -LiteralPath $stateFile) {
+    $state = Get-Content -LiteralPath $stateFile -Raw | ConvertFrom-Json
+    $projectId = $state.projectId; $zone = $state.zone; $instance = $state.instance; $hostname = $state.hostname
+} else {
+    # Local deployment state is ignored by Git. Recover the hostname from the existing VM on a fresh checkout.
+    $projectId = (Get-Content -LiteralPath "$root/.firebaserc" -Raw | ConvertFrom-Json).projects.default
+    $zone = 'us-central1-a'
+    $instance = 'applyai-docs'
+    $raw = & gcloud compute instances describe $instance "--project=$projectId" "--zone=$zone" --format=json --quiet
+    if ($LASTEXITCODE -ne 0) { throw 'Could not read the existing document VM. Check Google Cloud login and project access.' }
+    $vm = ($raw -join "`n") | ConvertFrom-Json
+    $hostname = ($vm.metadata.items | Where-Object { $_.key -eq 'onlyoffice-hostname' }).value
+}
 foreach ($value in @($projectId, $zone, $instance, $hostname)) { if ($value -notmatch '^[a-z0-9.-]+$') { throw 'Invalid local deployment state.' } }
 if (-not $StorageBucket) {
     $setting = Get-Content -LiteralPath "$root/.env.local" | Where-Object { $_ -match '^VITE_FIREBASE_STORAGE_BUCKET=' } | Select-Object -First 1
