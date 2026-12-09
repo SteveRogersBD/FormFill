@@ -1,4 +1,27 @@
 services:
+  latex-worker:
+    image: applyai-latex:local
+    restart: unless-stopped
+    network_mode: none
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    cpus: 1
+    pids_limit: 32
+    ulimits:
+      fsize: 10485760
+    tmpfs:
+      - /tmp:size=64m,mode=1777,noexec,nosuid,nodev
+    volumes:
+      - latex_socket:/run/latex
+    healthcheck:
+      test: ["CMD", "test", "-S", "/run/latex/compiler.sock"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
   document-service:
     image: applyai-documents:local
     restart: unless-stopped
@@ -11,6 +34,8 @@ services:
     read_only: true
     tmpfs:
       - /tmp:size=64m,mode=1777
+    volumes:
+      - latex_socket:/run/latex:ro
     cap_drop:
       - ALL
     security_opt:
@@ -30,3 +55,6 @@ services:
     depends_on:
       document-service:
         condition: service_healthy
+
+volumes:
+  latex_socket:
