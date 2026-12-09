@@ -48,14 +48,35 @@ function requestPrompt(input: PlannerInput, entries: PlanEntry[], retry: boolean
   return retry ? `${prompt}\nRETRY: This is the only automatic recovery request. Return exactly one answer for each unresolved field. Resolved answers are preserved and are not part of this request. Correct the validation problems below. Missing personal facts must still remain unknown.\n${JSON.stringify(entries.filter((entry) => fields.some((field) => field.id === entry.fieldId)).map((entry) => ({ fieldId: entry.fieldId, previousProblem: entry.reason })))}` : prompt;
 }
 
-async function generateBatch(input: PlannerInput, state: PlanState, models: PlannerModels, source: InferenceSource, retry: boolean) {
+async function generateBatch(input: PlannerInput, state: PlanState, models: PlannerModels, source: InferenceSource, retry: boolean, onEntry?: EntryCallback) {
   const fields = pending(input, state.entries);
   const ids = new Set(fields.map((field) => field.id));
   const sentIds = [...new Set([...state.sentIds, ...ids])];
   const attempts = [...state.attempts, source];
+  const streamedEntries = new Map<string, PlanEntry>();
+  const streamedCounts = new Map<string, number>();
+  const parser = createAnswerStreamParser((raw) => {
+    const item = raw && typeof raw === 'object' && !Array.isArray(raw) ? { ...raw } as Record<string, unknown> : undefined;
+    const fieldId = item && typeof item.fieldId === 'string' ? item.fieldId : undefined;
+    if (!fieldId || !ids.has(fieldId)) return;
+    const count = (streamedCounts.get(fieldId) ?? 0) + 1;
+    streamedCounts.set(fieldId, count);
+    if (count > 1) return;
+    if (item && typeof item.reason === 'string' && item.reason.length > 300) item.reason = item.reason.slice(0, 300);
+    const parsed = proposalSchema.shape.answers.element.safeParse(item ?? raw);
+    if (!parsed.success) return;
+    const field = fields.find((candidate) => candidate.id === fieldId);
+    const existingEntry = state.entries.find((candidate) => candidate.fieldId === fieldId);
+    if (!field || existingEntry?.value) return;
+    const resolved = resolveProposalEntry(parsed.data, field, input, source, retry);
+    if (!resolved) return;
+    streamedEntries.set(fieldId, resolved.entry);
+    onEntry?.(resolved.entry, field, { attempt: retry ? 2 : 1, conflict: resolved.conflict });
+  });
   diagnostic('ai_batch_started', { attempt: retry ? 2 : 1, source, fieldIds: [...ids] });
   try {
-    const chain = RunnableLambda.from(source === 'ON_DEVICE' ? models.device : models.cloud).pipe(RunnableLambda.from(parseProposalBatch));
+    const runModel = source === 'ON_DEVICE' ? models.device : models.cloud;
+    const chain = RunnableLambda.from((prompt: string) => runModel(prompt, onEntry ? (chunk) => parser.push(chunk) : undefined)).pipe(RunnableLambda.from(parseProposalBatch));
     const batch = await chain.invoke(requestPrompt(input, state.entries, retry), { runName: retry ? 'ApplyAI unresolved answer recovery' : 'ApplyAI application plan' });
     for (const issue of batch.issues) diagnostic('ai_answer_schema_rejected', issue);
     const unknownIds = [...batch.counts.keys()].filter((id) => !ids.has(id));
@@ -75,11 +96,17 @@ async function generateBatch(input: PlannerInput, state: PlanState, models: Plan
         code = 'invalid_answer_schema';
         reason = `AI returned invalid answer fields: ${batch.issues.find((issue) => issue.fieldId === field.id)?.paths.join(', ') || 'unknown format'}.`;
       } else {
+        const alreadyStreamed = streamedEntries.get(field.id);
+        if (alreadyStreamed) {
+          diagnostic('answer_accepted', { fieldId: field.id, source, attempt: retry ? 2 : 1, evidenceKeys: alreadyStreamed.evidence });
+          return alreadyStreamed;
+        }
         const problems: ValidationProblem[] = [];
-        const accepted = validateProposal(proposal, field, input, source, (problem) => problems.push(problem));
-        if (accepted) {
-          diagnostic('answer_accepted', { fieldId: field.id, source, attempt: retry ? 2 : 1, evidenceKeys: accepted.evidence });
-          return accepted;
+        const resolved = resolveProposalEntry(proposal, field, input, source, retry, (problem) => problems.push(problem));
+        if (resolved) {
+          diagnostic('answer_accepted', { fieldId: field.id, source, attempt: retry ? 2 : 1, evidenceKeys: resolved.entry.evidence });
+          onEntry?.(resolved.entry, field, { attempt: retry ? 2 : 1, conflict: resolved.conflict });
+          return resolved.entry;
         }
         code = problems[0]?.code || 'evidence_or_control_rejected';
         reason = problems[0]?.message || 'The answer did not satisfy the evidence or control requirements.';
@@ -99,7 +126,7 @@ async function generateBatch(input: PlannerInput, state: PlanState, models: Plan
   }
 }
 
-export async function runPlanner(input: PlannerInput, models: PlannerModels, progress: (message: string) => void = () => {}): Promise<PlannerResult> {
+export async function runPlanner(input: PlannerInput, models: PlannerModels, progress: (message: string) => void = () => {}, onEntry?: EntryCallback): Promise<PlannerResult> {
   const graph = new StateGraph(State)
     .addNode('prepare', () => {
       progress('Applying saved eligibility facts and preserving completed answers…');
@@ -121,7 +148,7 @@ export async function runPlanner(input: PlannerInput, models: PlannerModels, pro
     })
     .addNode('generate', async (state) => {
       progress(`Preparing ${pending(input, state.entries).length} unanswered questions with AI…`);
-      return generateBatch(input, state, models, state.source!, false);
+      return generateBatch(input, state, models, state.source!, false, onEntry);
     })
     .addNode('retry', async (state) => {
       progress(`Retrying only ${pending(input, state.entries).length} unresolved questions once…`);
@@ -136,7 +163,7 @@ export async function runPlanner(input: PlannerInput, models: PlannerModels, pro
           return { warnings: [...state.warnings, 'Automatic recovery could not start. Completed answers were preserved.'] };
         }
       }
-      return generateBatch(input, state, models, source, true);
+      return generateBatch(input, state, models, source, true, onEntry);
     })
     .addNode('review', (state) => {
       const unresolved = pending(input, state.entries);
