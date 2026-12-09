@@ -1,10 +1,13 @@
 import { z } from 'zod';
 import { getFirebaseServices } from './firebase';
+import { resumeVersionSchema, type ResumeLibrary } from './resumeVersions';
+import { emptyProfile } from './profile';
 
 export const documentServiceUrl = (import.meta.env.VITE_DOCUMENT_SERVICE_URL || '').replace(/\/$/, '');
-export interface OfficeSession { id: string; revision: string; name: string; sourceVersionId: string; config: { document: { key: string }; [key: string]: unknown }; }
+export type OfficeDocumentKind = 'resume' | 'cover-letter';
+export interface OfficeSession { id: string; kind: OfficeDocumentKind; revision: string; name: string; sourceVersionId: string; config: { document: { key: string }; [key: string]: unknown }; }
 export interface OfficeSnapshot { revision: string; targets: { id: string; text: string }[]; }
-const sessionSchema = z.object({ id: z.string().uuid(), revision: z.string().length(64), name: z.string(), sourceVersionId: z.string(), config: z.object({ document: z.object({ key: z.string() }).passthrough() }).passthrough() });
+const sessionSchema = z.object({ id: z.string().uuid(), kind: z.enum(['resume', 'cover-letter']).default('resume'), revision: z.string().length(64), name: z.string(), sourceVersionId: z.string(), config: z.object({ document: z.object({ key: z.string() }).passthrough() }).passthrough() });
 
 export async function officeRequest(path: string, body?: unknown, binary = false): Promise<unknown> {
   const origin = new URL(documentServiceUrl);
@@ -25,4 +28,10 @@ export async function officeRequest(path: string, body?: unknown, binary = false
 
 export async function officeSession(path: string, body?: unknown): Promise<OfficeSession> {
   return sessionSchema.parse(await officeRequest(path, body)) as OfficeSession;
+}
+
+export async function loadCoverLetterLibrary(): Promise<ResumeLibrary> {
+  const schema = z.object({ versions: z.array(resumeVersionSchema.omit({ profile: true }).extend({ id: z.string().uuid() })) });
+  const { versions } = schema.parse(await officeRequest('cover-letters'));
+  return { versions: versions.map((version) => ({ ...version, profile: emptyProfile() })), defaultId: '' };
 }
