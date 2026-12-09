@@ -2,14 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { loadProfile } from './data';
 import { emptyProfile } from './profile';
 import { loadResumeLibrary, loadResumeDocument, preserveUploadedResume, setDefaultResume, type ResumeLibrary, type ResumeVersion } from './resumeVersions';
-import { loadResumeContext, chooseApplicationResume, type ResumeEditorContext } from './resumeWorkspace';
+import { loadResumeContext, attachApplicationResume, type ResumeEditorContext } from './resumeWorkspace';
 import { documentFromProfile, documentFromText, type ResumeTextEdit } from './resumeDocument';
 import { tailorOfficeResume } from './resumeTailoring';
 import { officeRequest, officeSession, type OfficeSession, type OfficeSnapshot } from './officeApi';
 import type { OfficeDocumentHandle } from './OfficeDocumentEditor';
 import { bytesToBase64 } from './binary';
 import { resumePdfName, type ResumePdf } from './resumePdf';
-import type { ApplicationScan } from './applicationPage';
 import { diagnostic } from './diagnostics';
 
 interface Proposal { explanation: string; edits: ResumeTextEdit[]; sourceText: string; }
@@ -182,14 +181,10 @@ export function useOfficeResumeEditor(uid: string) {
   const useForApplication = () => run('Attaching resume…', async () => {
     if (!context) return;
     const bytes = await exportFile('pdf'); const attachment = { name: resumePdfName(name), data: bytesToBase64(bytes) };
-    await chooseApplicationResume(context, attachment);
-    if (!context.resumeField) { setNotice('PDF selected for this application. Press Autofill when a resume field is available, or download it for manual upload.'); return; }
-    const scan = await chrome.tabs.sendMessage(context.tabId, { type: 'APPLYAI_SCAN_FIELDS' }, { frameId: context.resumeField.frameId }) as ApplicationScan;
-    const candidates = scan.fields.filter((field) => field.type === 'file' && /\b(resume|cv|curriculum)\b/i.test(field.label));
-    const target = candidates.find((field) => field.id === context.resumeField!.id) ?? (candidates.length === 1 ? candidates[0] : undefined);
-    if (!target || (await chrome.tabs.get(context.tabId)).url !== context.url) throw new Error('The application or upload field changed. Reopen the editor or download the PDF for manual upload.');
-    const result = await chrome.tabs.sendMessage(context.tabId, { type: 'APPLYAI_FILL_FIELDS', values: {}, resume: { fieldId: target.id, ...attachment } }, { frameId: context.resumeField.frameId }) as { filled?: number; failed?: string[] };
-    if (!result?.filled || result.failed?.includes(target.id)) throw new Error('The site did not accept the PDF. Your selection is preserved; download it and upload manually.');
+    if (!await attachApplicationResume(context, attachment)) {
+      setNotice('PDF selected for this application. Press Autofill when a resume field is available, or download it for manual upload.');
+      return;
+    }
     setNotice('PDF attached. Save a named version separately to keep this draft in your library.'); diagnostic('office_resume_attached', { bytes: bytes.length });
   });
   return { library, session, generation, selectedId, selected, name, job, context, instruction, allowCloud, proposal, loaded, ready, busy, error, notice, dirty, pdf, confirmation, editorRef, setName, setJob, setInstruction, setAllowCloud, setReady, setError, setProposal, resolveConfirmation, chooseVersion, importFile, autoEdit, acceptProposal, undoAi, save, makeDefault, retryEditor, download, preview, closePreview: () => setPdf(null), useForApplication, close, changed: () => { setContentDirty(true); setChanges((count) => count + 1); setNotice(''); } };
