@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 vi.mock('../firebase', () => ({ getFirebaseAI: vi.fn(), getFirebaseServices: vi.fn(), firebaseAppCheckReady: true }));
-import { extractApplication, normalizeExtraction } from '../applicationExtraction';
+import { extractApplication, needsExtraction, normalizeExtraction } from '../applicationExtraction';
 import type { ApplicationScan } from '../applicationPage';
 const raw = (id: string, label: string, type = 'text') => ({ id, label, type, required: false, options: [], selector: `[data-applyai-field="${id}"]`, context: label });
 it('requires complete reference coverage and rejects invented or reused controls', () => {
@@ -19,20 +19,46 @@ it('separates incompatible AI groups without losing the JD, controls, or other e
   const country = { ...raw('country', 'Country', 'select'), options: ['United States', 'Canada'], currentValue: 'United States' };
   const phone = { ...raw('phone', 'Phone', 'tel'), required: true };
   const fields = [country, phone, raw('first', 'First Name'), raw('last', 'Last Name'), raw('upload', 'Attach', 'file')];
-  const scan: ApplicationScan = { fields, url: 'https://example.com/apply', title: 'Job', platform: 'standard', company: '', role: '', captures: [{ frameId: 0, text: 'Full JD', fields }] };
-  const generate = vi.fn(async () => ({ company: 'Example', role: 'Engineer', description: 'Full JD', fields: [
+  const normalized = normalizeExtraction({ frameId: 0, text: 'Full JD', fields }, { company: 'Example', role: 'Engineer', description: 'Full JD', fields: [
     { sourceIds: ['country', 'phone'], label: 'Phone number', description: 'Combined phone', required: true },
     { sourceIds: ['first', 'last'], label: 'Full Name', description: '', required: true },
     { sourceIds: ['upload'], label: 'Resume/CV', description: '', required: true },
-  ] }));
+  ] });
+  expect(normalized.map(({ label }) => label)).toEqual(['Country', 'Phone', 'First Name', 'Last Name', 'Resume/CV']);
+  expect(normalized[0]).toMatchObject({ id: 'country', sourceIds: ['country'], options: country.options, currentValue: 'United States', required: false, selector: country.selector });
+  expect(normalized[1]).toMatchObject({ type: 'tel', sourceIds: ['phone'], required: true });
+  expect(normalized[2]).toMatchObject({ sourceIds: ['first'], required: false });
+  expect(normalized[4]).toMatchObject({ sourceIds: ['upload'], type: 'file', label: 'Resume/CV' });
+
+  const scan: ApplicationScan = { fields, url: 'https://example.com/apply', title: 'Job', platform: 'standard', company: '', role: '', captures: [{ frameId: 0, text: 'Full JD', fields }] };
+  const generate = vi.fn(async (prompt: string) => {
+    const data = JSON.parse(prompt.split('DATA:\n')[1]);
+    expect(data.candidates.map((candidate: any) => candidate.sourceId)).toEqual(['upload']);
+    return { company: 'Example', role: 'Engineer', description: 'Full JD', fields: [{ sourceIds: ['upload'], label: 'Resume/CV', description: '', required: true }] };
+  });
   const result = await extractApplication(scan, true, vi.fn(), generate);
   expect(generate).toHaveBeenCalledTimes(1);
   expect(result.description).toBe('Full JD');
   expect(result.fields.map(({ label }) => label)).toEqual(['Country', 'Phone', 'First Name', 'Last Name', 'Resume/CV']);
-  expect(result.fields[0]).toMatchObject({ id: 'frame-0-country', sourceIds: ['country'], options: country.options, currentValue: 'United States', required: false, selector: country.selector });
-  expect(result.fields[1]).toMatchObject({ type: 'tel', sourceIds: ['phone'], required: true });
-  expect(result.fields[2]).toMatchObject({ sourceIds: ['first'], required: false });
-  expect(result.fields[4]).toMatchObject({ sourceIds: ['upload'], type: 'file', label: 'Resume/CV' });
+});
+
+it('judges extraction by the whole control and skips AI when fields and JD are already clear', async () => {
+  const fields = [
+    raw('email', 'Email', 'email'),
+    raw('phone', 'Phone', 'tel'),
+    raw('ios', 'iOS', 'checkbox'),
+    raw('android', 'Android', 'checkbox'),
+    raw('upload', 'Attach', 'file'),
+    raw('weak', 'cards[0].field', 'text'),
+  ];
+  expect(fields.map((item) => needsExtraction(item, fields))).toEqual([false, false, true, true, true, true]);
+
+  const cleanFields = [raw('email', 'Email', 'email'), raw('resume', 'Resume/CV', 'file')];
+  const generate = vi.fn();
+  const cleanScan: ApplicationScan = { fields: cleanFields, url: 'https://example.com/apply', title: 'Job', platform: 'standard', company: 'Example', role: 'Engineer', description: 'Existing JD', captures: [{ frameId: 0, text: 'Page text', fields: cleanFields }] };
+  const result = await extractApplication(cleanScan, true, vi.fn(), generate);
+  expect(generate).not.toHaveBeenCalled();
+  expect(result.fields.map((item) => item.id)).toEqual(['frame-0-email', 'frame-0-resume']);
 });
 it('runs extraction on every captured application and partitions long text without dropping controls', async () => {
   const fields = Array.from({ length: 42 }, (_, index) => raw(`input-${index}`, `Question ${index}`));
