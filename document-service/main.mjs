@@ -167,6 +167,19 @@ app.post('/api/latex/compile', async (req, res) => {
   res.type('application/pdf').send(pdf);
 });
 
+app.get('/api/cover-letters', async (req, res) => {
+  const records = await db.collection(libraryPath(req.uid, 'cover-letter')).orderBy('updatedAt', 'desc').get();
+  res.json({ versions: records.docs.map((record) => ({ ...record.data(), id: record.id })) });
+});
+
+app.get('/api/resumes/:id/text', async (req, res) => {
+  const id = z.string().min(1).max(500).regex(/^[^/]+$/).parse(req.params.id);
+  const record = await db.collection(libraryPath(req.uid, 'resume')).doc(id).get();
+  if (!record.exists || !record.data().docxPath) throw error(404, 'The selected resume has no saved DOCX source.');
+  const { targets } = await readDocx(await download(req.uid, record.data().docxPath));
+  res.json({ text: targets.map(({ text }) => text).join('\n') });
+});
+
 app.post('/api/sessions', async (req, res) => {
   const input = z.object({ kind: kindSchema, name: z.string().trim().min(1).max(120), versionId: z.string().max(500).optional(), profile: resumeProfileSchema.optional(), document: z.unknown().optional(), data: z.string().max(14000000).optional() }).strict().parse(req.body);
   const uid = req.uid; let version;
