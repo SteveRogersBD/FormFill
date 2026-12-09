@@ -26,6 +26,7 @@ const now = () => Math.floor(Date.now() / 1000);
 const idSchema = z.string().uuid();
 const kindSchema = z.enum(['resume', 'cover-letter']).default('resume');
 const libraryPath = (uid, kind) => `users/${uid}/${kind === 'cover-letter' ? 'coverLetters' : 'resumes'}`;
+const letterTemplatePath = (uid) => `cover-letters/${uid}/template.docx`;
 const editsSchema = z.array(z.object({ id: z.string().max(100), before: z.string().max(20000), after: z.string().max(20000) }).strict()).max(300);
 function sign(payload, key = secret) {
   const message = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64(payload)}`;
@@ -181,8 +182,11 @@ app.get('/api/resumes/:id/text', async (req, res) => {
 });
 
 app.post('/api/sessions', async (req, res) => {
-  const input = z.object({ kind: kindSchema, name: z.string().trim().min(1).max(120), versionId: z.string().max(500).optional(), profile: resumeProfileSchema.optional(), document: z.unknown().optional(), data: z.string().max(14000000).optional() }).strict().parse(req.body);
+  const input = z.object({ kind: kindSchema, name: z.string().trim().min(1).max(120), versionId: z.string().max(500).optional(), profile: resumeProfileSchema.optional(), document: z.unknown().optional(), data: z.string().max(14000000).optional(), saveTemplate: z.literal(true).optional() }).strict().parse(req.body);
   const uid = req.uid; let version;
+  if (input.saveTemplate && (input.kind !== 'cover-letter' || !input.data || input.versionId || input.document)) {
+    throw error(400, 'Choose a DOCX file to use as your cover letter template.');
+  }
   if (input.versionId) {
     if (input.versionId.includes('/')) throw error(400, 'Invalid version.');
     const saved = await db.collection(libraryPath(uid, input.kind)).doc(input.versionId).get();
@@ -190,10 +194,23 @@ app.post('/api/sessions', async (req, res) => {
     version = saved.data();
   }
   const profile = resumeProfileSchema.parse(input.profile ?? version?.profile ?? (await db.doc(`users/${uid}/profile/current`).get()).data() ?? emptyProfile());
-  if (input.kind === 'cover-letter' && !input.data && !input.document && !version?.docxPath) throw error(400, 'Generate a cover letter or open a saved draft.');
-  const bytes = input.data ? Buffer.from(input.data, 'base64') : version?.docxPath ? await download(uid, version.docxPath) : await templateDocx(input.document ?? version?.document ?? documentFromProfile(profile), input.kind);
+  let bytes;
+  if (input.data) bytes = Buffer.from(input.data, 'base64');
+  else if (version?.docxPath) bytes = await download(uid, version.docxPath);
+  else if (input.kind === 'cover-letter') {
+    bytes = await download(uid, letterTemplatePath(uid)).catch((reason) => {
+      if (Number(reason.code) !== 404) throw reason;
+      return null;
+    });
+    if (!bytes && !input.document) throw error(400, 'Open a cover letter with a starter document or a DOCX template.');
+  }
+  bytes ??= await templateDocx(input.document ?? version?.document ?? documentFromProfile(profile), input.kind);
   const id = randomUUID(); const saved = await store(uid, id, bytes);
   await sessionRef(uid, id).set({ id, kind: input.kind, ...saved, name: input.name, profile, sourceVersionId: input.versionId ?? '', createdAt: Date.now(), updatedAt: Date.now(), expiresAt: Date.now() + 7 * 86400000, expireAt: new Date(Date.now() + 7 * 86400000), undo: [] });
+  if (input.saveTemplate) {
+    await bucket.file(letterTemplatePath(uid)).save(bytes, { resumable: false, contentType: DOCX, metadata: { cacheControl: 'private, no-store' } });
+    log('cover_letter_template_saved', { bytes: bytes.length });
+  }
   log('document_session_created', { bytes: bytes.length, importedDocx: Boolean(input.data), fromVersion: Boolean(input.versionId) });
   res.json(await config(uid, id));
 });
