@@ -58,7 +58,7 @@ describe('AI side panel workflow', () => {
       if (message.type === 'APPLYAI_MARK_UNANSWERED') return { marked: true, fields: message.fields };
       return { ...application, fields: fields.map((field) => ({ ...field, currentValue: filled && field.id === 'email' ? 'applicant@example.com' : '' })) };
     });
-    await act(async () => button('Autofill').click());
+    await act(async () => { button('Autofill').click(); await vi.dynamicImportSettled(); });
     expect(mocks.message).toHaveBeenCalledWith(1, expect.objectContaining({ type: 'APPLYAI_FILL_FIELDS', values: { email: 'applicant@example.com' } }), { frameId: 0 });
     expect(mocks.plan).not.toHaveBeenCalled();
     expect(host.textContent).toContain('Autofilled 1 field');

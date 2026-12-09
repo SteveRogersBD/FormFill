@@ -50,10 +50,10 @@ async function rescanApplicationFrames(tabId: number, previous: ApplicationScan)
 async function understandApplication(tabId: number, application: ApplicationScan, allowCloud: boolean, progress: (text: string) => void, previousWarning = '') {
   const browserScan = { ...application, captures: undefined };
   if (previousWarning) return { application: browserScan, warning: previousWarning };
-  const { extractApplication } = await import('./applicationExtraction');
   diagnostic('application_capture_ready', { fieldCount: application.fields.length, frames: application.captures?.map((capture) => ({ frameId: capture.frameId, fields: capture.fields.length, textLength: capture.text.length })) });
   let extracted: ApplicationScan;
   try {
+    const { extractApplication } = await import('./applicationExtraction');
     extracted = await extractApplication(application, allowCloud, progress);
   } catch (reason) {
     diagnostic('application_extraction_fallback', { errorType: reason instanceof Error ? reason.name : 'UnknownError', cloudConfigured: firebaseAppCheckReady });
