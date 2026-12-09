@@ -1,16 +1,7 @@
-import { z } from 'zod';
 import type { ResumeProfile } from './profile.ts';
 import { resumeParagraph, type ResumeDocument } from './resumeDocument.ts';
 
-export const coverLetterSchema = z.object({
-  salutation: z.string().trim().min(1).max(120),
-  paragraphs: z.array(z.string().trim().min(1).max(850)).min(2).max(4),
-  closing: z.string().trim().min(1).max(80),
-}).strict();
-
-export type CoverLetter = z.infer<typeof coverLetterSchema>;
-
-export const starterCoverLetter: CoverLetter = {
+export const starterCoverLetter = {
   salutation: 'Dear Hiring Team,',
   paragraphs: [
     '[Introduce yourself and explain why this role interests you.]',
@@ -20,7 +11,7 @@ export const starterCoverLetter: CoverLetter = {
   closing: 'Sincerely,',
 };
 
-export function coverLetterDocument(letter: CoverLetter, profile: ResumeProfile): ResumeDocument {
+export function coverLetterDocument(letter: typeof starterCoverLetter, profile: ResumeProfile): ResumeDocument {
   const contacts = [profile.email, profile.phone].filter(Boolean).join(' · ');
   return {
     type: 'doc',
