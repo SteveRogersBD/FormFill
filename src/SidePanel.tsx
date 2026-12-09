@@ -515,13 +515,18 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     chrome.runtime.onMessage.addListener(listener);
     return () => chrome.runtime.onMessage.removeListener?.(listener);
   }, [scan, busy, user.uid, cloudConsent, showSteps]);
-  const openResumeEditor = async () => {
+  const openDocumentEditor = async (editor: 'resume' | 'cover-letter') => {
     if (busy) return;
-    setBusy(true); setError(''); setNotice('Opening resume editor…');
+    const isLetter = editor === 'cover-letter';
+    const label = isLetter ? 'cover letter editor' : 'resume editor';
+    setBusy(true); setError(''); setNotice(`Opening ${label}…`);
     try {
       const tab = await getActiveApplicationTab();
-      if (!tab.hasSiteAccess && !await chrome.permissions.request({ origins: [tab.pattern] })) throw new Error('Allow ApplyAI access to this job page to open the floating resume editor.');
+      if (!tab.hasSiteAccess && !await chrome.permissions.request({ origins: [tab.pattern] })) throw new Error(`Allow ApplyAI access to this job page to open the floating ${label}.`);
       let application = scan?.url === tab.url && scan.tabId === tab.id ? scan : null;
+      if (!application && isLetter) {
+        application = await completeJobContext(await scanFrame(tab.id, 0));
+      }
       if (!application) {
         const attempt = await scanActivePage(tab.id);
         if ('permissionOrigin' in attempt) throw new Error('This application uses another frame. Press Autofill first to grant access to that frame, then open the editor.');
@@ -530,10 +535,10 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
       const { createResumeContext } = await import('./resumeWorkspace');
       const context = await createResumeContext(user.uid, tab.id, application);
       await chrome.scripting.executeScript({ target: { tabId: tab.id, frameIds: [0] }, files: ['content.js'] });
-      const response = await chrome.tabs.sendMessage(tab.id, { type: 'APPLYAI_OPEN_RESUME_EDITOR', contextId: context.id }, { frameId: 0 });
-      if (!response?.ready) throw new Error('The page could not open the resume editor. Reload this job page and try again.');
-      setNotice('Resume editor opened on the job page. Choose a version, review changes, then use it for this application.');
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not open the resume editor.'); }
+      const response = await chrome.tabs.sendMessage(tab.id, { type: 'APPLYAI_OPEN_RESUME_EDITOR', contextId: context.id, editor }, { frameId: 0 });
+      if (!response?.ready) throw new Error(`The page could not open the ${label}. Reload this job page and try again.`);
+      setNotice(isLetter ? 'Cover letter editor opened. Review the job description and generate a draft.' : 'Resume editor opened on the job page. Choose a version, review changes, then use it for this application.');
+    } catch (reason) { setError(reason instanceof Error ? reason.message : `Could not open the ${label}.`); }
     finally { setBusy(false); }
   };
 
@@ -558,7 +563,8 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     <label className="cloud-consent"><input type="checkbox" checked={showSteps} disabled={busy} onChange={(event) => setShowSteps(event.target.checked)} /> Show steps — watch each answer being filled</label>
     {busy && showSteps && scan && <div><button className="button secondary" onClick={() => { void controlSteps(paused ? 'resume' : 'pause'); }}>{paused ? 'Resume' : 'Pause'}</button><button className="button secondary" onClick={() => { void controlSteps('stop'); }}>Stop</button></div>}
     <button className="button primary wide scan-button" onClick={() => { void autofill(); }} disabled={loading || !restored || busy}>{busy ? 'Autofilling…' : 'Autofill'}</button>
-    <button className="button secondary wide" disabled={loading || busy} onClick={() => { void openResumeEditor(); }}>Edit resume for this job</button>
+    <button className="button secondary wide" disabled={loading || busy} onClick={() => { void openDocumentEditor('resume'); }}>Edit resume for this job</button>
+    {import.meta.env.VITE_DOCUMENT_SERVICE_URL && <button className="button secondary wide" disabled={loading || busy} onClick={() => { void openDocumentEditor('cover-letter'); }}>Generate cover letter</button>}
     <p className="field-hint">Opens a floating editor on the job page. Start with your default resume or choose another saved version.</p>
     {scan && <section className="panel-section" aria-label="Submit application"><h2>Submit application</h2><p className="field-hint">Review the application on the job page, including any highlighted unanswered fields. This sends the form through the site’s submit button.</p><button className="button primary wide" onClick={submitPage} disabled={busy || stale || !scan.fields.length || submissionRequested || trackedApplication?.status === 'submitted'}>{submissionRequested ? 'Submission requested' : 'Submit application'}</button><p className="field-hint">The job site will block submission if required answers are still missing.</p></section>}
     {scan && <section className="confirm-card"><p className="eyebrow">{filled ? 'AFTER YOU SUBMIT' : 'APPLICATION TRACKING'}</p><h2>{filled ? 'Applied? Save it here.' : 'Submitted this application?'}</h2><label className="form-field"><span>Company</span><input value={company} onChange={(event) => setCompany(event.target.value)} /></label><label className="form-field"><span>Role</span><input value={role} onChange={(event) => setRole(event.target.value)} /></label><button className="button secondary wide" onClick={confirmSubmitted} disabled={busy || trackedApplication?.status === 'submitted'}>{trackedApplication?.status === 'submitted' ? 'Already saved as submitted' : trackedApplication ? 'Mark this application submitted' : 'I submitted this application'}</button></section>}
