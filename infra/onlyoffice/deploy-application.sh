@@ -16,6 +16,12 @@ cd "$root"
 docker compose -f compose.yaml -f compose.application.yaml config --quiet
 docker compose -f compose.yaml -f compose.application.yaml up -d --wait --wait-timeout 90 latex-worker
 docker compose -f compose.yaml -f compose.application.yaml up -d --wait --wait-timeout 180 document-service
+docker compose -f compose.yaml -f compose.application.yaml exec -T document-service node --input-type=module -e '
+  import { compileLatex } from "./document-service/latex-client.mjs";
+  const pdf = await compileLatex(String.raw`\documentclass{article}\begin{document}ApplyAI compiler check.\end{document}`);
+  if (pdf.subarray(0, 5).toString() !== "%PDF-") throw new Error("Compiler did not return a PDF");
+  console.log("[applyai-docs] LaTeX compiler returned a PDF");
+'
 docker compose -f compose.yaml -f compose.application.yaml up -d --force-recreate --wait --wait-timeout 180 proxy
 curl --fail --silent --show-error --retry 8 --retry-all-errors --retry-delay 3 "https://$hostname/api/health"
 echo
