@@ -754,7 +754,8 @@ if (!contentWorld.__applyAiPageListenerInstalled) {
   document.addEventListener('click', clearAnsweredMarker);
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (message?.type === 'APPLYAI_OPEN_RESUME_EDITOR' && typeof message.contextId === 'string' && /^[\w-]{36}$/.test(message.contextId)) {
-      openResumeOverlay(message.contextId); sendResponse({ ready: true });
+      openResumeOverlay(message.contextId, message.editor === 'cover-letter' ? 'cover-letter' : 'resume');
+      sendResponse({ ready: true });
     }
     if (message?.type === 'APPLYAI_SCAN_FIELDS') {
       if (location.protocol === 'chrome-extension:') {
