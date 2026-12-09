@@ -4,6 +4,7 @@ import { emptyProfile } from './profile';
 import { loadResumeLibrary, type ResumeLibrary } from './resumeVersions';
 import { loadResumeContext, type ResumeEditorContext } from './resumeWorkspace';
 import starter from './resume-template.tex?raw';
+import { generateLatexResume } from './resumeLatex';
 
 const initialJob = { company: '', role: '', description: '' };
 type Job = typeof initialJob;
@@ -31,6 +32,9 @@ export function useLatexResumeEditor(uid: string) {
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [generating, setGenerating] = useState(false);
+  const [generated, setGenerated] = useState('');
+  const generationInFlight = useRef(false);
   const current = useRef(draft);
   current.current = draft;
 
@@ -102,5 +106,38 @@ export function useLatexResumeEditor(uid: string) {
     }
   };
 
-  return { library, setLibrary, profile, context, draft, loaded, error, notice, setError, setNotice, update, openVersion, importTemplate };
+  const generate = async () => {
+    if (generationInFlight.current) return;
+    generationInFlight.current = true;
+    setGenerating(true);
+    setGenerated('');
+    setError('');
+    setNotice('');
+    const initial = current.current;
+    try {
+      const source = await generateLatexResume({
+        template: initial.template,
+        profile,
+        job: initial.job,
+        context: initial.candidateContext,
+        instruction: initial.instruction,
+      });
+      if (initial.source === current.current.source && initial.template === current.current.template && initial.selectedId === current.current.selectedId) {
+        update({ source });
+      } else {
+        setGenerated(source);
+      }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not generate a resume.');
+    } finally {
+      generationInFlight.current = false;
+      setGenerating(false);
+    }
+  };
+
+  return {
+    library, setLibrary, profile, context, draft, loaded, error, notice, setError, setNotice, update, openVersion, importTemplate,
+    generate, generating, generated,
+    loadGenerated: () => { update({ source: generated }); setGenerated(''); },
+  };
 }
