@@ -519,9 +519,17 @@ async function attachResume(element: HTMLInputElement, data: string, name: strin
 
 let fillPaused = false;
 let fillStopped = false;
+let fillQueue: Promise<unknown> = Promise.resolve();
 const userEditedFields = new Set<string>();
-async function fillFields(values: Record<string, string>, resume?: { fieldId: string; data: string; name: string }, showSteps = false) {
-  fillPaused = false; fillStopped = false;
+
+function enqueueFill<T>(work: () => Promise<T>): Promise<T> {
+  const next = fillQueue.catch(() => undefined).then(work);
+  fillQueue = next;
+  return next;
+}
+
+async function fillFields(values: Record<string, string>, resume?: { fieldId: string; data: string; name: string }, showSteps = false, resetControls = true) {
+  if (resetControls) { fillPaused = false; fillStopped = false; }
   if (showSteps && !document.getElementById('applyai-step-style')) { const style = document.createElement('style'); style.id = 'applyai-step-style'; style.textContent = '[data-applyai-filling]{outline:3px solid #43815d!important;outline-offset:4px!important}'; document.head.append(style); }
   let filled = 0;
   const failed: string[] = [];
