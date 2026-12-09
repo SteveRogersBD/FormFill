@@ -31,8 +31,12 @@ export function useLatexPreview(source: string, enabled: boolean) {
           if (!cancelled) setPreview({ source, bytes: result });
         } catch (reason) {
           if (!cancelled) {
-            setFailure({ source, message: reason instanceof Error ? reason.message : 'Could not compile the resume.' });
-            diagnostic('latex_preview_failed');
+            const status = reason instanceof Error && 'status' in reason ? reason.status : undefined;
+            const message = status === 404
+              ? 'The document server does not have the LaTeX compiler. Your source is available to edit or download.'
+              : reason instanceof Error ? reason.message : 'Could not compile the resume.';
+            setFailure({ source, message });
+            diagnostic('latex_preview_failed', { ...(typeof status === 'number' ? { status } : {}) });
           }
         } finally {
           if (!cancelled) setCompiling(false);
