@@ -39,9 +39,9 @@ async function loadChatJob(previous: JobChatContext | null): Promise<JobChatCont
   return { tabId: tab.id, url, job: await readApplicationJob(tab.id, url) };
 }
 
-async function rescanApplicationFrames(tabId: number, previous: ApplicationScan): Promise<ApplicationScan> {
+async function rescanApplicationFrames(tabId: number, previous: ApplicationScan, scout: boolean | 'missing' = false): Promise<ApplicationScan> {
   const frameIds = [...new Set(previous.fields.map((field) => field.frameId ?? 0))];
-  const results = await Promise.allSettled(frameIds.map(async (frameId) => ({ frameId, scan: await scanFrame(tabId, frameId) })));
+  const results = await Promise.allSettled(frameIds.map(async (frameId) => ({ frameId, scan: await scanFrame(tabId, frameId, false, scout) })));
   const frames = results.flatMap((result) => result.status === 'fulfilled' ? [result.value] : []);
   if (!frames.length) throw new Error('Could not reach the scanned application frames. Refresh the application page and scan again.');
   return { ...previous, fields: frames.flatMap(({ frameId, scan }) => scan.fields.map((field) => ({ ...field, id: `frame-${frameId}-${field.id}`, frameId, frameFieldId: field.id }))) };
@@ -68,7 +68,7 @@ async function understandApplication(tabId: number, application: ApplicationScan
     const response = await chrome.tabs.sendMessage(tabId, { type: 'APPLYAI_APPLY_EXTRACTION', fields: expected.map((field) => ({ ...field, id: field.frameFieldId ?? field.id })) }, { frameId }) as { fields?: ApplicationScan['fields'] };
     if (!response?.fields || expected.some((field) => !response.fields!.some((actual) => actual.id === (field.frameFieldId ?? field.id)))) throw new Error('The application changed during extraction. Retry Autofill.');
   }
-  return { application: await rescanApplicationFrames(tabId, extracted), warning: '' };
+  return { application: await rescanApplicationFrames(tabId, extracted, false), warning: '' };
 }
 
 async function markUnansweredOnPage(tabId: number, fields: ApplicationScan['fields'], unanswered: (ApplicationScan['fields'][number] & { reason: string })[]) {
