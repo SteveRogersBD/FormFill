@@ -5,7 +5,7 @@ import { listApplications, loadPreferences, loadProfile, saveApplication, update
 import { emptyProfile, type ResumeProfile } from './profile';
 import { emptyPreferences, type Preferences } from './preferences';
 import { firebaseAppCheckReady } from './firebase';
-import { completeJobContext, hostPermissionPattern, type ApplicationScan } from './applicationPage';
+import { completeJobContext, hostPermissionPattern, scanActivePage, scanFrame, type ApplicationScan } from './applicationPage';
 import { applicationFingerprint, clearWorkspace, loadWorkspace, prepareFill, saveWorkspace } from './applicationWorkspace';
 import type { AppCheckDebugDetails } from './appCheckDebug';
 import { matchQuestion } from './questions';
@@ -24,52 +24,6 @@ async function getActiveApplicationTab() {
   if (!/^https?:/.test(url)) throw new Error('Open a job application in a regular HTTP or HTTPS tab before scanning.');
   const pattern = hostPermissionPattern(url);
   return { ...tab, id: tabId, url, pattern, hasSiteAccess: await chrome.permissions.contains({ origins: [pattern] }) };
-}
-
-async function scanFrame(tabId: number, frameId: number, capture = false): Promise<ApplicationScan> {
-  try {
-    return await chrome.tabs.sendMessage(tabId, { type: 'APPLYAI_SCAN_FIELDS', capture }, { frameId }) as ApplicationScan;
-  } catch {
-    await chrome.scripting.executeScript({ target: { tabId, frameIds: [frameId] }, files: ['content.js'] });
-    return await chrome.tabs.sendMessage(tabId, { type: 'APPLYAI_SCAN_FIELDS', capture }, { frameId }) as ApplicationScan;
-  }
-}
-
-type ScanAttempt = { scan: ApplicationScan } | { permissionOrigin: string };
-
-async function scanActivePage(tabId: number): Promise<ScanAttempt> {
-  const topScan = await scanFrame(tabId, 0, true);
-  for (const origin of topScan.applicationFrameOrigins ?? []) {
-    if (!await chrome.permissions.contains({ origins: [hostPermissionPattern(origin)] })) return { permissionOrigin: origin };
-  }
-
-  const injections = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, files: ['content.js'] });
-  const frameIds = [...new Set(injections.map((injection) => injection.frameId))];
-  const frameScans = await Promise.all(frameIds.map(async (frameId) => ({
-    frameId,
-    scan: await chrome.tabs.sendMessage(tabId, { type: 'APPLYAI_SCAN_FIELDS', capture: true }, { frameId }) as ApplicationScan,
-  })));
-  const primary = frameScans.find((frame) => frame.frameId === 0)?.scan ?? topScan;
-  const applicationFrame = frameScans.find((frame) => frame.frameId !== 0 && frame.scan.fields.length > 0);
-  const fields = frameScans.flatMap(({ frameId, scan }) => scan.fields.map((field) => ({
-    ...field,
-    id: `frame-${frameId}-${field.id}`,
-    frameId,
-    frameFieldId: field.id,
-  })));
-  return {
-    scan: {
-      ...primary,
-      fields,
-      captures: frameScans.flatMap(({ frameId, scan }) => (scan.captures ?? []).map((capture) => ({ ...capture, frameId }))),
-      platform: applicationFrame?.scan.platform ?? primary.platform,
-      company: applicationFrame?.scan.company || primary.company,
-      role: applicationFrame?.scan.role || primary.role,
-      description: applicationFrame?.scan.description || primary.description,
-      jobUrl: applicationFrame?.scan.jobUrl || primary.jobUrl,
-      tabId,
-    },
-  };
 }
 
 async function rescanApplicationFrames(tabId: number, previous: ApplicationScan): Promise<ApplicationScan> {

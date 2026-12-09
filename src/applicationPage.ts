@@ -48,6 +48,52 @@ export async function completeJobContext(scan: ApplicationScan): Promise<Applica
   } catch { return missing; }
 }
 
+export async function scanFrame(tabId: number, frameId: number, capture = false): Promise<ApplicationScan> {
+  try {
+    return await chrome.tabs.sendMessage(tabId, { type: 'APPLYAI_SCAN_FIELDS', capture }, { frameId }) as ApplicationScan;
+  } catch {
+    await chrome.scripting.executeScript({ target: { tabId, frameIds: [frameId] }, files: ['content.js'] });
+    return await chrome.tabs.sendMessage(tabId, { type: 'APPLYAI_SCAN_FIELDS', capture }, { frameId }) as ApplicationScan;
+  }
+}
+
+type ScanAttempt = { scan: ApplicationScan } | { permissionOrigin: string };
+
+export async function scanActivePage(tabId: number): Promise<ScanAttempt> {
+  const topScan = await scanFrame(tabId, 0, true);
+  for (const origin of topScan.applicationFrameOrigins ?? []) {
+    if (!await chrome.permissions.contains({ origins: [hostPermissionPattern(origin)] })) return { permissionOrigin: origin };
+  }
+
+  const injections = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, files: ['content.js'] });
+  const frameIds = [...new Set(injections.map((injection) => injection.frameId))];
+  const frameScans = await Promise.all(frameIds.map(async (frameId) => ({
+    frameId,
+    scan: await chrome.tabs.sendMessage(tabId, { type: 'APPLYAI_SCAN_FIELDS', capture: true }, { frameId }) as ApplicationScan,
+  })));
+  const primary = frameScans.find((frame) => frame.frameId === 0)?.scan ?? topScan;
+  const applicationFrame = frameScans.find((frame) => frame.frameId !== 0 && frame.scan.fields.length > 0);
+  const fields = frameScans.flatMap(({ frameId, scan }) => scan.fields.map((field) => ({
+    ...field,
+    id: `frame-${frameId}-${field.id}`,
+    frameId,
+    frameFieldId: field.id,
+  })));
+  return {
+    scan: {
+      ...primary,
+      fields,
+      captures: frameScans.flatMap(({ frameId, scan }) => (scan.captures ?? []).map((capture) => ({ ...capture, frameId }))),
+      platform: applicationFrame?.scan.platform ?? primary.platform,
+      company: applicationFrame?.scan.company || primary.company,
+      role: applicationFrame?.scan.role || primary.role,
+      description: applicationFrame?.scan.description || primary.description,
+      jobUrl: applicationFrame?.scan.jobUrl || primary.jobUrl,
+      tabId,
+    },
+  };
+}
+
 export function isGreenhouseHost(hostname: string): boolean {
   const host = hostname.toLowerCase();
   return host === 'boards.greenhouse.io'
