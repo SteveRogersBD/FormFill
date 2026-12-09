@@ -11,6 +11,7 @@ import { LatexResumeEditor } from './LatexResumeEditor';
 export function ResumeEditor({ uid }: { uid: string }) {
   if (!import.meta.env.VITE_DOCUMENT_SERVICE_URL) return <LegacyResumeEditor uid={uid} />;
   const url = new URL(location.href);
+  if (url.searchParams.get('editor') === 'cover-letter') return <OfficeResumeEditor uid={uid} kind="cover-letter" />;
   const docx = url.searchParams.get('editor') === 'docx';
   url.searchParams.delete('editor');
   const latexUrl = url.href;
