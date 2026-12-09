@@ -1,4 +1,4 @@
-# DOCX resume studio
+# Resume studio
 
 ## LaTeX resume workspace
 
@@ -9,7 +9,9 @@ Open **Edit resume for this job** to see the source editor and PDF preview. **DO
 3. Edit the source on the left. The right pane recompiles after an idle pause and keeps the last successful PDF if there is a compile error. **Recompile** retries on demand.
 4. Save the current source and PDF together, download either file, or use the PDF on the current application. Saved versions are available in the LaTeX version selector and can be made the default.
 
-The Google Cloud compiler is deployed with the existing document service. Use the [deployment script](infra/onlyoffice/deploy-application.ps1), then rebuild the extension with `npm run build` and reload ApplyAI. To check the workflow, edit the title in the source pane, wait for it to appear in the PDF, introduce and fix a LaTeX error, then save and reopen the version.
+Deploy the Google Cloud compiler with the existing document service using the [deployment script](infra/onlyoffice/deploy-application.ps1). Then rebuild with `npm run build` and reload ApplyAI. To check the workflow, edit the title in the source pane, wait for it to appear in the PDF, introduce and fix a LaTeX error, then save and reopen the version.
+
+## DOCX editor
 
 Open **Resume library & editor** in the dashboard or **Edit resume for this job** in the extension panel. The studio uses self-hosted ONLYOFFICE in the existing floating, draggable and resizable workspace.
 
