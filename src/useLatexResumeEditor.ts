@@ -185,9 +185,37 @@ export function useLatexResumeEditor(uid: string) {
     setNotice(attached ? 'PDF attached to this application.' : 'PDF selected. Use Autofill when a resume field is available.');
   });
 
+  const close = async () => {
+    if (loaded) {
+      try {
+        await chrome.storage.session.set({ [storageKey]: current.current });
+      } catch {
+        setError('The draft could not be preserved. Save a version or download the source before closing.');
+        return;
+      }
+    }
+    if (contextId && window.parent !== window && context) {
+      window.parent.postMessage({ type: 'APPLYAI_RESUME_CLOSED', contextId }, new URL(context.url).origin);
+    } else {
+      window.close();
+    }
+  };
+
+  useEffect(() => {
+    if (!context) return;
+    const origin = new URL(context.url).origin;
+    const listener = (event: MessageEvent) => {
+      if (event.source === window.parent && event.origin === origin && event.data?.contextId === contextId && event.data?.type === 'APPLYAI_RESUME_CLOSE_REQUEST') {
+        void close();
+      }
+    };
+    window.addEventListener('message', listener);
+    return () => window.removeEventListener('message', listener);
+  }, [context, contextId, loaded, storageKey]);
+
   return {
     library, context, draft, loaded, error, notice, update, openVersion, importTemplate, action, save, makeDefault,
-    generate, generating, generated, useForApplication,
+    generate, generating, generated, useForApplication, close,
     loadGenerated: () => { update({ source: generated }); setGenerated(''); },
   };
 }
