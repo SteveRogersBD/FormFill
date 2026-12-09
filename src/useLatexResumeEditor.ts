@@ -74,5 +74,33 @@ export function useLatexResumeEditor(uid: string) {
     });
   }, [draft, loaded, storageKey]);
 
-  return { library, setLibrary, profile, context, draft, loaded, error, notice, setError, setNotice, update };
+  const openVersion = (id: string) => {
+    const saved = library.versions.find((item) => item.id === id);
+    if (id && !saved?.latexSource) return;
+    update({
+      name: saved?.name ?? 'My resume',
+      selectedId: id,
+      source: saved?.latexSource ?? current.current.template,
+    });
+    setNotice('');
+    setError('');
+  };
+
+  const importTemplate = async (file: File) => {
+    if (!/\.tex$/i.test(file.name) || !file.size || file.size > 400_000) {
+      setError('Choose a single .tex template up to 100,000 characters.');
+      return;
+    }
+    try {
+      const template = await file.text();
+      if (!template.trim() || template.length > 100_000) throw new Error('The .tex template is empty or too long.');
+      update({ template, source: template, selectedId: '', name: file.name.slice(0, -4).slice(0, 120) });
+      setError('');
+      setNotice('Template loaded.');
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not read the template.');
+    }
+  };
+
+  return { library, setLibrary, profile, context, draft, loaded, error, notice, setError, setNotice, update, openVersion, importTemplate };
 }
