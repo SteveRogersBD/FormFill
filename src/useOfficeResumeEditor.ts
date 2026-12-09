@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { loadProfile } from './data';
-import { emptyProfile } from './profile';
+import { emptyProfile, type ResumeProfile } from './profile';
+import { coverLetterDocument, type CoverLetter } from './coverLetter';
 import { loadResumeLibrary, loadResumeDocument, preserveUploadedResume, setDefaultResume, type ResumeLibrary, type ResumeVersion } from './resumeVersions';
 import { loadResumeContext, attachApplicationResume, type ResumeEditorContext } from './resumeWorkspace';
 import { documentFromProfile, documentFromText, type ResumeTextEdit } from './resumeDocument';
@@ -184,6 +185,29 @@ export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'r
     });
   };
   const makeDefault = () => run('Updating default…', async () => { if (!selected) return; await setDefaultResume(uid, selected.id); setLibrary((value) => ({ ...value, defaultId: selected.id })); setNotice(`“${selected.name}” is now the default saved resume.`); });
+
+  const openGeneratedLetter = async (letter: CoverLetter, profile: ResumeProfile) => {
+    if (!isLetter) return;
+    if (dirty && !await confirmChange('Open the generated cover letter as a new draft? Save a version first to keep the current draft in your library.')) return;
+    await run('Opening generated cover letter…', async () => {
+      if (ready) await snapshot();
+      const title = [job.company.trim(), 'Cover letter'].filter(Boolean).join(' · ').slice(0, 120);
+      const opened = await officeSession('sessions', {
+        kind,
+        name: title,
+        profile,
+        document: coverLetterDocument(letter, profile),
+      });
+      setSession(opened);
+      setSelectedId('');
+      setName(title);
+      setBaselineName(title);
+      setBaselineRevision('');
+      setContentDirty(true);
+      setChanges(0);
+      setNotice('Draft opened. Review it in the editor before saving.');
+    });
+  };
   const retryEditor = async () => {
     if (dirty && !await confirmChange('Reopen the last preserved server draft? Edits that have not reached the server may be lost.')) return;
     await run('Reopening document…', async () => { if (!session) return; setSession(await officeSession(`sessions/${session.id}`)); setGeneration((value) => value + 1); setChanges(0); });
@@ -206,5 +230,5 @@ export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'r
     }
     setNotice('PDF attached. Save a named version separately to keep this draft in your library.'); diagnostic('office_resume_attached', { bytes: bytes.length });
   });
-  return { library, session, generation, selectedId, selected, name, job, context, instruction, allowCloud, proposal, loaded, ready, busy, error, notice, dirty, pdf, confirmation, editorRef, setName, setJob, setInstruction, setAllowCloud, setReady, setError, setProposal, resolveConfirmation, chooseVersion, importFile, autoEdit, acceptProposal, undoAi, save, makeDefault, retryEditor, download, preview, closePreview: () => setPdf(null), useForApplication, close, changed: () => { setContentDirty(true); setChanges((count) => count + 1); setNotice(''); } };
+  return { library, session, generation, selectedId, selected, name, job, context, instruction, allowCloud, proposal, loaded, ready, busy, error, notice, dirty, pdf, confirmation, editorRef, setName, setJob, setInstruction, setAllowCloud, setReady, setError, setProposal, resolveConfirmation, chooseVersion, importFile, autoEdit, acceptProposal, undoAi, save, makeDefault, openGeneratedLetter, retryEditor, download, preview, closePreview: () => setPdf(null), useForApplication, close, changed: () => { setContentDirty(true); setChanges((count) => count + 1); setNotice(''); } };
 }
