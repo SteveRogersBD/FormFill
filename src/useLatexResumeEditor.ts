@@ -7,6 +7,7 @@ import starter from './resume-template.tex?raw';
 import { generateLatexResume } from './resumeLatex';
 import { resumePdfName } from './resumePdf';
 import { bytesToBase64 } from './binary';
+import { readApplicationJob } from './applicationPage';
 
 const initialJob = { company: '', role: '', description: '' };
 type Job = typeof initialJob;
@@ -16,7 +17,6 @@ interface Draft {
   template: string;
   name: string;
   selectedId: string;
-  candidateContext: string;
   instruction: string;
   job: Job;
 }
@@ -29,7 +29,7 @@ export function useLatexResumeEditor(uid: string) {
   const [context, setContext] = useState<ResumeEditorContext | null>(null);
   const [draft, setDraft] = useState<Draft>({
     uid, source: starter, template: starter, name: 'My resume', selectedId: '',
-    candidateContext: '', instruction: '', job: initialJob,
+    instruction: '', job: initialJob,
   });
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState('');
@@ -57,7 +57,10 @@ export function useLatexResumeEditor(uid: string) {
       setLibrary(versions);
       setProfile(savedProfile ?? emptyProfile());
       setContext(application);
-      setDraft(restored?.uid === uid ? restored : {
+      setDraft(restored?.uid === uid ? {
+        uid, source: restored.source, template: restored.template, name: restored.name,
+        selectedId: restored.selectedId, instruction: restored.instruction, job: restored.job,
+      } : {
         ...current.current,
         source: saved?.latexSource ?? starter,
         template: saved?.latexSource ?? starter,
@@ -119,11 +122,12 @@ export function useLatexResumeEditor(uid: string) {
     setNotice('');
     const initial = current.current;
     try {
+      const job = context ? await readApplicationJob(context.tabId, context.url) : initial.job;
+      update({ job });
       const source = await generateLatexResume({
         template: initial.template,
         profile,
-        job: initial.job,
-        context: initial.candidateContext,
+        job,
         instruction: initial.instruction,
       });
       if (initial.source === current.current.source && initial.template === current.current.template && initial.selectedId === current.current.selectedId) {
