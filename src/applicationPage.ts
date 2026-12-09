@@ -48,12 +48,12 @@ export async function completeJobContext(scan: ApplicationScan): Promise<Applica
   } catch { return missing; }
 }
 
-export async function scanFrame(tabId: number, frameId: number, capture = false): Promise<ApplicationScan> {
+export async function scanFrame(tabId: number, frameId: number, capture = false, scout: boolean | 'missing' = true): Promise<ApplicationScan> {
   try {
-    return await chrome.tabs.sendMessage(tabId, { type: 'APPLYAI_SCAN_FIELDS', capture }, { frameId }) as ApplicationScan;
+    return await chrome.tabs.sendMessage(tabId, { type: 'APPLYAI_SCAN_FIELDS', capture, scout }, { frameId }) as ApplicationScan;
   } catch {
     await chrome.scripting.executeScript({ target: { tabId, frameIds: [frameId] }, files: ['content.js'] });
-    return await chrome.tabs.sendMessage(tabId, { type: 'APPLYAI_SCAN_FIELDS', capture }, { frameId }) as ApplicationScan;
+    return await chrome.tabs.sendMessage(tabId, { type: 'APPLYAI_SCAN_FIELDS', capture, scout }, { frameId }) as ApplicationScan;
   }
 }
 
@@ -64,17 +64,18 @@ async function injectApplicationFrames(tabId: number): Promise<number[]> {
   return [...new Set(injections.map((injection) => injection.frameId))];
 }
 
-export async function scanActivePage(tabId: number, capture = true): Promise<ScanAttempt> {
-  const topScan = await scanFrame(tabId, 0, capture);
+export async function scanActivePage(tabId: number, capture = true, scout: boolean | 'missing' = true): Promise<ScanAttempt> {
+  const topScan = await scanFrame(tabId, 0, capture, scout);
   for (const origin of topScan.applicationFrameOrigins ?? []) {
     if (!await chrome.permissions.contains({ origins: [hostPermissionPattern(origin)] })) return { permissionOrigin: origin };
   }
 
   const frameIds = await injectApplicationFrames(tabId);
-  const frameScans = await Promise.all(frameIds.map(async (frameId) => ({
+  const otherScans = await Promise.all(frameIds.filter((frameId) => frameId !== 0).map(async (frameId) => ({
     frameId,
-    scan: await chrome.tabs.sendMessage(tabId, { type: 'APPLYAI_SCAN_FIELDS', capture }, { frameId }) as ApplicationScan,
+    scan: await chrome.tabs.sendMessage(tabId, { type: 'APPLYAI_SCAN_FIELDS', capture, scout }, { frameId }) as ApplicationScan,
   })));
+  const frameScans = [{ frameId: 0, scan: topScan }, ...otherScans];
   const primary = frameScans.find((frame) => frame.frameId === 0)?.scan ?? topScan;
   const applicationFrame = frameScans.find((frame) => frame.frameId !== 0 && frame.scan.fields.length > 0);
   const fields = frameScans.flatMap(({ frameId, scan }) => scan.fields.map((field) => ({
