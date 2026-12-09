@@ -61,7 +61,8 @@ createServer(async (req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Length': pdf.length });
     res.end(pdf);
   } catch (reason) {
-    const detail = reason.stdout?.split('\n').find((line) => /^\.\/resume\.tex:\d+:|^! /.test(line))?.trim();
+    const detail = [reason.stdout, reason.stderr].filter(Boolean).join('\n').split('\n')
+      .map((line) => line.trim()).find((line) => /^(?:\.\/)?resume\.tex:\d+:|^!/.test(line));
     const message = reason.killed
       ? 'Compilation exceeded the time or output limit.'
       : detail?.slice(0, 280) || 'LaTeX produced no PDF. Check the document and required packages.';
