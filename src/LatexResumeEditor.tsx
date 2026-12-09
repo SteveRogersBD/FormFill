@@ -3,7 +3,17 @@ import { ResumePreview } from './ResumePreview';
 import { useLatexPreview } from './useLatexPreview';
 import { useLatexResumeEditor } from './useLatexResumeEditor';
 import { ResumeConfirmDialog } from './ResumeConfirmDialog';
+import { resumePdfName } from './resumePdf';
 import './resumeEditor.css';
+
+function downloadFile(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
 
 export function LatexResumeEditor({ uid }: { uid: string }) {
   const editor = useLatexResumeEditor(uid);
@@ -105,5 +115,24 @@ export function LatexResumeEditor({ uid }: { uid: string }) {
         <ResumePreview bytes={preview.bytes} />
       </section>
     </div>
+    <footer className="resume-studio-footer">
+      <span role="status">{editor.action || (editor.generating ? 'Generating resume…' : '')}</span>
+      <div className="resume-actions">
+        <button className="button quiet" disabled={!draft.source.trim()} onClick={() =>
+          downloadFile(new Blob([draft.source], { type: 'text/plain' }), resumePdfName(draft.name).replace(/\.pdf$/, '.tex'))
+        }>Download .tex</button>
+        <button className="button secondary" disabled={!preview.current} onClick={() => {
+          if (preview.current) downloadFile(new Blob([preview.current], { type: 'application/pdf' }), resumePdfName(draft.name));
+        }}>Download PDF</button>
+        <button className="button secondary" disabled={!preview.current || !draft.name.trim() || Boolean(editor.action)} onClick={() => {
+          if (preview.current) void editor.save(preview.current);
+        }}>Save new version</button>
+        {!saved || saved.id === editor.library.defaultId ? null :
+          <button className="button quiet" disabled={Boolean(editor.action)} onClick={() => void editor.makeDefault()}>Make saved version default</button>}
+        {context && <button className="button primary" disabled={!preview.current || Boolean(editor.action)} onClick={() => {
+          if (preview.current) void editor.useForApplication(preview.current);
+        }}>Use for this application</button>}
+      </div>
+    </footer>
   </main>;
 }
