@@ -1,13 +1,35 @@
 import { Annotation, END, START, StateGraph } from '@langchain/langgraph';
 import { RunnableLambda } from '@langchain/core/runnables';
-import { canPlan, fitsControl, makePlannerPrompt, parseProposalBatch, savedPlan, validateProposal, type InferenceSource, type PlanEntry, type PlannerInput, type PlannerResult, type ValidationProblem } from './planner';
+import { canPlan, createAnswerStreamParser, fitsControl, makePlannerPrompt, parseProposalBatch, proposalSchema, savedPlan, validateProposal, type InferenceSource, type PlanEntry, type PlannerInput, type PlannerResult, type Proposal, type ValidationProblem } from './planner';
 import { diagnostic } from './diagnostics';
 import { matchQuestion } from './questions';
+import type { DetectedField } from './fields';
 
 export interface PlannerModels {
   prepareDevice: (prompt: string) => Promise<boolean>;
-  device: (prompt: string) => Promise<string>;
-  cloud: (prompt: string) => Promise<string>;
+  device: (prompt: string, onChunk?: (chunk: string) => void) => Promise<string>;
+  cloud: (prompt: string, onChunk?: (chunk: string) => void) => Promise<string>;
+}
+export type StreamedAnswerMeta = { attempt: number; conflict?: boolean };
+export type EntryCallback = (entry: PlanEntry, field: DetectedField, meta: StreamedAnswerMeta) => void;
+
+function resolveProposalEntry(proposal: Proposal, field: DetectedField, input: PlannerInput, source: InferenceSource, retry: boolean, onReject?: (problem: ValidationProblem) => void) {
+  const accepted = validateProposal(proposal, field, input, source, onReject);
+  if (!accepted) return null;
+  const existingFilled = retry ? input.filledValues?.[field.id] : undefined;
+  if (existingFilled && existingFilled !== accepted.value) {
+    return {
+      entry: {
+        ...accepted,
+        value: existingFilled,
+        status: 'needs_review' as const,
+        requiresConfirmation: true,
+        reason: `Retry returned a conflicting answer (${accepted.value}) for an already-filled field. Review before submitting.`,
+      },
+      conflict: true,
+    };
+  }
+  return { entry: accepted, conflict: false };
 }
 const State = Annotation.Root({
   entries: Annotation<PlanEntry[]>(), warnings: Annotation<string[]>(),
