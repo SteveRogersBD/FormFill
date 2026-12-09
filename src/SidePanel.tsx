@@ -533,7 +533,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
         application = await completeJobContext(attempt.scan);
       }
       const { createResumeContext } = await import('./resumeWorkspace');
-      const context = await createResumeContext(user.uid, tab.id, application);
+      const context = await createResumeContext(user.uid, tab.id, application, editor);
       await chrome.scripting.executeScript({ target: { tabId: tab.id, frameIds: [0] }, files: ['content.js'] });
       const response = await chrome.tabs.sendMessage(tab.id, { type: 'APPLYAI_OPEN_RESUME_EDITOR', contextId: context.id, editor }, { frameId: 0 });
       if (!response?.ready) throw new Error(`The page could not open the ${label}. Reload this job page and try again.`);
