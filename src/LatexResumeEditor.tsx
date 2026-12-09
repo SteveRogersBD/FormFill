@@ -2,13 +2,20 @@ import { useState } from 'react';
 import { ResumePreview } from './ResumePreview';
 import { useLatexPreview } from './useLatexPreview';
 import { useLatexResumeEditor } from './useLatexResumeEditor';
+import { ResumeConfirmDialog } from './ResumeConfirmDialog';
 import './resumeEditor.css';
 
 export function LatexResumeEditor({ uid }: { uid: string }) {
   const editor = useLatexResumeEditor(uid);
   const { draft, loaded, error, notice, context, update } = editor;
   const [allowCloud, setAllowCloud] = useState(false);
+  const [switchDocument, setSwitchDocument] = useState<(() => void) | null>(null);
   const preview = useLatexPreview(draft.source, loaded);
+  const saved = editor.library.versions.find((version) => version.id === draft.selectedId);
+  const changeDocument = (change: () => void) => {
+    if (draft.source === (saved?.latexSource ?? draft.template)) change();
+    else setSwitchDocument(() => change);
+  };
   if (!loaded) return <main className="resume-studio">
     <h1>LaTeX resume</h1>
     {error
@@ -26,6 +33,35 @@ export function LatexResumeEditor({ uid }: { uid: string }) {
     </header>
     {error && <p className="notice error" role="alert">{error}</p>}
     {notice && <p className="notice success" role="status">{notice}</p>}
+    <div className="resume-library-bar">
+      <label className="form-field">
+        <span>LaTeX version</span>
+        <select value={draft.selectedId} disabled={Boolean(editor.action)} onChange={(event) => {
+          const id = event.target.value;
+          changeDocument(() => editor.openVersion(id));
+        }}>
+          <option value="">New resume from template</option>
+          {editor.library.versions.filter((version) => version.latexSource).map((version) =>
+            <option key={version.id} value={version.id}>{version.name}{version.id === editor.library.defaultId ? ' (Default)' : ''}</option>)}
+        </select>
+      </label>
+      <label className="form-field">
+        <span>Version name</span>
+        <input value={draft.name} maxLength={120} onChange={(event) => update({ name: event.target.value })} />
+      </label>
+      <label className="button secondary">
+        Import .tex template
+        <input type="file" className="resume-file-input" accept=".tex" disabled={Boolean(editor.action)} onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = '';
+          if (file) changeDocument(() => void editor.importTemplate(file));
+        }} />
+      </label>
+    </div>
+    {switchDocument && <ResumeConfirmDialog message="Switch documents and discard the current changes? Save a named version first if you want to keep them." onResolve={(accepted) => {
+      if (accepted) switchDocument();
+      setSwitchDocument(null);
+    }} />}
     <details className="resume-ai-card">
       <summary>Generate from a job description</summary>
       <div className="field-grid">
