@@ -14,6 +14,7 @@ export interface PlannerInput {
   allowCloud: boolean;
   fixedAnswers?: Record<string, string>;
   previousAnswers?: Record<string, string>;
+  filledValues?: Record<string, string>;
   draftsAllowed?: boolean;
   userInstruction?: string;
 }
