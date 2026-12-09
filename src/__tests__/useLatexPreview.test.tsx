@@ -13,7 +13,7 @@ it('ignores superseded compiles and retains the last PDF when the current source
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const host = document.createElement('div');
   const root = createRoot(host);
-  const goodPdf = new TextEncoder().encode('%PDF-good');
+  const goodPdf = Uint8Array.from(new TextEncoder().encode('%PDF-good'));
   let finishOld!: (value: Uint8Array) => void;
   let preview!: ReturnType<typeof useLatexPreview>;
   const request = vi.mocked(officeRequest);
@@ -34,7 +34,7 @@ it('ignores superseded compiles and retains the last PDF when the current source
     await act(async () => vi.advanceTimersByTimeAsync(850));
     await act(async () => root.render(<Fixture source="broken" />));
     await act(async () => vi.advanceTimersByTimeAsync(850));
-    await act(async () => finishOld(new TextEncoder().encode('%PDF-outdated')));
+    await act(async () => finishOld(Uint8Array.from(new TextEncoder().encode('%PDF-outdated'))));
 
     expect(request.mock.calls.map(([, input]) => input)).toEqual([{ source: 'good' }, { source: 'outdated' }, { source: 'broken' }]);
     expect(preview.bytes).toBe(goodPdf);
