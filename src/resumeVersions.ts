@@ -9,6 +9,7 @@ const versionSchema = z.object({
   document: resumeDocumentSchema.optional(),
   pdfPath: z.string().min(1).max(1000),
   docxPath: z.string().min(1).max(1000).optional(),
+  latexSource: z.string().min(1).max(100_000).optional(),
   createdAt: z.number(),
   updatedAt: z.number(),
   job: z.object({ company: z.string().max(300), role: z.string().max(500), url: z.string().max(3000) }).optional(),
