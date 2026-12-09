@@ -13,6 +13,7 @@ import { resumePdfName, type ResumePdf } from './resumePdf';
 import { diagnostic } from './diagnostics';
 
 interface Proposal { explanation: string; edits: ResumeTextEdit[]; sourceText: string; }
+type LetterJob = Pick<ResumeEditorContext, 'company' | 'role'>;
 export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'resume') {
   const isLetter = kind === 'cover-letter';
   const documentLabel = isLetter ? 'cover letter' : 'resume';
@@ -26,6 +27,7 @@ export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'r
   const [contentDirty, setContentDirty] = useState(false);
   const [context, setContext] = useState<ResumeEditorContext | null>(null);
   const [job, setJob] = useState({ company: '', role: '', description: '' });
+  const [letterJob, setLetterJob] = useState<LetterJob>();
   const [instruction, setInstruction] = useState(''); const [allowCloud, setAllowCloud] = useState(false);
   const [proposal, setProposal] = useState<Proposal | null>(null);
   const [loaded, setLoaded] = useState(false); const [ready, setReady] = useState(false);
@@ -64,8 +66,12 @@ export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'r
         const profile = await loadProfile(uid) ?? emptyProfile();
         await preserveUploadedResume(uid, profile);
       }
-      const [saved, restored] = await Promise.all([loadLibrary(), chrome.storage.session.get(storageKey)]);
-      const draft = restored[storageKey] as { uid?: string; sessionId?: string; selectedId?: string; name?: string; baselineRevision?: string; baselineName?: string; dirty?: boolean } | undefined;
+      const [saved, restored] = await Promise.all([loadLibrary().catch((reason) => {
+        if (!isLetter) throw reason;
+        if (mounted.current) setError('The saved cover letter library is unavailable. You can still generate and review text.');
+        return { versions: [], defaultId: '' } satisfies ResumeLibrary;
+      }), chrome.storage.session.get(storageKey)]);
+      const draft = restored[storageKey] as { uid?: string; sessionId?: string; selectedId?: string; name?: string; baselineRevision?: string; baselineName?: string; dirty?: boolean; letterJob?: LetterJob } | undefined;
       const version = isLetter && jobContext
         ? saved.versions.find((item) => item.job?.url === jobContext.url)
         : saved.versions.find((item) => item.id === saved.defaultId) ?? saved.versions[0];
@@ -80,6 +86,7 @@ export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'r
       setLibrary(saved); setContext(jobContext); setJob({ company: jobContext?.company ?? '', role: jobContext?.role ?? '', description: jobContext?.description ?? '' });
       setSelectedId(restoredDraft ? draft?.selectedId ?? '' : version?.id ?? '');
       const title = opened?.name ?? initialName;
+      if (isLetter) setLetterJob(restoredDraft ? draft?.letterJob : version?.job);
       setName(restoredDraft ? draft?.name ?? title : title);
       setBaselineName(restoredDraft ? draft?.baselineName ?? title : title);
       setBaselineRevision(restoredDraft ? draft?.baselineRevision ?? opened?.revision ?? '' : opened?.revision ?? '');
@@ -90,8 +97,8 @@ export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'r
   }, [uid, contextId, kind]);
   useEffect(() => {
     if (!session || !loaded) return;
-    void chrome.storage.session.set({ [storageKey]: { uid, sessionId: session.id, selectedId, name, baselineName, baselineRevision, dirty: contentDirty } }).catch(() => setError('The draft is saved on the server, but its reopen shortcut could not be kept. Save a named version before closing.'));
-  }, [session, loaded, uid, storageKey, selectedId, name, baselineName, baselineRevision, contentDirty]);
+    void chrome.storage.session.set({ [storageKey]: { uid, sessionId: session.id, selectedId, name, baselineName, baselineRevision, dirty: contentDirty, ...(letterJob ? { letterJob } : {}) } }).catch(() => setError('The draft is saved on the server, but its reopen shortcut could not be kept. Save a named version before closing.'));
+  }, [session, loaded, uid, storageKey, selectedId, name, baselineName, baselineRevision, contentDirty, letterJob]);
 
   const snapshot = async (): Promise<OfficeSnapshot> => {
     if (!session || !editorRef.current || !ready) throw new Error('Wait for the document editor to load.');
@@ -132,6 +139,7 @@ export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'r
       const version = library.versions.find((item) => item.id === id); if (!version) return;
       const opened = await openVersion(version);
       if (!opened) return;
+      if (isLetter) setLetterJob(version.job);
       setSession(opened); setSelectedId(id); setName(version.name); setBaselineName(version.name); setBaselineRevision(opened.revision); setContentDirty(false); setChanges(0); setProposal(null); setNotice('');
     });
   };
@@ -178,7 +186,9 @@ export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'r
     await run(`Saving ${documentLabel} version…`, async () => {
       if (!session) return;
       const source = await snapshot();
-      const saved = await officeRequest(`sessions/${session.id}/save`, { name, ...(replace && selected ? { replaceId: selected.id, expectedUpdatedAt: selected.updatedAt } : {}), ...(context ? { job: { company: job.company, role: job.role, url: context.url } } : {}) }) as { id: string };
+      const sourceJob = isLetter && letterJob ? letterJob : job;
+      const jobUrl = isLetter ? selected?.job?.url ?? context?.url : context?.url;
+      const saved = await officeRequest(`sessions/${session.id}/save`, { name, ...(replace && selected ? { replaceId: selected.id, expectedUpdatedAt: selected.updatedAt } : {}), ...(jobUrl ? { job: { company: sourceJob.company, role: sourceJob.role, url: jobUrl } } : {}) }) as { id: string };
       setLibrary(await loadLibrary()); setSelectedId(saved.id); setBaselineRevision(source.revision); setBaselineName(name); setContentDirty(false);
       setNotice(isLetter ? 'Cover letter saved as DOCX and PDF.' : 'DOCX and matching PDF saved. Your dashboard profile is unchanged.');
       diagnostic('office_version_saved', { kind, replaced: replace });
@@ -186,12 +196,12 @@ export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'r
   };
   const makeDefault = () => run('Updating default…', async () => { if (!selected) return; await setDefaultResume(uid, selected.id); setLibrary((value) => ({ ...value, defaultId: selected.id })); setNotice(`“${selected.name}” is now the default saved resume.`); });
 
-  const openGeneratedLetter = async (letter: CoverLetter, profile: ResumeProfile) => {
+  const openGeneratedLetter = async (letter: CoverLetter, profile: ResumeProfile, generatedJob: LetterJob) => {
     if (!isLetter) return;
     if (dirty && !await confirmChange('Open the generated cover letter as a new draft? Save a version first to keep the current draft in your library.')) return;
     await run('Opening generated cover letter…', async () => {
       if (ready) await snapshot();
-      const title = [job.company.trim(), 'Cover letter'].filter(Boolean).join(' · ').slice(0, 120);
+      const title = [generatedJob.company.trim(), 'Cover letter'].filter(Boolean).join(' · ').slice(0, 120);
       const opened = await officeSession('sessions', {
         kind,
         name: title,
@@ -199,6 +209,7 @@ export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'r
         document: coverLetterDocument(letter, profile),
       });
       setSession(opened);
+      setLetterJob({ company: generatedJob.company, role: generatedJob.role });
       setSelectedId('');
       setName(title);
       setBaselineName(title);
