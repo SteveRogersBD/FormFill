@@ -11,6 +11,14 @@ Open **Edit resume for this job** to see the source editor and PDF preview. **DO
 
 Deploy the Google Cloud compiler with the existing document service using the [deployment script](infra/onlyoffice/deploy-application.ps1). Then rebuild with `npm run build` and reload ApplyAI. To check the workflow, edit the title in the source pane, wait for it to appear in the PDF, introduce and fix a LaTeX error, then save and reopen the version.
 
+## Cover letters
+
+Open **Generate cover letter** from ApplyAI on a job page. Review the captured job description, optionally choose a saved resume, and add any missing context or instructions. Enable Gemini and generate a draft. **Open in DOCX editor** loads the reviewed text into the starter letter template. You can edit it, preview the PDF, download DOCX or PDF, or save a named version in the cover letter library.
+
+The resume and cover letter windows stay open independently. Select either action again in the side panel to bring its window forward without restarting its generation. The dashboard's **Cover letter library** also opens saved letters and accepts a pasted job description.
+
+The letter library uses the same authenticated document service with separate saved records and files. Deploy using [the existing application script](infra/onlyoffice/deploy-application.ps1), rebuild, reload ApplyAI, and verify that saving and reopening a letter leaves the resume default intact.
+
 ## DOCX editor
 
 Open **Resume library & editor** in the dashboard or **Edit resume for this job** in the extension panel. The studio uses self-hosted ONLYOFFICE in the existing floating, draggable and resizable workspace.
