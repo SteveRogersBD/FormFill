@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { loadProfile } from './data';
 import { emptyProfile } from './profile';
-import { coverLetterDocument, starterCoverLetter } from './coverLetter';
+import { starterCoverLetterDocument } from './coverLetter';
 import { loadResumeLibrary, loadResumeDocument, preserveUploadedResume, setDefaultResume, type ResumeLibrary, type ResumeVersion } from './resumeVersions';
 import { loadResumeContext, attachApplicationResume, type ResumeEditorContext } from './resumeWorkspace';
 import { documentFromProfile, documentFromText, type ResumeTextEdit } from './resumeDocument';
@@ -77,7 +77,7 @@ export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'r
         name: initialName,
         useTemplate: true,
         profile,
-        document: coverLetterDocument(starterCoverLetter, profile),
+        document: starterCoverLetterDocument(profile),
       });
     }
     const profile = version?.profile ?? await loadProfile(uid) ?? emptyProfile();
