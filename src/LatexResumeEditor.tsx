@@ -37,7 +37,7 @@ export function LatexResumeEditor({ uid }: { uid: string }) {
     <header className="resume-studio-header">
       <div>
         <h1>LaTeX resume</h1>
-        {context && <p className="muted">{[context.role, context.company].filter(Boolean).join(' · ')}</p>}
+        {(draft.job.role || draft.job.company) && <p className="muted">{[draft.job.role, draft.job.company].filter(Boolean).join(' · ')}</p>}
       </div>
       <button className="button quiet" onClick={() => void editor.close()}>Close</button>
     </header>
@@ -74,25 +74,15 @@ export function LatexResumeEditor({ uid }: { uid: string }) {
     }} />}
     <details className="resume-ai-card">
       <summary>Generate from a job description</summary>
-      <div className="field-grid">
-        <label className="form-field span-two">
-          <span>Full job description</span>
-          <textarea rows={5} maxLength={100000} value={draft.job.description} onChange={(event) => update({ job: { ...draft.job, description: event.target.value } })} />
-        </label>
-        <label className="form-field">
-          <span>Additional experience or context (optional)</span>
-          <textarea rows={3} maxLength={20000} value={draft.candidateContext} onChange={(event) => update({ candidateContext: event.target.value })} />
-        </label>
-        <label className="form-field">
-          <span>Instruction (optional)</span>
-          <textarea rows={3} maxLength={4000} value={draft.instruction} onChange={(event) => update({ instruction: event.target.value })} placeholder="Emphasize my backend projects." />
-        </label>
-      </div>
+      <label className="form-field">
+        <span>Instruction (optional)</span>
+        <textarea rows={3} maxLength={4000} value={draft.instruction} onChange={(event) => update({ instruction: event.target.value })} placeholder="Emphasize my backend projects." />
+      </label>
       <label className="cloud-consent">
         <input type="checkbox" checked={allowCloud} onChange={(event) => setAllowCloud(event.target.checked)} />
         Allow Gemini to use my saved profile, template, and job details.
       </label>
-      <button className="button primary" disabled={!allowCloud || !draft.job.description.trim() || editor.generating} onClick={() => void editor.generate()}>
+      <button className="button primary" disabled={!allowCloud || editor.generating} onClick={() => void editor.generate()}>
         {editor.generating ? 'Generating resume…' : 'Generate resume'}
       </button>
       {editor.generated && <p role="status">
