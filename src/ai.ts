@@ -9,7 +9,7 @@ const modelOutputSchema = z.object({
 }).strict();
 const coverLetterSchema = z.string().trim().min(1).max(5000);
 const jobDescriptionSchema = z.string().trim().min(1).max(12_000);
-const resumeExtractionSchema = resumeProfileSchema.omit({ resumePath: true, updatedAt: true, workExperience: true }).extend({ workExperience: z.array(workExperienceSchema).max(100) });
+const resumeExtractionSchema = resumeProfileSchema.omit({ resumePath: true, updatedAt: true, workExperience: true, github: true }).extend({ workExperience: z.array(workExperienceSchema).max(100) });
 
 export interface AIField { id: string; label: string; type: string; }
 

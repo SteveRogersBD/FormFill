@@ -98,7 +98,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => Prom
     try {
       const { extractProfile } = await import('./resumeParser');
       const extracted = await extractProfile(selected);
-      setProfile((current) => ({ ...extracted, resumePath: current.resumePath }));
+      setProfile((current) => ({ ...extracted, github: current.github, resumePath: current.resumePath }));
       setMessage('Resume parsed in this browser. Review every field and fill in anything that was missed.');
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not read this PDF.'); }
     finally { setWorking(false); }
