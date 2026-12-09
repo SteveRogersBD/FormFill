@@ -115,4 +115,39 @@ describe('sequential Firebase hybrid adapter', () => {
     await planApplication({ ...input(), allowCloud: false });
     expect(mocks.generate).not.toHaveBeenCalled();
   });
+
+  it('streams cloud answers via generateContentStream and emits entries before the stream finishes', async () => {
+    mocks.measure.mockResolvedValue(9000);
+    const twoFields = {
+      ...input(),
+      fields: [
+        { id: '1', label: 'Networking profile', type: 'text', required: false, options: [], selector: '' },
+        { id: '2', label: 'City', type: 'text', required: false, options: [], selector: '' },
+      ],
+    };
+    let releaseSecond!: () => void;
+    const secondReady = new Promise<void>((resolve) => { releaseSecond = resolve; });
+    const generateContentStream = vi.fn().mockResolvedValue({
+      stream: (async function* () {
+        yield { text: () => '{"answers":[{"fieldId":"1","kind":"answer","keys":["profile.linkedin"],"draft":"https://linkedin.com/in/jordan","reason":"LinkedIn"}' };
+        await secondReady;
+        yield { text: () => ',{"fieldId":"2","kind":"answer","keys":["profile.city"],"draft":"Chicago","reason":"City"}]}' };
+      })(),
+    });
+    mocks.getModel.mockImplementation(() => ({
+      initializeDeviceModel: mocks.initialize,
+      generateContent: mocks.generate,
+      generateContentStream,
+    }));
+    const seen: string[] = [];
+    const pending = planApplication(twoFields, undefined, (entry) => {
+      seen.push(`${entry.fieldId}:${entry.value}`);
+      if (entry.fieldId === '1') releaseSecond();
+    });
+    const result = await pending;
+    expect(generateContentStream).toHaveBeenCalledOnce();
+    expect(mocks.generate).not.toHaveBeenCalled();
+    expect(seen).toEqual(['1:https://linkedin.com/in/jordan', '2:Chicago']);
+    expect(result.entries.map((entry) => entry.value)).toEqual(['https://linkedin.com/in/jordan', 'Chicago']);
+  });
 });
