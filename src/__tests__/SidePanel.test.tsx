@@ -8,11 +8,12 @@ import { emptyProfile } from '../profile';
 import { emptyPreferences } from '../preferences';
 import { SidePanel } from '../SidePanel';
 
-const mocks = vi.hoisted(() => ({ profile: vi.fn(), preferences: vi.fn(), plan: vi.fn(), connection: vi.fn(), debug: vi.fn(), message: vi.fn(), session: new Map<string, unknown>() }));
+const mocks = vi.hoisted(() => ({ profile: vi.fn(), preferences: vi.fn(), plan: vi.fn(), connection: vi.fn(), debug: vi.fn(), message: vi.fn(), chat: vi.fn(), session: new Map<string, unknown>() }));
 vi.mock('../data', () => ({ loadProfile: mocks.profile, loadPreferences: mocks.preferences, listApplications: async () => [], getResumeAttachment: vi.fn(), saveApplication: vi.fn(), updateApplication: vi.fn() }));
 vi.mock('../firebase', () => ({ firebaseAppCheckReady: true }));
 vi.mock('../plannerModel', () => ({ planApplication: mocks.plan, checkAIConnection: mocks.connection }));
 vi.mock('../appCheckDebug', () => ({ getAppCheckDebugDetails: mocks.debug }));
+vi.mock('../questionChat', () => ({ askAboutJob: mocks.chat, seedQuestionChat: vi.fn().mockResolvedValue(undefined) }));
 
 let root: Root;
 let host: HTMLDivElement;
@@ -35,7 +36,7 @@ beforeEach(async () => {
   ], attempts: ['ON_DEVICE'], warnings: [] });
   mocks.message.mockImplementation(async (_tab: number, message: { type: string }) => message.type === 'APPLYAI_SCAN_FIELDS' ? application : { filled: 1, failed: [] });
   vi.stubGlobal('chrome', {
-    tabs: { query: async () => [{ id: 1, url: application.url }], sendMessage: mocks.message },
+    tabs: { query: async () => [{ id: 1, url: application.url }], get: async () => ({ url: application.url }), sendMessage: mocks.message },
     storage: { session: { get: async (key: string) => ({ [key]: mocks.session.get(key) }), set: async (data: Record<string, unknown>) => { for (const [key, value] of Object.entries(data)) mocks.session.set(key, structuredClone(value)); }, remove: async (key: string) => { mocks.session.delete(key); } } }, permissions: { contains: async () => true },
     scripting: { executeScript: async () => [{ frameId: 0 }] },
   });
@@ -45,6 +46,36 @@ beforeEach(async () => {
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe('AI side panel workflow', () => {
+  it('answers a job chat question before Autofill and keeps the job for follow-ups', async () => {
+    mocks.message.mockResolvedValue(application);
+    mocks.chat.mockResolvedValue('The role matches my backend work.');
+    expect(mocks.message).not.toHaveBeenCalled();
+    const input = host.querySelector<HTMLTextAreaElement>('.job-chat textarea')!;
+    const send = async (question: string) => {
+      await act(async () => { input.value = question; Simulate.change(input); });
+      await act(async () => button('Send').click());
+    };
+    await send('Why do you want to join?');
+    expect(mocks.message).toHaveBeenCalledExactlyOnceWith(1, { type: 'APPLYAI_READ_JOB_PAGE' }, { frameId: 0 });
+    expect(mocks.chat).toHaveBeenCalledWith({ company: application.company, role: application.role, description: application.description }, expect.any(Object), 'Why do you want to join?', []);
+    await send('Make it shorter.');
+    expect(mocks.chat.mock.calls[1][3]).toEqual([{ question: 'Why do you want to join?', answer: 'The role matches my backend work.' }]);
+    expect(mocks.message).toHaveBeenCalledOnce();
+    expect(mocks.plan).not.toHaveBeenCalled();
+  });
+
+  it('copies each saved link directly from the opening panel', async () => {
+    mocks.profile.mockResolvedValue({ ...emptyProfile(), github: 'github.com/example', linkedin: 'linkedin.com/in/example', portfolio: 'https://example.com/work', updatedAt: 1 });
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    await act(async () => root.unmount()); root = createRoot(host);
+    await act(async () => root.render(<SidePanel user={{ uid: 'user' } as User} onLogout={async () => {}} />));
+    for (const label of ['GitHub', 'LinkedIn', 'Portfolio']) await act(async () => button(label).click());
+    expect(writeText.mock.calls.flat()).toEqual(['https://github.com/example', 'https://linkedin.com/in/example', 'https://example.com/work']);
+    expect(mocks.message).not.toHaveBeenCalled();
+    expect(mocks.chat).not.toHaveBeenCalled();
+  });
+
   it('keeps scanned questions available when the profile database cannot be reached', async () => {
     mocks.profile.mockRejectedValue(new Error('Profile database unavailable.'));
     mocks.plan.mockResolvedValue({ entries: [], attempts: [], warnings: [] });
