@@ -3,7 +3,7 @@ import { getFirebaseServices } from './firebase';
 import { resumeProfileSchema, type ResumeProfile } from './profile';
 import { documentFromText, resumeDocumentSchema, type ResumeDocument } from './resumeDocument';
 
-const versionSchema = z.object({
+export const resumeVersionSchema = z.object({
   name: z.string().trim().min(1).max(120),
   profile: resumeProfileSchema,
   document: resumeDocumentSchema.optional(),
@@ -15,7 +15,7 @@ const versionSchema = z.object({
   job: z.object({ company: z.string().max(300), role: z.string().max(500), url: z.string().max(3000) }).optional(),
 });
 
-export type ResumeVersion = z.infer<typeof versionSchema> & { id: string };
+export type ResumeVersion = z.infer<typeof resumeVersionSchema> & { id: string };
 export interface ResumeLibrary { versions: ResumeVersion[]; defaultId: string; }
 
 export async function loadResumeDocument(version: ResumeVersion): Promise<ResumeDocument> {
@@ -32,7 +32,7 @@ export async function loadResumeLibrary(uid: string): Promise<ResumeLibrary> {
     getDocs(collection(db, 'users', uid, 'resumes')),
     getDoc(doc(db, 'users', uid, 'resumeSettings', 'current')),
   ]);
-  const versions = records.docs.map((record) => ({ id: record.id, ...versionSchema.parse(record.data()) })).sort((a, b) => b.updatedAt - a.updatedAt);
+  const versions = records.docs.map((record) => ({ id: record.id, ...resumeVersionSchema.parse(record.data()) })).sort((a, b) => b.updatedAt - a.updatedAt);
   return { versions, defaultId: typeof settings.data()?.defaultId === 'string' ? settings.data()!.defaultId : '' };
 }
 
@@ -49,7 +49,7 @@ export async function preserveUploadedResume(uid: string, profile: ResumeProfile
     const [saved, config] = await Promise.all([transaction.get(record), transaction.get(settings)]);
     if (saved.exists()) return;
     const time = profile.updatedAt ?? Date.now();
-    transaction.set(record, versionSchema.parse({ name: 'Uploaded resume', profile, pdfPath: profile.resumePath, createdAt: time, updatedAt: time }));
+    transaction.set(record, resumeVersionSchema.parse({ name: 'Uploaded resume', profile, pdfPath: profile.resumePath, createdAt: time, updatedAt: time }));
     if (options.updateProfile) transaction.set(doc(db, 'users', uid, 'profile', 'current'), profile);
     if (options.makeDefault || !config.exists()) transaction.set(settings, { defaultId: id });
   });
@@ -61,7 +61,7 @@ export async function saveResumeVersion(uid: string, input: { name: string; prof
   const { doc, runTransaction } = await import('firebase/firestore');
   const id = input.replace?.id ?? crypto.randomUUID();
   // Validate before uploading so invalid drafts cannot leave unused files behind.
-  const draft = versionSchema.parse({
+  const draft = resumeVersionSchema.parse({
     name: input.name,
     profile: input.profile,
     ...(input.document ? { document: input.document } : {}),
