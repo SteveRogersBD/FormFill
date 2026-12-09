@@ -788,7 +788,9 @@ if (!contentWorld.__applyAiPageListenerInstalled) {
       }
       // Remove annotations from older builds before reading labels or opening menus.
       clearUnansweredFields();
-      void scoutCustomOptions().then(() => sendResponse({
+      const scoutMode = message.scout === false ? null : message.scout === 'missing' ? 'missing' : 'all';
+      const prepareScan = scoutMode ? scoutCustomOptions(scoutMode) : Promise.resolve();
+      void prepareScan.then(() => sendResponse({
         ...readJobPage(),
         fields: scanFields(),
         captures: message.capture ? [captureApplication()] : undefined,
