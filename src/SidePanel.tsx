@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { PlannerResult } from './planner';
+import { savedPlan, type PlannerResult } from './planner';
 import type { User } from 'firebase/auth';
 import { listApplications, loadPreferences, loadProfile, saveApplication, updateApplication, type ApplicationRecord } from './data';
 import { emptyProfile, type ResumeProfile } from './profile';
@@ -47,17 +47,28 @@ async function rescanApplicationFrames(tabId: number, previous: ApplicationScan)
   return { ...previous, fields: frames.flatMap(({ frameId, scan }) => scan.fields.map((field) => ({ ...field, id: `frame-${frameId}-${field.id}`, frameId, frameFieldId: field.id }))) };
 }
 
-async function understandApplication(tabId: number, application: ApplicationScan, allowCloud: boolean, progress: (text: string) => void) {
+async function understandApplication(tabId: number, application: ApplicationScan, allowCloud: boolean, progress: (text: string) => void, previousWarning = '') {
+  const browserScan = { ...application, captures: undefined };
+  if (previousWarning) return { application: browserScan, warning: previousWarning };
   const { extractApplication } = await import('./applicationExtraction');
   diagnostic('application_capture_ready', { fieldCount: application.fields.length, frames: application.captures?.map((capture) => ({ frameId: capture.frameId, fields: capture.fields.length, textLength: capture.text.length })) });
-  const extracted = await extractApplication(application, allowCloud, progress);
+  let extracted: ApplicationScan;
+  try {
+    extracted = await extractApplication(application, allowCloud, progress);
+  } catch (reason) {
+    diagnostic('application_extraction_fallback', { errorType: reason instanceof Error ? reason.name : 'UnknownError', cloudConfigured: firebaseAppCheckReady });
+    const warning = !firebaseAppCheckReady
+      ? 'Cloud AI is not configured in this extension build. Autofill used saved answers for fields it could identify.'
+      : 'AI could not read the application. Autofill used saved answers for fields it could identify.';
+    return { application: browserScan, warning };
+  }
   diagnostic('application_extracted', { fields: extracted.fields.map((field) => ({ fieldId: field.id, sourceIds: field.sourceIds, label: field.label, type: field.type, required: field.required, optionCount: field.options.length })), hasJobDescription: Boolean(extracted.description?.trim()) });
   for (const frameId of new Set(extracted.fields.map((field) => field.frameId ?? 0))) {
     const expected = extracted.fields.filter((field) => (field.frameId ?? 0) === frameId);
     const response = await chrome.tabs.sendMessage(tabId, { type: 'APPLYAI_APPLY_EXTRACTION', fields: expected.map((field) => ({ ...field, id: field.frameFieldId ?? field.id })) }, { frameId }) as { fields?: ApplicationScan['fields'] };
     if (!response?.fields || expected.some((field) => !response.fields!.some((actual) => actual.id === (field.frameFieldId ?? field.id)))) throw new Error('The application changed during extraction. Retry Autofill.');
   }
-  return rescanApplicationFrames(tabId, extracted);
+  return { application: await rescanApplicationFrames(tabId, extracted), warning: '' };
 }
 
 async function markUnansweredOnPage(tabId: number, fields: ApplicationScan['fields'], unanswered: (ApplicationScan['fields'][number] & { reason: string })[]) {
@@ -111,7 +122,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
   const owner = useRef(user.uid);
   owner.current = user.uid;
 
-  const analyze = async (application: ApplicationScan, currentProfile: ResumeProfile, currentPreferences: Preferences, previousAnswers: Record<string, string> = {}): Promise<PlannerResult | null> => {
+  const analyze = async (application: ApplicationScan, currentProfile: ResumeProfile, currentPreferences: Preferences, previousAnswers: Record<string, string> = {}, extractionWarning = ''): Promise<PlannerResult | null> => {
     setFilled(false);
     const token = operation.current;
     const uid = user.uid;
@@ -125,11 +136,13 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     };
     const { planApplication } = await import('./plannerModel');
     if (token !== operation.current || owner.current !== uid) return null;
-    const result = await planApplication(input, (message) => { if (token === operation.current && owner.current === uid) setNotice(message); });
+    const result: PlannerResult = extractionWarning
+      ? { entries: savedPlan(input, true), attempts: [], warnings: [extractionWarning] }
+      : await planApplication(input, (message) => { if (token === operation.current && owner.current === uid) setNotice(message); });
     if (token !== operation.current || owner.current !== uid) return null;
     diagnostic('writing_context', { hasJobDescription: Boolean(application.description?.trim()), profileWritingAllowed: true });
     setPlan(result);
-    if (application.tabId !== undefined) {
+    if (application.tabId !== undefined && !extractionWarning) {
       const { seedQuestionChat } = await import('./questionChat');
       await seedQuestionChat(uid, application.tabId, application.url, input, result).catch(() => setError('Question chat could not save its context. Autofill can continue; retry Autofill to enable chat.'));
     }
@@ -218,8 +231,8 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
       const currentPreferences = latestPreferences ?? preferences;
       diagnostic('saved_context_loaded', { profileLoaded: Boolean(latestProfile), preferencesLoaded: Boolean(latestPreferences), populatedProfileKeys: Object.entries(currentProfile).filter(([, value]) => (typeof value === 'string' && value.trim()) || (Array.isArray(value) && value.length)).map(([key]) => key), populatedPreferenceKeys: Object.entries(currentPreferences).filter(([, value]) => typeof value === 'string' && value.trim()).map(([key]) => key), hasResume: Boolean(currentProfile.resumePath), eeoSharingEnabled: currentPreferences.eeoOptIn });
       setProfile(currentProfile); setPreferences(currentPreferences);
-      let application = await completeJobContext(attempt.scan);
-      application = await understandApplication(tab.id, application, cloudConsent, setNotice);
+      const extracted = await understandApplication(tab.id, await completeJobContext(attempt.scan), cloudConsent, setNotice);
+      let application = extracted.application;
       if (token !== operation.current || owner.current !== uid) return;
       const sameApplication = scan?.url === application.url && scan?.tabId === application.tabId;
       // Keep a reviewed JD when this page cannot supply it on a subsequent scan.
@@ -240,15 +253,15 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
         setNotice('No application fields were found on this page. Open the application form and press Autofill again.');
         return;
       }
-      const analyzed = await analyze(application, currentProfile, currentPreferences, rememberedAnswers);
+      const analyzed = await analyze(application, currentProfile, currentPreferences, rememberedAnswers, extracted.warning);
       if (!analyzed || token !== operation.current || owner.current !== uid) return;
       const answerValues = Object.fromEntries(analyzed.entries.map((entry) => [entry.fieldId, entry.value]));
-      await fillApplication(tab.id, application, analyzed, answerValues, currentProfile, currentPreferences, token, uid);
+      await fillApplication(tab.id, application, analyzed, answerValues, currentProfile, currentPreferences, token, uid, 0, extracted.warning);
     } catch (reason) { diagnostic('autofill_aborted', { errorType: reason instanceof Error ? reason.name : 'UnknownError', stage: 'scan_plan_or_fill' }); setError(reason instanceof Error ? reason.message : 'Could not autofill this page. Try again.'); }
     finally { setBusy(false); }
   };
 
-  const fillApplication = async (tabId: number, application: ApplicationScan, applicationPlan: PlannerResult, answerValues: Record<string, string>, currentProfile: ResumeProfile, currentPreferences: Preferences, token: number, uid: string, pass = 0): Promise<void> => {
+  const fillApplication = async (tabId: number, application: ApplicationScan, applicationPlan: PlannerResult, answerValues: Record<string, string>, currentProfile: ResumeProfile, currentPreferences: Preferences, token: number, uid: string, pass = 0, extractionWarning = ''): Promise<void> => {
     const targetTab = await chrome.tabs.get(tabId);
     if (targetTab.url !== application.url) throw new Error('The application page changed while answers were being prepared. Press Autofill again on the job application.');
     const before = await rescanApplicationFrames(tabId, application);
@@ -312,12 +325,13 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
       setNotice('New questions appeared. Preparing their answers…');
       const attempt = await scanActivePage(tabId);
       if ('scan' in attempt) {
-        const next = await understandApplication(tabId, { ...attempt.scan, tabId, description: attempt.scan.description || application.description }, cloudConsent, setNotice);
+        const extracted = await understandApplication(tabId, { ...attempt.scan, tabId, description: attempt.scan.description || application.description }, cloudConsent, setNotice, extractionWarning);
+        const next = extracted.application;
         if (token !== operation.current || owner.current !== uid) return;
         setScan(next);
-        const nextPlan = await analyze(next, currentProfile, currentPreferences);
+        const nextPlan = await analyze(next, currentProfile, currentPreferences, {}, extracted.warning);
         if (nextPlan && token === operation.current && owner.current === uid) {
-          return fillApplication(tabId, next, nextPlan, Object.fromEntries(nextPlan.entries.map((entry) => [entry.fieldId, entry.value])), currentProfile, currentPreferences, token, uid, pass + 1);
+          return fillApplication(tabId, next, nextPlan, Object.fromEntries(nextPlan.entries.map((entry) => [entry.fieldId, entry.value])), currentProfile, currentPreferences, token, uid, pass + 1, extracted.warning);
         }
       }
     }
