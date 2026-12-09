@@ -93,7 +93,7 @@ interface DeviceProvider {
   create: (options?: object) => Promise<DeviceSession>;
 }
 
-export async function planApplication(input: PlannerInput, progress?: (message: string) => void) {
+export async function planApplication(input: PlannerInput, progress?: (message: string) => void, onEntry?: EntryCallback) {
   let session: DeviceSession | undefined;
   const constraint = z.toJSONSchema(proposalSchema.extend({
     answers: z.array(proposalSchema.shape.answers.element.extend({ kind: z.enum(['answer', 'unknown']) })).max(200),
@@ -115,7 +115,7 @@ export async function planApplication(input: PlannerInput, progress?: (message: 
       const reserve = Math.max(2048, input.fields.length * 160);
       return usage + reserve <= quota;
     },
-    device: async (prompt) => {
+    device: async (prompt, onChunk) => {
       if (!session) throw new Error('The on-device model was not prepared.');
       // Release the measurement session before Firebase creates its generation session.
       session.destroy(); session = undefined;
@@ -127,12 +127,11 @@ export async function planApplication(input: PlannerInput, progress?: (message: 
           onDeviceParams: { createOptions: { ...options, signal: controller.signal }, promptOptions: { responseConstraint: constraint } },
         });
         await deadline(model.initializeDeviceModel(), 25_000);
-        const result = await deadline(model.generateContent(prompt, { signal: controller.signal }), 60_000);
-        return result.response.text();
+        return await consumeModel(model as unknown as StreamableModel, prompt, onChunk, 60_000, controller.signal);
       }
       finally { controller.abort(); }
     },
-    cloud: async (prompt) => {
+    cloud: async (prompt, onChunk) => {
       if (!input.allowCloud || !firebaseAppCheckReady) throw new Error('Cloud inference needs consent and Firebase App Check.');
       try {
       await getFirebaseServices();
@@ -140,9 +139,8 @@ export async function planApplication(input: PlannerInput, progress?: (message: 
         mode: InferenceMode.ONLY_IN_CLOUD,
         inCloudParams: { model: import.meta.env.VITE_FIREBASE_AI_MODEL || 'gemini-3.5-flash-lite', systemInstruction: APPLICATION_SYSTEM_PROMPT, generationConfig: { responseMimeType: 'application/json', responseSchema, maxOutputTokens: 32768 } },
       });
-      const result = await deadline(model.generateContent(prompt), 60_000);
-      return result.response.text();
+      return await consumeModel(model as unknown as StreamableModel, prompt, onChunk, 60_000);
       } catch (reason) { throw aiSetupError(reason); }
     },
-  }, progress); } finally { session?.destroy(); }
+  }, progress, onEntry); } finally { session?.destroy(); }
 }
