@@ -5,6 +5,14 @@ import { completeJobContext, hostPermissionPattern, inferApplicationContext, isG
 afterEach(() => vi.unstubAllGlobals());
 describe('full job context', () => {
   const scan = { fields: [], title: 'Engineer', url: 'https://jobs.example.com/job/application', jobUrl: 'https://jobs.example.com/job', platform: 'standard' as const, company: 'Example', role: 'Engineer' };
+  it('loads the linked posting for an embedded Greenhouse application', async () => {
+    const fetch = vi.fn().mockResolvedValue({ ok: true, text: async () => '<div class="job__description body">Build software.</div>' });
+    vi.stubGlobal('fetch', fetch);
+    const url = 'https://job-boards.greenhouse.io/embed/job_app?for=example&token=123&jr_id=other';
+    const job = await completeJobContext({ ...scan, platform: 'greenhouse', url, jobUrl: undefined });
+    expect(job.description).toBe('Build software.');
+    expect(fetch).toHaveBeenCalledWith('https://job-boards.greenhouse.io/example/jobs/123', expect.objectContaining({ credentials: 'omit', redirect: 'error' }));
+  });
   it('retrieves the entire associated posting without sending cookies', async () => {
     const text = 'Full responsibilities '.repeat(1000) + 'FINAL REQUIREMENT';
     const fetch = vi.fn().mockResolvedValue({ ok: true, text: async () => `<div data-job-description>${text}</div>` });
