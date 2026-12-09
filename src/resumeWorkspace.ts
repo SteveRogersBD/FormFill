@@ -44,6 +44,28 @@ export async function applicationResume(uid: string, tabId: number, url: string,
   return path ? getResumeAttachment(path) : null;
 }
 
+export async function attachApplicationResume(context: ResumeEditorContext, attachment: { data: string; name: string }): Promise<boolean> {
+  await chooseApplicationResume(context, attachment);
+  const field = context.resumeField;
+  if (!field) return false;
+
+  const scan = await chrome.tabs.sendMessage(context.tabId, { type: 'APPLYAI_SCAN_FIELDS' }, { frameId: field.frameId }) as ApplicationScan;
+  const candidates = scan.fields.filter((item) => item.type === 'file' && /\b(resume|cv|curriculum)\b/i.test(item.label));
+  const target = candidates.find((item) => item.id === field.id) ?? (candidates.length === 1 ? candidates[0] : undefined);
+  if (!target || (await chrome.tabs.get(context.tabId)).url !== context.url) {
+    throw new Error('The application or upload field changed. Reopen the editor or download the PDF for manual upload.');
+  }
+  const result = await chrome.tabs.sendMessage(context.tabId, {
+    type: 'APPLYAI_FILL_FIELDS',
+    values: {},
+    resume: { fieldId: target.id, ...attachment },
+  }, { frameId: field.frameId }) as { filled?: number; failed?: string[] };
+  if (!result?.filled || result.failed?.includes(target.id)) {
+    throw new Error('The site did not accept the PDF. Your selection is preserved. Download it and upload manually.');
+  }
+  return true;
+}
+
 export async function clearResumeSessions(uid: string): Promise<void> {
   const saved = await chrome.storage.session.get(null);
   const keys = Object.keys(saved).filter((key) => key.startsWith(`applyAiSelectedResume:${uid}:`) || key.startsWith(`applyAiResumeSession:${uid}:`) || ((key.startsWith('applyAiResumeContext:') || key.startsWith('applyAiResumeDraft:')) && (saved[key] as { uid?: unknown } | undefined)?.uid === uid));
