@@ -77,14 +77,25 @@ export async function extractApplication(scan: ApplicationScan, allowCloud: bool
   const workflow = new StateGraph(state).addNode('extract_application', async () => {
     const fields: DetectedField[] = []; const descriptions: string[] = []; let company = scan.company; let role = scan.role;
     for (const capture of scan.captures!) {
-      const textChunks = capture.text.match(/[\s\S]{1,10000}/g) ?? [''];
+      const order = new Map(capture.fields.map((field, index) => [field.id, index]));
+      const toExtract = capture.fields.filter((field) => needsExtraction(field, capture.fields));
+      const passthrough: DetectedField[] = capture.fields
+        .filter((field) => !needsExtraction(field, capture.fields))
+        .map(({ context: _context, contextId: _contextId, ...field }) => ({ ...field, sourceIds: [field.id] }));
+      const needsJobContext = !scan.description?.trim() && capture.text.trim().length > 0;
+      if (!toExtract.length && !needsJobContext) {
+        fields.push(...passthrough.map((field) => ({ ...field, id: `frame-${capture.frameId}-${field.id}`, frameId: capture.frameId, frameFieldId: field.id })));
+        continue;
+      }
+      const textChunks = needsJobContext ? (capture.text.match(/[\s\S]{1,10000}/g) ?? ['']) : [];
       const batches: Capture['fields'][] = [];
       let batch: Capture['fields'] = []; let size = 0;
       const groups = new Map<string, Capture['fields']>();
-      for (const field of capture.fields) { const key = field.contextId || field.id; groups.set(key, [...(groups.get(key) ?? []), field]); }
+      for (const field of toExtract) { const key = field.contextId || field.id; groups.set(key, [...(groups.get(key) ?? []), field]); }
       for (const group of groups.values()) { const length = JSON.stringify(group).length; if (batch.length && (size + length > 14000 || batch.length + group.length > 20)) { batches.push(batch); batch = []; size = 0; } batch.push(...group); size += length; }
       if (batch.length) batches.push(batch);
       const count = Math.max(textChunks.length, batches.length);
+      const extractedForCapture: DetectedField[] = [];
       for (let index = 0; index < count; index++) {
         progress(`Understanding application section ${index + 1} of ${count}…`);
         const part = { ...capture, text: textChunks[index] ?? '', fields: batches[index] ?? [] };
@@ -103,10 +114,13 @@ export async function extractApplication(scan: ApplicationScan, allowCloud: bool
           } catch (error) { diagnostic('extraction_label_repair_failed', { sourceIds: [...sourceIds], errorType: error instanceof Error ? error.name : 'UnknownError' }); }
           diagnostic('extraction_label_repair_finished', { unresolvedSourceIds: normalized.filter((field) => isWeakFieldLabel(field.label)).flatMap((field) => field.sourceIds ?? []) });
         }
-        fields.push(...normalized.map((field) => ({ ...field, id: `frame-${capture.frameId}-${field.id}`, frameId: capture.frameId, frameFieldId: field.id })));
+        extractedForCapture.push(...normalized);
         if (result.description.trim()) descriptions.push(result.description.trim());
         if (result.company.trim()) company = result.company.trim(); if (result.role.trim()) role = result.role.trim();
       }
+      const combined = [...passthrough, ...extractedForCapture]
+        .sort((left, right) => (order.get(left.sourceIds?.[0] ?? left.id) ?? 0) - (order.get(right.sourceIds?.[0] ?? right.id) ?? 0));
+      fields.push(...combined.map((field) => ({ ...field, id: `frame-${capture.frameId}-${field.id}`, frameId: capture.frameId, frameFieldId: field.id })));
     }
     const description = descriptions.join('\n\n') || scan.description || '';
     return { application: { ...scan, captures: undefined, fields, company, role, description, contextWarning: description ? undefined : 'No job description could be extracted from the captured application.' } };
