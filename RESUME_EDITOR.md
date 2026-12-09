@@ -13,9 +13,9 @@ Deploy the Google Cloud compiler with the existing document service using the [d
 
 ## Cover letters
 
-Open **Generate cover letter** from ApplyAI on a job page. Review the captured job description, optionally choose a saved resume, and add any missing context or instructions. Enable Gemini and generate a draft. **Open in DOCX editor** loads the reviewed text into the starter letter template. You can edit it, preview the PDF, download DOCX or PDF, or save a named version in the cover letter library.
+Open **Edit cover letter** from ApplyAI on a job page. The editable DOCX opens from your saved template or the built-in starter. **Upload DOCX template** opens your own file and remembers the original for **New from template**. Edit the document directly, or enter an optional prompt and select **Ask Gemini** to review proposed edits based on the current letter, saved profile and captured job description.
 
-The resume and cover letter windows stay open independently. Select either action again in the side panel to bring its window forward without restarting its generation. The dashboard's **Cover letter library** also opens saved letters and accepts a pasted job description.
+The resume and cover letter windows stay open independently. Select either action again in the side panel to bring its window forward. The dashboard's **Cover letter library** opens saved letters. Use the editor to make changes, preview or download PDF and DOCX, and save named versions.
 
 The letter library uses the same authenticated document service with separate saved records and files. Deploy using [the existing application script](infra/onlyoffice/deploy-application.ps1), rebuild, reload ApplyAI, and verify that saving and reopening a letter leaves the resume default intact.
 
