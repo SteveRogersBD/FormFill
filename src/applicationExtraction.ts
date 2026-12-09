@@ -49,7 +49,7 @@ async function infer(prompt: string, allowCloud: boolean) {
       finally { session.destroy(); }
     }
   } catch { local = false; }
-  if (!local && (!allowCloud || !firebaseAppCheckReady)) throw new Error('Application extraction needs an available on-device model or Allow cloud AI.');
+  if (!local && (!allowCloud || !firebaseAppCheckReady)) throw new Error('Application extraction needs an available on-device model or cloud AI connection.');
   const model = getGenerativeModel(await getFirebaseAI(), local ? { mode: InferenceMode.ONLY_ON_DEVICE, onDeviceParams: { promptOptions: { responseConstraint: constraint } } } : { mode: InferenceMode.ONLY_IN_CLOUD, inCloudParams: { model: import.meta.env.VITE_FIREBASE_EXTRACTION_MODEL || import.meta.env.VITE_FIREBASE_AI_MODEL || 'gemini-3.5-flash-lite', systemInstruction: instruction, generationConfig: { responseMimeType: 'application/json', responseSchema, maxOutputTokens: 16384 } } });
   let timer: ReturnType<typeof setTimeout>;
   try {
