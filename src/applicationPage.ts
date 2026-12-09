@@ -59,17 +59,21 @@ export async function scanFrame(tabId: number, frameId: number, capture = false)
 
 type ScanAttempt = { scan: ApplicationScan } | { permissionOrigin: string };
 
-export async function scanActivePage(tabId: number): Promise<ScanAttempt> {
-  const topScan = await scanFrame(tabId, 0, true);
+async function injectApplicationFrames(tabId: number): Promise<number[]> {
+  const injections = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, files: ['content.js'] });
+  return [...new Set(injections.map((injection) => injection.frameId))];
+}
+
+export async function scanActivePage(tabId: number, capture = true): Promise<ScanAttempt> {
+  const topScan = await scanFrame(tabId, 0, capture);
   for (const origin of topScan.applicationFrameOrigins ?? []) {
     if (!await chrome.permissions.contains({ origins: [hostPermissionPattern(origin)] })) return { permissionOrigin: origin };
   }
 
-  const injections = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, files: ['content.js'] });
-  const frameIds = [...new Set(injections.map((injection) => injection.frameId))];
+  const frameIds = await injectApplicationFrames(tabId);
   const frameScans = await Promise.all(frameIds.map(async (frameId) => ({
     frameId,
-    scan: await chrome.tabs.sendMessage(tabId, { type: 'APPLYAI_SCAN_FIELDS', capture: true }, { frameId }) as ApplicationScan,
+    scan: await chrome.tabs.sendMessage(tabId, { type: 'APPLYAI_SCAN_FIELDS', capture }, { frameId }) as ApplicationScan,
   })));
   const primary = frameScans.find((frame) => frame.frameId === 0)?.scan ?? topScan;
   const applicationFrame = frameScans.find((frame) => frame.frameId !== 0 && frame.scan.fields.length > 0);
@@ -92,6 +96,24 @@ export async function scanActivePage(tabId: number): Promise<ScanAttempt> {
       tabId,
     },
   };
+}
+
+export async function readApplicationJob(tabId: number, url: string): Promise<{ company: string; role: string; description: string }> {
+  const changed = 'The job page changed. Reopen the editor on the intended application.';
+  if ((await chrome.tabs.get(tabId)).url !== url) throw new Error(changed);
+  const readFrame = async (frameId: number) => await chrome.tabs.sendMessage(tabId, { type: 'APPLYAI_READ_JOB_PAGE' }, { frameId }) as ApplicationScan;
+  const main = await readFrame(0);
+  if (main.url !== url) throw new Error(changed);
+  let job = await completeJobContext(main);
+  if (!job.description?.trim()) {
+    // Use job details from frames Chrome already allows us to read.
+    const frames = await injectApplicationFrames(tabId).catch(() => []);
+    const results = await Promise.allSettled(frames.filter((id) => id !== 0).map(async (id) => completeJobContext(await readFrame(id))));
+    const match = results.find((result) => result.status === 'fulfilled' && result.value.description?.trim());
+    if (match?.status === 'fulfilled') job = match.value;
+  }
+  if ((await chrome.tabs.get(tabId)).url !== url) throw new Error(changed);
+  return { company: job.company || main.company, role: job.role || main.role, description: job.description ?? '' };
 }
 
 export function isGreenhouseHost(hostname: string): boolean {
