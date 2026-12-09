@@ -87,8 +87,11 @@ export async function reviseDocx(bytes, edits) {
   return result;
 }
 
-export async function templateDocx(input) {
+export async function templateDocx(input, kind = 'resume') {
   const source = resumeDocumentSchema.parse(input);
+  const isLetter = kind === 'cover-letter';
+  const margin = isLetter ? 1152 : 720;
+  const spacing = isLetter ? { after: 180, line: 276 } : { after: 60, line: 240 };
   const blocks = [];
   const inline = (nodes) => nodes.flatMap((node) => {
     if (node.type === 'hardBreak') return [new TextRun({ break: 1 })];
@@ -106,7 +109,7 @@ export async function templateDocx(input) {
         children: inline(node.content ?? []),
         heading: node.type === 'heading' ? ({ 1: HeadingLevel.TITLE, 2: HeadingLevel.HEADING_1, 3: HeadingLevel.HEADING_2 }[level] ?? HeadingLevel.HEADING_2) : undefined,
         alignment: ({ center: AlignmentType.CENTER, right: AlignmentType.RIGHT, justify: AlignmentType.JUSTIFIED }[node.attrs?.textAlign] ?? AlignmentType.LEFT),
-        spacing: { before: node.type === 'heading' && level !== 1 ? 120 : 0, after: 60, line: 240 },
+        spacing: { before: node.type === 'heading' && level !== 1 ? 120 : 0, ...spacing },
         ...(list && text.trim() ? { bullet: { level: 0 } } : {}),
       }));
     } else (node.content ?? []).forEach((child) => visit(child, list || ['bulletList', 'orderedList', 'listItem'].includes(node.type)));
@@ -115,13 +118,13 @@ export async function templateDocx(input) {
   return Packer.toBuffer(new Document({
     creator: 'ApplyAI',
     styles: {
-      default: { document: { run: { font: 'Arial', size: 21 }, paragraph: { spacing: { after: 60, line: 240 } } } },
+      default: { document: { run: { font: 'Arial', size: isLetter ? 22 : 21 }, paragraph: { spacing } } },
       paragraphStyles: [
         { id: 'Title', name: 'Title', basedOn: 'Normal', run: { size: 36, bold: true }, paragraph: { spacing: { before: 0, after: 80 } } },
         { id: 'Heading1', name: 'heading 1', basedOn: 'Normal', run: { size: 23, bold: true, color: '111111' }, paragraph: { keepNext: true } },
         { id: 'Heading2', name: 'heading 2', basedOn: 'Normal', run: { size: 21, bold: true, color: '111111' }, paragraph: { keepNext: true } },
       ],
     },
-    sections: [{ properties: { page: { size: { width: 12240, height: 15840 }, margin: { top: 720, bottom: 720, left: 720, right: 720 } } }, children: blocks }],
+    sections: [{ properties: { page: { size: { width: 12240, height: 15840 }, margin: { top: margin, bottom: margin, left: margin, right: margin } } }, children: blocks }],
   }));
 }
