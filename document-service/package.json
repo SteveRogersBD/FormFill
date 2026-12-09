@@ -2,7 +2,7 @@
   "name": "applyai-document-service",
   "private": true,
   "type": "module",
-  "scripts": { "start": "node main.mjs", "check": "node --check main.mjs && node --check docx.mjs && node --check public/studio.js" },
+  "scripts": { "start": "node main.mjs", "check": "node --check main.mjs && node --check docx.mjs && node --check latex-client.mjs && node --check latex-worker.mjs && node --check public/studio.js" },
   "dependencies": {
     "@xmldom/xmldom": "0.9.12",
     "docx": "9.16.2",
