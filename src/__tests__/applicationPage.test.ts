@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { completeJobContext, hostPermissionPattern, inferApplicationContext, isGreenhouseHost, readApplicationJob } from '../applicationPage';
+import { completeJobContext, hostPermissionPattern, inferApplicationContext, isGreenhouseHost, readApplicationJob, scanActivePage } from '../applicationPage';
 
 afterEach(() => vi.unstubAllGlobals());
 describe('full job context', () => {
@@ -36,6 +36,24 @@ describe('full job context', () => {
     expect(sendMessage.mock.calls).toEqual([
       [42, { type: 'APPLYAI_READ_JOB_PAGE' }, { frameId: 0 }],
       [42, { type: 'APPLYAI_READ_JOB_PAGE' }, { frameId: 4 }],
+    ]);
+  });
+
+  it('scans frame 0 only once in scanActivePage and forwards the scout option', async () => {
+    const sendMessage = vi.fn()
+      .mockResolvedValueOnce({ fields: [{ id: 'f0', label: 'Email', type: 'email', required: true, options: [], selector: '' }], title: 'Apply', url: scan.url, platform: 'standard', company: 'Example', role: 'Engineer', captures: [] })
+      .mockResolvedValueOnce({ fields: [{ id: 'f2', label: 'Resume', type: 'file', required: false, options: [], selector: '' }], title: 'Apply', url: scan.url, platform: 'standard', company: 'Example', role: 'Engineer', captures: [] });
+    vi.stubGlobal('chrome', {
+      tabs: { sendMessage },
+      scripting: { executeScript: vi.fn().mockResolvedValue([{ frameId: 0 }, { frameId: 2 }]) },
+      permissions: { contains: vi.fn().mockResolvedValue(true) },
+    });
+    const result = await scanActivePage(9, true, 'missing');
+    expect('scan' in result).toBe(true);
+    if ('scan' in result) expect(result.scan.fields.map((field) => field.id)).toEqual(['frame-0-f0', 'frame-2-f2']);
+    expect(sendMessage.mock.calls).toEqual([
+      [9, { type: 'APPLYAI_SCAN_FIELDS', capture: true, scout: 'missing' }, { frameId: 0 }],
+      [9, { type: 'APPLYAI_SCAN_FIELDS', capture: true, scout: 'missing' }, { frameId: 2 }],
     ]);
   });
 });
