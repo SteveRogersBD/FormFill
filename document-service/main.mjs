@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { resumeProfileSchema, emptyProfile } from '../src/profile.ts';
 import { documentFromProfile } from '../src/resumeDocument.ts';
 import { readDocx, templateDocx, reviseDocx } from './docx.mjs';
+import { compileLatex } from './latex-client.mjs';
 
 const origin = new URL(process.env.PUBLIC_ORIGIN).origin;
 const secret = process.env.JWT_SECRET;
@@ -157,6 +158,13 @@ app.use('/api', async (req, _res, next) => {
     next();
   } catch (reason) { next(reason.status ? reason : error(401, 'Your sign-in expired. Reopen ApplyAI.')); }
 });
+app.post('/api/latex/compile', async (req, res) => {
+  const { source } = z.object({ source: z.string().min(1).max(100_000) }).strict().parse(req.body);
+  const pdf = await compileLatex(source);
+  log('latex_compiled', { bytes: pdf.length });
+  res.type('application/pdf').send(pdf);
+});
+
 app.post('/api/sessions', async (req, res) => {
   const input = z.object({ name: z.string().trim().min(1).max(120), versionId: z.string().max(500).optional(), profile: resumeProfileSchema.optional(), document: z.unknown().optional(), data: z.string().max(14000000).optional() }).strict().parse(req.body);
   const uid = req.uid; let version;
