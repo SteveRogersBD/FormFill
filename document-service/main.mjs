@@ -182,7 +182,7 @@ app.get('/api/resumes/:id/text', async (req, res) => {
 });
 
 app.post('/api/sessions', async (req, res) => {
-  const input = z.object({ kind: kindSchema, name: z.string().trim().min(1).max(120), versionId: z.string().max(500).optional(), profile: resumeProfileSchema.optional(), document: z.unknown().optional(), data: z.string().max(14000000).optional(), saveTemplate: z.literal(true).optional() }).strict().parse(req.body);
+  const input = z.object({ kind: kindSchema, name: z.string().trim().min(1).max(120), versionId: z.string().max(500).optional(), profile: resumeProfileSchema.optional(), document: z.unknown().optional(), data: z.string().max(14000000).optional(), saveTemplate: z.literal(true).optional(), useTemplate: z.literal(true).optional() }).strict().parse(req.body);
   const uid = req.uid; let version;
   if (input.saveTemplate && (input.kind !== 'cover-letter' || !input.data || input.versionId || input.document)) {
     throw error(400, 'Choose a DOCX file to use as your cover letter template.');
@@ -197,13 +197,13 @@ app.post('/api/sessions', async (req, res) => {
   let bytes;
   if (input.data) bytes = Buffer.from(input.data, 'base64');
   else if (version?.docxPath) bytes = await download(uid, version.docxPath);
-  else if (input.kind === 'cover-letter') {
+  else if (input.kind === 'cover-letter' && input.useTemplate) {
     bytes = await download(uid, letterTemplatePath(uid)).catch((reason) => {
       if (Number(reason.code) !== 404) throw reason;
       return null;
     });
-    if (!bytes && !input.document) throw error(400, 'Open a cover letter with a starter document or a DOCX template.');
   }
+  if (input.kind === 'cover-letter' && !bytes && !input.document) throw error(400, 'Open a cover letter with a starter document or a DOCX template.');
   bytes ??= await templateDocx(input.document ?? version?.document ?? documentFromProfile(profile), input.kind);
   const id = randomUUID(); const saved = await store(uid, id, bytes);
   await sessionRef(uid, id).set({ id, kind: input.kind, ...saved, name: input.name, profile, sourceVersionId: input.versionId ?? '', createdAt: Date.now(), updatedAt: Date.now(), expiresAt: Date.now() + 7 * 86400000, expireAt: new Date(Date.now() + 7 * 86400000), undo: [] });
