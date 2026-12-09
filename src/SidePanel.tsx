@@ -5,11 +5,13 @@ import { listApplications, loadPreferences, loadProfile, saveApplication, update
 import { emptyProfile, type ResumeProfile } from './profile';
 import { emptyPreferences, type Preferences } from './preferences';
 import { firebaseAppCheckReady } from './firebase';
-import { completeJobContext, hostPermissionPattern, scanActivePage, scanFrame, type ApplicationScan } from './applicationPage';
+import { completeJobContext, hostPermissionPattern, readApplicationJob, scanActivePage, scanFrame, type ApplicationScan } from './applicationPage';
 import { applicationFingerprint, clearWorkspace, loadWorkspace, prepareFill, saveWorkspace } from './applicationWorkspace';
 import type { AppCheckDebugDetails } from './appCheckDebug';
 import { matchQuestion } from './questions';
 import { beginDiagnosticRun, diagnostic, readDiagnosticLog } from './diagnostics';
+import { JobChat, type JobChatContext } from './JobChat';
+import { ProfileLinkShortcuts } from './ProfileLinkShortcuts';
 
 type UnansweredQuestion = { id: string; label: string; reason: string; frameId?: number };
 
@@ -24,6 +26,17 @@ async function getActiveApplicationTab() {
   if (!/^https?:/.test(url)) throw new Error('Open a job application in a regular HTTP or HTTPS tab before scanning.');
   const pattern = hostPermissionPattern(url);
   return { ...tab, id: tabId, url, pattern, hasSiteAccess: await chrome.permissions.contains({ origins: [pattern] }) };
+}
+
+async function loadChatJob(previous: JobChatContext | null): Promise<JobChatContext> {
+  const tab = await getActiveApplicationTab();
+  if (!tab.hasSiteAccess && !await chrome.permissions.request({ origins: [tab.pattern] })) {
+    throw new Error('Allow ApplyAI access to this job page to use job chat.');
+  }
+  const { url } = await chrome.tabs.get(tab.id);
+  if (!url || hostPermissionPattern(url) !== tab.pattern) throw new Error('The job page changed. Send your question again on the intended page.');
+  if (previous?.tabId === tab.id && previous.url === url && previous.job.description.trim()) return previous;
+  return { tabId: tab.id, url, job: await readApplicationJob(tab.id, url) };
 }
 
 async function rescanApplicationFrames(tabId: number, previous: ApplicationScan): Promise<ApplicationScan> {
@@ -492,6 +505,8 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
   return <main className="panel-shell">
     <header className="panel-header"><a className="brand" href="dashboard.html" target="_blank"><span className="brand-mark small">A</span><span>apply<span className="brand-accent">ai</span></span></a><a className="button quiet compact" href="dashboard.html" target="_blank">{profile.updatedAt ? 'Edit profile' : 'Set up profile'}</a><button className="button quiet compact" onClick={async () => { await discard(); await onLogout(); }}>Sign out</button></header>
     <section className="panel-intro"><p className="eyebrow">APPLICATION ASSISTANT</p><h1>Let’s fill this out.</h1><p className="muted">Your profile stays yours. You choose what gets filled.</p></section>
+    <ProfileLinkShortcuts key={user.uid} profile={profile} />
+    <JobChat key={user.uid} profile={profile} loadJob={loadChatJob} available={firebaseAppCheckReady} />
     {error && <div className="notice error compact-notice" role="alert">{error}</div>}{notice && <div className="notice success compact-notice" role="status">{notice}</div>}
     {unanswered.length > 0 && <details className="notice info compact-notice" aria-label="Questions needing attention"><summary>{unanswered.length} unresolved question{unanswered.length === 1 ? '' : 's'}</summary><ul>{unanswered.map((field) => <li key={`${field.frameId ?? 0}-${field.id}`}><strong>{field.label}</strong><p className="field-hint">{field.reason}</p></li>)}</ul></details>}
     {optionalUnanswered.length > 0 && <details className="compact-notice" aria-label="Optional questions left blank"><summary>{optionalUnanswered.length} optional question{optionalUnanswered.length === 1 ? '' : 's'} left blank</summary><ul>{optionalUnanswered.map((field) => <li key={`${field.frameId ?? 0}-${field.id}`}><strong>{field.label}</strong><p className="field-hint">{field.reason}</p></li>)}</ul></details>}

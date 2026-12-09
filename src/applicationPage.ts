@@ -102,7 +102,10 @@ export async function readApplicationJob(tabId: number, url: string): Promise<{ 
   const changed = 'The job page changed. Reopen the editor on the intended application.';
   if ((await chrome.tabs.get(tabId)).url !== url) throw new Error(changed);
   const readFrame = async (frameId: number) => await chrome.tabs.sendMessage(tabId, { type: 'APPLYAI_READ_JOB_PAGE' }, { frameId }) as ApplicationScan;
-  const main = await readFrame(0);
+  const main = await readFrame(0).catch(async () => {
+    await chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, files: ['content.js'] });
+    return readFrame(0);
+  });
   if (main.url !== url) throw new Error(changed);
   let job = await completeJobContext(main);
   if (!job.description?.trim()) {
