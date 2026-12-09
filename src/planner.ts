@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { isCoverLetterField, isSensitiveField, isWeakFieldLabel, type DetectedField } from './fields';
+import { findProfileValue, isCoverLetterField, isSensitiveField, isWeakFieldLabel, type DetectedField } from './fields';
 import { PROFILE_FIELDS, profileFieldValue, type ProfileField, type ResumeProfile } from './profile';
 import { PREFERENCE_FIELDS, preferenceAnswer, preferenceSelections, type AnswerKey, type Preferences } from './preferences';
 import { matchQuestion } from './questions';
@@ -157,7 +157,7 @@ function savedEligibilityAnswer(field: DetectedField, input: PlannerInput) {
   return value ? { value, evidence: [`preferences.${key}`] } : undefined;
 }
 
-export function savedPlan(input: PlannerInput): PlanEntry[] {
+export function savedPlan(input: PlannerInput, includeContactDetails = false): PlanEntry[] {
   if (input.fields.length > 200) throw new Error('This form has more than 200 fields. Scan a smaller application step.');
   return input.fields.map((field) => {
     const fixed = input.fixedAnswers?.[field.id];
@@ -165,14 +165,19 @@ export function savedPlan(input: PlannerInput): PlanEntry[] {
     const standing = savedEligibilityAnswer(field, input);
     const derived = priorInternshipAnswer(field, input.profile);
     const previous = fitsControl(field, input.previousAnswers?.[field.id] ?? '');
-    const value = canPlan(field) ? fitsControl(field, fixed ?? (existing || standing?.value || derived || previous)) : '';
+    const label = field.label.trim().replace(/\s*[:*]+$/, '').trim();
+    const contact = includeContactDetails && !needsConfirmation(field) && !field.options.length
+      && /^(?:full name|first name|last name|given name|family name|email(?: address)?|(?:mobile |cell )?phone(?: number)?|linkedin(?: (?:profile|url|link))?|portfolio(?: (?:url|link))?)$/i.test(label)
+      ? fitsControl(field, findProfileValue(label, input.profile) ?? '') : '';
+    const value = canPlan(field) ? fitsControl(field, fixed ?? (existing || standing?.value || derived || previous || contact)) : '';
     const fromStanding = value && !existing && fixed === undefined && standing;
     const calculated = value && !existing && fixed === undefined && !standing && derived;
     const remembered = value && !existing && fixed === undefined && !standing && !derived && previous;
+    const fromContact = value && !existing && fixed === undefined && !standing && !derived && !previous && contact;
     return {
-      fieldId: field.id, value, source: fixed !== undefined ? 'user' : 'saved', evidence: fromStanding ? standing!.evidence : value ? [fixed !== undefined ? 'user.answer' : calculated ? 'profile.workExperience' : remembered ? 'workspace.answer' : 'application.answer'] : [],
+      fieldId: field.id, value, source: fixed !== undefined ? 'user' : 'saved', evidence: fromStanding ? standing!.evidence : value ? [fixed !== undefined ? 'user.answer' : calculated ? 'profile.workExperience' : remembered ? 'workspace.answer' : fromContact ? 'profile' : 'application.answer'] : [],
       status: !canPlan(field) ? 'manual' : value ? 'ready' : 'needs_user',
-      reason: !canPlan(field) ? 'Complete this control on the application page.' : fromStanding ? 'Applied your saved eligibility answer directly; AI cannot replace it.' : calculated ? 'Calculated from completed internship roles in your saved work experience.' : remembered ? 'Preserved a valid answer from this unchanged application.' : value ? 'Preserved from your application or edited answer.' : 'Waiting for the complete AI answer plan.',
+      reason: !canPlan(field) ? 'Complete this control on the application page.' : fromStanding ? 'Applied your saved eligibility answer directly; AI cannot replace it.' : calculated ? 'Calculated from completed internship roles in your saved work experience.' : remembered ? 'Preserved a valid answer from this unchanged application.' : fromContact ? 'Matched this field to your saved contact details.' : value ? 'Preserved from your application or edited answer.' : includeContactDetails ? 'This question needs your input while AI is unavailable.' : 'Waiting for the complete AI answer plan.',
       requiresConfirmation: needsConfirmation(field),
     };
   });
