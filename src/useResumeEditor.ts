@@ -2,13 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { emptyProfile, resumeProfileSchema, type ResumeProfile } from './profile';
 import { loadProfile } from './data';
 import { loadResumeDocument, loadResumeLibrary, preserveUploadedResume, saveResumeVersion, setDefaultResume, type ResumeLibrary } from './resumeVersions';
-import { loadResumeContext, chooseApplicationResume, type ResumeEditorContext } from './resumeWorkspace';
+import { attachApplicationResume, loadResumeContext, type ResumeEditorContext } from './resumeWorkspace';
 import { resumePdfName, type ResumePdf } from './resumePdf';
 import { documentFromProfile, documentFromText, resumeDocumentSchema, type ResumeDocument, type ResumeTextTarget } from './resumeDocument';
 import type { ResumeDocumentHandle } from './ResumeDocumentEditor';
 import { bytesToBase64 } from './binary';
 import { tailorResume, type ResumeProposal } from './resumeTailoring';
-import type { ApplicationScan } from './applicationPage';
 import { diagnostic } from './diagnostics';
 
 export function useResumeEditor(uid: string) {
@@ -217,15 +216,7 @@ export function useResumeEditor(uid: string) {
     try {
       const pdf = await documentEditor.current.exportPdf(name);
       const attachment = { data: bytesToBase64(pdf.bytes), name: resumePdfName(name) };
-      await chooseApplicationResume(context, attachment);
-      if (!context.resumeField) { setNotice('Resume selected for this application. Press Autofill to attach it when a resume upload is available, or download and upload it manually.'); return; }
-      const current = await chrome.tabs.sendMessage(context.tabId, { type: 'APPLYAI_SCAN_FIELDS' }, { frameId: context.resumeField.frameId }) as ApplicationScan;
-      const candidates = current.fields.filter((field) => field.type === 'file' && /\b(resume|cv|curriculum)\b/i.test(field.label));
-      const target = candidates.find((field) => field.id === context.resumeField!.id) ?? (candidates.length === 1 ? candidates[0] : undefined);
-      if (!target) throw new Error('Resume selected, but the upload field changed or is ambiguous. Press Autofill again, or download this PDF and upload it manually.');
-      if ((await chrome.tabs.get(context.tabId)).url !== context.url) throw new Error('The job page changed before attachment. Reopen the editor on the intended application.');
-      const result = await chrome.tabs.sendMessage(context.tabId, { type: 'APPLYAI_FILL_FIELDS', values: {}, resume: { fieldId: target.id, ...attachment } }, { frameId: context.resumeField.frameId }) as { filled?: number; failed?: string[] };
-      if (!result?.filled || result.failed?.includes(target.id)) throw new Error('The site did not accept the PDF attachment. Your choice is preserved; download it and upload it manually.');
+      if (!await attachApplicationResume(context, attachment)) { setNotice('Resume selected for this application. Press Autofill to attach it when a resume upload is available, or download and upload it manually.'); return; }
       setNotice('Resume attached to this application. This draft is not saved to your library until you choose Save new version.');
       diagnostic('resume_editor_attached', { bytes: pdf.bytes.length });
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not attach the resume. Download the PDF and upload it manually.'); }

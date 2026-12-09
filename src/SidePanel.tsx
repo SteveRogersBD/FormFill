@@ -477,17 +477,10 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     try {
       const tab = await getActiveApplicationTab();
       if (!tab.hasSiteAccess && !await chrome.permissions.request({ origins: [tab.pattern] })) throw new Error(`Allow ApplyAI access to this job page to open the floating ${label}.`);
-      let application = scan?.url === tab.url && scan.tabId === tab.id ? scan : null;
-      if (!application && isLetter) {
-        application = await completeJobContext(await scanFrame(tab.id, 0));
-      }
-      if (!application) {
-        const attempt = await scanActivePage(tab.id);
-        if ('permissionOrigin' in attempt) throw new Error('This application uses another frame. Press Autofill first to grant access to that frame, then open the editor.');
-        application = await completeJobContext(attempt.scan);
-      }
+      const { url } = await chrome.tabs.get(tab.id);
+      if (!url || !/^https?:/.test(url)) throw new Error(`Open a job page before opening the ${label}.`);
       const { createResumeContext } = await import('./resumeWorkspace');
-      const context = await createResumeContext(user.uid, tab.id, application, editor);
+      const context = await createResumeContext(user.uid, tab.id, url, editor);
       await chrome.scripting.executeScript({ target: { tabId: tab.id, frameIds: [0] }, files: ['content.js'] });
       const response = await chrome.tabs.sendMessage(tab.id, { type: 'APPLYAI_OPEN_RESUME_EDITOR', contextId: context.id, editor }, { frameId: 0 });
       if (!response?.ready) throw new Error(`The page could not open the ${label}. Reload this job page and try again.`);
