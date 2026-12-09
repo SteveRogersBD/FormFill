@@ -1,0 +1,48 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { expect, it, vi } from 'vitest';
+import { useLatexPreview } from '../useLatexPreview';
+import { officeRequest } from '../officeApi';
+
+vi.mock('../officeApi', () => ({ officeRequest: vi.fn() }));
+vi.mock('../diagnostics', () => ({ diagnostic: vi.fn() }));
+
+it('ignores superseded compiles and retains the last PDF when the current source fails', async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const goodPdf = new TextEncoder().encode('%PDF-good');
+  let finishOld!: (value: Uint8Array) => void;
+  let preview!: ReturnType<typeof useLatexPreview>;
+  const request = vi.mocked(officeRequest);
+  request
+    .mockResolvedValueOnce(goodPdf)
+    .mockImplementationOnce(() => new Promise((resolve) => { finishOld = resolve; }))
+    .mockRejectedValueOnce(new Error('Line 3: Undefined control sequence'));
+  function Fixture({ source }: { source: string }) {
+    preview = useLatexPreview(source, true);
+    return null;
+  }
+  try {
+    await act(async () => root.render(<Fixture source="good" />));
+    await act(async () => vi.advanceTimersByTimeAsync(850));
+    expect(preview.current).toBe(goodPdf);
+
+    await act(async () => root.render(<Fixture source="outdated" />));
+    await act(async () => vi.advanceTimersByTimeAsync(850));
+    await act(async () => root.render(<Fixture source="broken" />));
+    await act(async () => vi.advanceTimersByTimeAsync(850));
+    await act(async () => finishOld(new TextEncoder().encode('%PDF-outdated')));
+
+    expect(request.mock.calls.map(([, input]) => input)).toEqual([{ source: 'good' }, { source: 'outdated' }, { source: 'broken' }]);
+    expect(preview.bytes).toBe(goodPdf);
+    expect(preview.current).toBeNull();
+    expect(preview.error).toContain('Undefined control sequence');
+  } finally {
+    await act(async () => root.unmount());
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
