@@ -228,28 +228,37 @@ app.post('/api/sessions/:id/save', async (req, res) => {
   if (input.replaceId?.includes('/')) throw error(400, 'Invalid version identifier.');
   res.json(await locked(`${req.uid}/${req.params.id}`, async () => {
     const record = await session(req.uid, req.params.id); const uid = req.uid;
+    const kind = record.kind ?? 'resume';
+    const isLetter = kind === 'cover-letter';
     const bytes = await download(uid, record.path); const exported = await pdf(uid, record); const fileId = randomUUID();
-    const docxPath = `documents/${uid}/${fileId}.docx`;
-    const filename = input.name.replace(/\.(pdf|docx)$/i, '').replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 100) || 'Resume';
-    const pdfPath = `resumes/${uid}/${fileId}-${filename}.pdf`;
-    const versionId = input.replaceId ?? randomUUID(); const ref = db.doc(`users/${uid}/resumes/${versionId}`);
+    const docxPath = `${isLetter ? 'cover-letters' : 'documents'}/${uid}/${fileId}.docx`;
+    const filename = input.name.replace(/\.(pdf|docx)$/i, '').replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 100) || (isLetter ? 'Cover-letter' : 'Resume');
+    const pdfPath = `${isLetter ? 'cover-letters' : 'resumes'}/${uid}/${fileId}-${filename}.pdf`;
+    const versionId = input.replaceId ?? randomUUID(); const ref = db.collection(libraryPath(uid, kind)).doc(versionId);
     const settings = db.doc(`users/${uid}/resumeSettings/current`);
     try {
-      await Promise.all([
+      const uploads = await Promise.allSettled([
         bucket.file(docxPath).save(bytes, { resumable: false, contentType: DOCX, metadata: { cacheControl: 'private, no-store' } }),
         // Preserve the existing extension's Firebase getDownloadURL upload path.
         // This token is private metadata and is never returned by this API or logged.
-        bucket.file(pdfPath).save(exported, { resumable: false, contentType: 'application/pdf', metadata: { cacheControl: 'private, no-store', metadata: { firebaseStorageDownloadTokens: randomUUID() } } }),
+        bucket.file(pdfPath).save(exported, { resumable: false, contentType: 'application/pdf', metadata: { cacheControl: 'private, no-store', ...(isLetter ? {} : { metadata: { firebaseStorageDownloadTokens: randomUUID() } }) } }),
       ]);
+      const failed = uploads.find((upload) => upload.status === 'rejected');
+      if (failed) throw failed.reason;
       await db.runTransaction(async (tx) => {
-        const [previous, defaults] = await Promise.all([tx.get(ref), tx.get(settings)]);
+        const [previous, defaults] = await Promise.all([tx.get(ref), isLetter ? null : tx.get(settings)]);
         if (input.replaceId && (!previous.exists || previous.data().updatedAt !== input.expectedUpdatedAt)) throw error(409, 'This version changed in another editor. Save as a new version or reopen it.');
         const time = Math.max(Date.now(), (previous.data()?.updatedAt ?? 0) + 1);
-        tx.set(ref, { name: input.name, profile: { ...record.profile, resumePath: pdfPath }, pdfPath, docxPath, createdAt: previous.data()?.createdAt ?? time, updatedAt: time, ...(input.job ? { job: input.job } : {}) });
-        if (!defaults.exists) tx.set(settings, { defaultId: versionId });
+        tx.set(ref, {
+          name: input.name,
+          ...(isLetter ? {} : { profile: { ...record.profile, resumePath: pdfPath } }),
+          pdfPath, docxPath, createdAt: previous.data()?.createdAt ?? time, updatedAt: time,
+          ...(input.job ? { job: input.job } : {}),
+        });
+        if (defaults && !defaults.exists) tx.set(settings, { defaultId: versionId });
       });
     } catch (reason) { await Promise.allSettled([bucket.file(docxPath).delete({ ignoreNotFound: true }), bucket.file(pdfPath).delete({ ignoreNotFound: true })]); throw reason; }
-    log('document_version_saved', { replaced: Boolean(input.replaceId), docxBytes: bytes.length, pdfBytes: exported.length });
+    log('document_version_saved', { kind, replaced: Boolean(input.replaceId), docxBytes: bytes.length, pdfBytes: exported.length });
     return { id: versionId };
   }));
 });
