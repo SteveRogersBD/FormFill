@@ -11,8 +11,9 @@ const contextSchema = z.object({
 export type ResumeEditorContext = z.infer<typeof contextSchema>;
 const attachmentSchema = z.object({ data: z.string().min(1).max(8_000_000, 'This PDF is too large for a temporary application choice. Download it and upload it manually, or use a smaller PDF.'), name: z.string().min(1).max(200) });
 
-export async function createResumeContext(uid: string, tabId: number, application: ApplicationScan): Promise<ResumeEditorContext> {
-  const sessionKey = `applyAiResumeSession:${uid}:${tabId}`;
+export async function createResumeContext(uid: string, tabId: number, application: ApplicationScan, kind: 'resume' | 'cover-letter' = 'resume'): Promise<ResumeEditorContext> {
+  const suffix = kind === 'cover-letter' ? ':cover-letter' : '';
+  const sessionKey = `applyAiResumeSession:${uid}:${tabId}${suffix}`;
   const previousId = (await chrome.storage.session.get(sessionKey))[sessionKey];
   let previous: ResumeEditorContext | null = null;
   if (typeof previousId === 'string') previous = await loadResumeContext(uid, previousId).catch(() => null);
