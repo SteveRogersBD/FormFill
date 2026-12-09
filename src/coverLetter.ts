@@ -1,7 +1,7 @@
 import type { ResumeProfile } from './profile.ts';
 import { resumeParagraph, type ResumeDocument } from './resumeDocument.ts';
 
-export const starterCoverLetter = {
+const starterCoverLetter = {
   salutation: 'Dear Hiring Team,',
   paragraphs: [
     '[Introduce yourself and explain why this role interests you.]',
@@ -11,7 +11,8 @@ export const starterCoverLetter = {
   closing: 'Sincerely,',
 };
 
-export function coverLetterDocument(letter: typeof starterCoverLetter, profile: ResumeProfile): ResumeDocument {
+export function starterCoverLetterDocument(profile: ResumeProfile): ResumeDocument {
+  const letter = starterCoverLetter;
   const contacts = [profile.email, profile.phone].filter(Boolean).join(' · ');
   return {
     type: 'doc',
