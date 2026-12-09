@@ -10,6 +10,16 @@ export const coverLetterSchema = z.object({
 
 export type CoverLetter = z.infer<typeof coverLetterSchema>;
 
+export const starterCoverLetter: CoverLetter = {
+  salutation: 'Dear Hiring Team,',
+  paragraphs: [
+    '[Introduce yourself and explain why this role interests you.]',
+    '[Describe relevant experience and what you would bring to the team.]',
+    '[Close with a brief thank-you and your interest in speaking further.]',
+  ],
+  closing: 'Sincerely,',
+};
+
 export function coverLetterDocument(letter: CoverLetter, profile: ResumeProfile): ResumeDocument {
   const contacts = [profile.email, profile.phone].filter(Boolean).join(' · ');
   return {
