@@ -83,7 +83,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
   const [optionalUnanswered, setOptionalUnanswered] = useState<UnansweredQuestion[]>([]);
   const [filled, setFilled] = useState(false);
   const [submissionRequested, setSubmissionRequested] = useState(false);
-  const [cloudConsent, setCloudConsent] = useState(false);
+  const [cloudConsent, setCloudConsent] = useState(true);
   const [plan, setPlan] = useState<PlannerResult | null>(null);
   const [manualDone, setManualDone] = useState<Record<string, boolean>>({});
   const [outcomes, setOutcomes] = useState<Record<string, 'verified' | 'failed' | 'skipped'>>({});
@@ -446,7 +446,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
         if (!target || target.label !== field.label || target.type !== field.type) throw new Error('This question changed. Press Autofill again.');
         let value: string; let reply = 'Previous answer restored.';
         if (message.type === 'APPLYAI_QUESTION_CHAT') {
-          if (!cloudConsent || !firebaseAppCheckReady) throw new Error('Enable Allow cloud AI in ApplyAI to use question chat.');
+          if (!cloudConsent || !firebaseAppCheckReady) throw new Error('Question chat requires cloud AI to be available.');
           if (typeof message.instruction !== 'string' || !message.instruction.trim() || message.instruction.length > 4000) throw new Error('Enter an instruction up to 4,000 characters.');
           const { changeQuestion } = await import('./questionChat');
           const answer = await changeQuestion(user.uid, scan.tabId, scan.url, target, message.instruction);
@@ -496,7 +496,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     {unanswered.length > 0 && <details className="notice info compact-notice" aria-label="Questions needing attention"><summary>{unanswered.length} unresolved question{unanswered.length === 1 ? '' : 's'}</summary><ul>{unanswered.map((field) => <li key={`${field.frameId ?? 0}-${field.id}`}><strong>{field.label}</strong><p className="field-hint">{field.reason}</p></li>)}</ul></details>}
     {optionalUnanswered.length > 0 && <details className="compact-notice" aria-label="Optional questions left blank"><summary>{optionalUnanswered.length} optional question{optionalUnanswered.length === 1 ? '' : 's'} left blank</summary><ul>{optionalUnanswered.map((field) => <li key={`${field.frameId ?? 0}-${field.id}`}><strong>{field.label}</strong><p className="field-hint">{field.reason}</p></li>)}</ul></details>}
     {!loading && !profile.updatedAt && <div className="notice info compact-notice">You can scan questions without a resume or saved profile. Add or enter your details to answer missing questions. After saving a profile, <button className="text-button" onClick={refreshProfile}>refresh the profile here</button>.</div>}
-    <div className="ai-settings">
+    <div className="ai-settings" hidden>
       <label className="cloud-consent"><input type="checkbox" checked={cloudConsent} disabled={busy || !firebaseAppCheckReady} onChange={(event) => setCloudConsent(event.target.checked)} /> Allow cloud AI for this application. This sends captured application page text, questions and options for extraction, then the full job description, nonempty dashboard profile facts (including contact details), and permitted saved answers for answering. Resume text is not sent.</label>
       <p className="field-hint">AI first extracts the application questions and job description. Answers use your saved information, on-device AI, and approved cloud AI. Filling is verified and unresolved questions are marked on the application page.</p>
       {import.meta.env.VITE_FIREBASE_APPCHECK_DEBUG === 'true' && <button className="button secondary wide" disabled={busy} onClick={copyDebugToken}>Copy App Check debug token</button>}
@@ -507,11 +507,12 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
       {diagnosticStatus && <p className="field-hint" role="status">{diagnosticStatus}</p>}
       {diagnosticFallback && <textarea aria-label="Diagnostic logs" readOnly rows={8} value={diagnosticFallback} onFocus={(event) => event.target.select()} />}
     </div>
-    <label className="cloud-consent"><input type="checkbox" checked={showSteps} disabled={busy} onChange={(event) => setShowSteps(event.target.checked)} /> Show steps — watch each answer being filled</label>
+    <label className="show-steps"><input type="checkbox" checked={showSteps} disabled={busy} onChange={(event) => setShowSteps(event.target.checked)} /> Show Steps</label>
     {busy && showSteps && scan && <div><button className="button secondary" onClick={() => { void controlSteps(paused ? 'resume' : 'pause'); }}>{paused ? 'Resume' : 'Pause'}</button><button className="button secondary" onClick={() => { void controlSteps('stop'); }}>Stop</button></div>}
     <button className="button primary wide scan-button" onClick={() => { void autofill(); }} disabled={loading || !restored || busy}>{busy ? 'Autofilling…' : 'Autofill'}</button>
-    <button className="button secondary wide" disabled={loading || busy} onClick={() => { void openDocumentEditor('resume'); }}>Edit resume for this job</button>
-    {import.meta.env.VITE_DOCUMENT_SERVICE_URL && <button className="button secondary wide" disabled={loading || busy} onClick={() => { void openDocumentEditor('cover-letter'); }}>Edit cover letter</button>}
+    {firebaseAppCheckReady && <p className="field-hint autofill-cloud-hint">Autofill can send job details, profile facts, and saved answers to Gemini.</p>}
+    <button className="button secondary wide" disabled={loading || busy} onClick={() => { void openDocumentEditor('resume'); }}>Edit Resume</button>
+    {import.meta.env.VITE_DOCUMENT_SERVICE_URL && <button className="button secondary wide" disabled={loading || busy} onClick={() => { void openDocumentEditor('cover-letter'); }}>Edit Cover Letter</button>}
     <p className="field-hint">Opens a floating editor on the job page. Start with your default resume or choose another saved version.</p>
     {scan && <section className="panel-section" aria-label="Submit application"><h2>Submit application</h2><p className="field-hint">Review the application on the job page, including any highlighted unanswered fields. This sends the form through the site’s submit button.</p><button className="button primary wide" onClick={submitPage} disabled={busy || stale || !scan.fields.length || submissionRequested || trackedApplication?.status === 'submitted'}>{submissionRequested ? 'Submission requested' : 'Submit application'}</button><p className="field-hint">The job site will block submission if required answers are still missing.</p></section>}
     {scan && <section className="confirm-card"><p className="eyebrow">{filled ? 'AFTER YOU SUBMIT' : 'APPLICATION TRACKING'}</p><h2>{filled ? 'Applied? Save it here.' : 'Submitted this application?'}</h2><label className="form-field"><span>Company</span><input value={company} onChange={(event) => setCompany(event.target.value)} /></label><label className="form-field"><span>Role</span><input value={role} onChange={(event) => setRole(event.target.value)} /></label><button className="button secondary wide" onClick={confirmSubmitted} disabled={busy || trackedApplication?.status === 'submitted'}>{trackedApplication?.status === 'submitted' ? 'Already saved as submitted' : trackedApplication ? 'Mark this application submitted' : 'I submitted this application'}</button></section>}
