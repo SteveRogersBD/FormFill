@@ -167,9 +167,13 @@ export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'r
     });
   };
   const importFile = async (file: File) => {
-    if (!file.size || file.size > 10 * 1024 * 1024 || !/\.(pdf|docx)$/i.test(file.name)) { setError('Choose a nonempty DOCX or text-based PDF up to 10 MB.'); return; }
-    if (dirty && !await confirmChange('Import another resume? Save a named version first if you want to keep the current draft in your library.')) return;
-    await run('Importing resume…', async () => {
+    const allowed = isLetter ? /\.docx$/i : /\.(pdf|docx)$/i;
+    if (!file.size || file.size > 10 * 1024 * 1024 || !allowed.test(file.name)) {
+      setError(isLetter ? 'Choose a nonempty DOCX template up to 10 MB.' : 'Choose a nonempty DOCX or text-based PDF up to 10 MB.');
+      return;
+    }
+    if (dirty && !await confirmChange(`Open a different ${documentLabel} document? Save a named version first to keep the current draft in your library.`)) return;
+    await run(`Importing ${documentLabel}…`, async () => {
       if (ready) await snapshot();
       const title = file.name.replace(/\.(pdf|docx)$/i, '').slice(0, 120); const bytes = new Uint8Array(await file.arrayBuffer());
       let input: Record<string, unknown> = { name: title };
@@ -179,9 +183,11 @@ export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'r
         const text = await extractResumeText(bytes.slice().buffer);
         input = { ...input, document: documentFromText(text), profile: extractProfileFromText(text) };
       }
+      if (isLetter) input = { ...input, kind, saveTemplate: true };
       const opened = await officeSession('sessions', input);
+      if (isLetter) setLetterJob(undefined);
       setSession(opened); setSelectedId(''); setName(title); setBaselineName(title); setBaselineRevision(''); setContentDirty(true); setChanges(0); setProposal(null);
-      setNotice(/\.pdf$/i.test(file.name) ? 'PDF text placed into the resume template. Review its content, spacing and page count before saving.' : 'DOCX opened with its existing layout. Save a new version to keep it in your library.');
+      setNotice(isLetter ? 'Template opened. New cover letters will use this DOCX.' : /\.pdf$/i.test(file.name) ? 'PDF text placed into the resume template. Review its content, spacing and page count before saving.' : 'DOCX opened with its existing layout. Save a new version to keep it in your library.');
     });
   };
   const autoEdit = () => run('Preparing AI changes…', async () => {
