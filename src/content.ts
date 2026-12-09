@@ -442,6 +442,22 @@ function jobContext() {
   return { description, company, role, jobUrl };
 }
 
+function readJobPage(): ApplicationScan {
+  const title = document.title;
+  const context = inferContentPageContext(location.hostname, title, document.querySelector('h1')?.textContent ?? '');
+  const job = jobContext();
+  return {
+    fields: [],
+    title,
+    url: location.href,
+    applicationFrameOrigins: applicationFrameOrigins(),
+    ...context,
+    ...job,
+    company: job.company || context.company,
+    role: job.role || context.role,
+  };
+}
+
 function setValue(element: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement, value: string) {
   const setter = element instanceof HTMLInputElement ? HTMLInputElement.prototype : element instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLSelectElement.prototype;
   Object.getOwnPropertyDescriptor(setter, 'value')?.set?.call(element, value);
@@ -757,6 +773,10 @@ if (!contentWorld.__applyAiPageListenerInstalled) {
       openResumeOverlay(message.contextId, message.editor === 'cover-letter' ? 'cover-letter' : 'resume');
       sendResponse({ ready: true });
     }
+    if (message?.type === 'APPLYAI_READ_JOB_PAGE') {
+      sendResponse(readJobPage());
+      return false;
+    }
     if (message?.type === 'APPLYAI_SCAN_FIELDS') {
       if (location.protocol === 'chrome-extension:') {
         sendResponse({ fields: [], title: document.title, url: location.href, platform: 'standard', company: '', role: '' } satisfies ApplicationScan);
@@ -764,22 +784,11 @@ if (!contentWorld.__applyAiPageListenerInstalled) {
       }
       // Remove annotations from older builds before reading labels or opening menus.
       clearUnansweredFields();
-      const title = document.title;
-      void scoutCustomOptions().then(() => {
-      const context = inferContentPageContext(location.hostname, title, document.querySelector('h1')?.textContent ?? '');
-      const job = jobContext();
-      sendResponse({
+      void scoutCustomOptions().then(() => sendResponse({
+        ...readJobPage(),
         fields: scanFields(),
         captures: message.capture ? [captureApplication()] : undefined,
-        title,
-        url: location.href,
-        applicationFrameOrigins: applicationFrameOrigins(),
-        ...context,
-        ...job,
-        company: job.company || context.company,
-        role: job.role || context.role,
-      } satisfies ApplicationScan);
-      }).catch(() => sendResponse({ fields: [], title, url: location.href, ...inferContentPageContext(location.hostname, title) } satisfies ApplicationScan));
+      } satisfies ApplicationScan)).catch(() => sendResponse({ fields: [], title: document.title, url: location.href, ...inferContentPageContext(location.hostname, document.title) } satisfies ApplicationScan));
     }
     if (message?.type === 'APPLYAI_APPLY_EXTRACTION') {
       extractedFields = message.fields;
