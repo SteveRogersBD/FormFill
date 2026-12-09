@@ -390,9 +390,13 @@ function applicationFrameOrigins(): string[] {
   }))];
 }
 
-async function scoutCustomOptions() {
+async function scoutCustomOptions(mode: 'all' | 'missing' = 'all') {
   for (const element of document.querySelectorAll<HTMLElement>('[role="combobox"], [aria-autocomplete], button[aria-haspopup="listbox"]')) {
     if (element.matches(':disabled, [aria-disabled="true"], input[type="search"], .iti__search-input') || !visibleControl(element) || (element instanceof HTMLButtonElement && element.form && element.type !== 'button')) continue;
+    if (mode === 'missing') {
+      const cached = element.getAttribute('data-applyai-options');
+      if (cached && cached !== '[]') continue;
+    }
     const wasOpen = element.getAttribute('aria-expanded') === 'true';
     element.removeAttribute('data-applyai-current');
     if (!wasOpen) {
