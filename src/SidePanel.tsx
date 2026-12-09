@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { savedPlan, type PlanEntry, type PlannerInput, type PlannerResult } from './planner';
+import { canPlan, fitsControl, savedPlan, type PlanEntry, type PlannerInput, type PlannerResult } from './planner';
 import type { DetectedField } from './fields';
 import { needsExtraction } from './applicationExtraction';
 import type { User } from 'firebase/auth';
@@ -159,35 +159,247 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
   const owner = useRef(user.uid);
   owner.current = user.uid;
 
-  const analyze = async (application: ApplicationScan, currentProfile: ResumeProfile, currentPreferences: Preferences, previousAnswers: Record<string, string> = {}, extractionWarning = ''): Promise<PlannerResult | null> => {
-    setFilled(false);
-    const token = operation.current;
-    const uid = user.uid;
-    const input = {
-      fields: application.fields, profile: currentProfile, preferences: currentPreferences,
+  const runAutofillPass = async (
+    tabId: number,
+    rawScan: ApplicationScan,
+    currentProfile: ResumeProfile,
+    currentPreferences: Preferences,
+    token: number,
+    uid: string,
+    pass: number,
+    shared: {
+      outcomeMap: Record<string, 'verified' | 'failed' | 'skipped'>;
+      skippedReasons: Map<string, string>;
+      filledValues: Record<string, string>;
+      dispatchedIds: Set<string>;
+      conflictNotes: Map<string, string>;
+      transportErrors: string[];
+      resumeAttachedId: string;
+      resumeError: string;
+    },
+    previousExtractionWarning = '',
+  ): Promise<void> => {
+    const sameApplication = scan?.url === rawScan.url && scan?.tabId === rawScan.tabId;
+    if (pass === 0 && !sameApplication) { editedFields.current.clear(); setSubmissionRequested(false); }
+    const unchangedContext = pass === 0 && sameApplication && scan && scan.description === rawScan.description
+      && JSON.stringify(profile) === JSON.stringify(currentProfile)
+      && JSON.stringify(preferences) === JSON.stringify(currentPreferences);
+    const rememberedAnswers = unchangedContext ? Object.fromEntries(prepareFill(scan, rawScan, plan, values, {}).targets.map(({ field, value }) => [field.id, value])) : {};
+    const fixedAnswers = Object.fromEntries([...editedFields.current].map((id) => [id, values[id] ?? '']));
+
+    let stopped = false;
+    const pendingFills: Promise<void>[] = [];
+    const queueFieldFill = (field: DetectedField, value: string, resume?: { fieldId: string; data: string; name: string }) => {
+      if (!resume && shared.dispatchedIds.has(field.id)) return Promise.resolve();
+      shared.dispatchedIds.add(field.id);
+      const task = dispatchSingleFill(tabId, field, value, showSteps, resume).then(({ response, transportError }) => {
+        if (token !== operation.current || owner.current !== uid) return;
+        if (transportError) shared.transportErrors.push(transportError);
+        if (response.stopped) stopped = true;
+        const localId = field.frameFieldId ?? field.id;
+        const status = response.outcomes?.[localId] ?? (response.skipped ? 'skipped' : response.failed?.includes(localId) ? 'failed' : 'verified');
+        shared.outcomeMap[field.id] = status;
+        if (response.skipped && response.reason) shared.skippedReasons.set(field.id, response.reason);
+        if (status === 'verified') {
+          shared.filledValues[field.id] = value || resume?.name || '';
+          setFilled(true);
+          if (value) setValues((current) => ({ ...current, [field.id]: value }));
+        }
+        setOutcomes({ ...shared.outcomeMap });
+      });
+      pendingFills.push(task);
+      return task;
+    };
+
+    const rawFields = rawScan.fields;
+    const rawSaved = rawFields.length
+      ? savedPlan({
+          fields: rawFields,
+          profile: currentProfile,
+          preferences: currentPreferences,
+          job: { company: rawScan.company, role: rawScan.role, description: rawScan.description },
+          fixedAnswers,
+          previousAnswers: { ...rememberedAnswers, ...shared.filledValues },
+          allowCloud: firebaseAppCheckReady,
+        }, true)
+      : [];
+    const instantTargets = rawSaved.flatMap((entry) => {
+      const field = rawFields.find((item) => item.id === entry.fieldId);
+      if (!field || !entry.value || editedFields.current.has(field.id) || shared.dispatchedIds.has(field.id) || needsExtraction(field, rawFields)) return [];
+      if (field.currentValue && field.currentValue === entry.value) return [];
+      return [{ field, value: entry.value }];
+    });
+    const instantKnown = Object.fromEntries(instantTargets.map(({ field, value }) => [field.id, value]));
+    const cleanResumeField = rawFields.find((field) => field.type === 'file' && /\b(resume|cv|curriculum)\b/i.test(field.label) && !needsExtraction(field, rawFields));
+
+    const attachResumeForField = async (resumeField: DetectedField) => {
+      if (shared.resumeAttachedId === resumeField.id || !currentProfile.resumePath) return;
+      shared.resumeAttachedId = resumeField.id;
+      try {
+        const { applicationResume } = await import('./resumeWorkspace');
+        const attachment = await applicationResume(uid, tabId, rawScan.url, currentProfile.resumePath);
+        if (attachment && token === operation.current && owner.current === uid) {
+          await queueFieldFill(resumeField, '', { fieldId: resumeField.frameFieldId ?? resumeField.id, ...attachment });
+        }
+      } catch (reason) {
+        shared.resumeError = reason instanceof Error ? reason.message : 'Could not download your resume.';
+      }
+    };
+
+    const instantWork = Promise.all([
+      ...instantTargets.map(({ field, value }) => queueFieldFill(field, value)),
+      cleanResumeField ? attachResumeForField(cleanResumeField) : Promise.resolve(),
+    ]);
+    const contextWork = (async () => {
+      const enriched = await completeJobContext(rawScan);
+      return understandApplication(tabId, enriched, firebaseAppCheckReady, setNotice, previousExtractionWarning);
+    })();
+
+    const extracted = await contextWork;
+    let application = extracted.application;
+    if (token !== operation.current || owner.current !== uid) return;
+    if (sameApplication && !application.description?.trim() && scan?.description?.trim()) {
+      application = { ...application, description: scan.description, contextWarning: undefined };
+    }
+
+    setScan(application); setPlan(null); if (pass === 0) setManualDone({});
+    const nextCompany = application.company || (application.platform === 'greenhouse' ? '' : new URL(application.url).hostname.replace(/^www\./, '').split('.')[0] ?? '');
+    const nextRole = application.role || application.title;
+    setCompany(nextCompany); setRole(nextRole);
+    const initialValues = Object.fromEntries(application.fields.map((field) => [field.id, editedFields.current.has(field.id) ? values[field.id] ?? '' : shared.filledValues[field.id] || field.currentValue || '']));
+    setValues(initialValues);
+    await saveWorkspace({ version: 2, uid, tabId, scan: application, plan: null, values: initialValues, confirmed: {}, manualDone: {}, edited: [...editedFields.current], company: nextCompany, role: nextRole, outcomes: { ...shared.outcomeMap }, submissionRequested: sameApplication && submissionRequested, updatedAt: Date.now() }).catch(() => setError('Could not save the temporary workspace. Keep the panel open.'));
+    if (token !== operation.current || owner.current !== uid) return;
+
+    if (!application.fields.length) {
+      await instantWork;
+      await markUnansweredOnPage(tabId, application.fields, []);
+      setNotice('No application fields were found on this page. Open the application form and press Autofill again.');
+      return;
+    }
+
+    const extractedResumeField = application.fields.find((field) => field.type === 'file' && /\b(resume|cv|curriculum)\b/i.test(field.label));
+    if (extractedResumeField && shared.resumeAttachedId !== extractedResumeField.id) {
+      void attachResumeForField(extractedResumeField);
+    }
+
+    const targetTab = await chrome.tabs.get(tabId);
+    if (targetTab.url !== application.url) throw new Error('The application page changed while answers were being prepared. Press Autofill again on the job application.');
+
+    const plannerInput: PlannerInput = {
+      fields: application.fields,
+      profile: currentProfile,
+      preferences: currentPreferences,
       job: { company: application.company, role: application.role, description: application.description },
       draftsAllowed: true,
-      fixedAnswers: Object.fromEntries([...editedFields.current].map((id) => [id, values[id] ?? ''])),
-      previousAnswers,
+      fixedAnswers,
+      previousAnswers: { ...rememberedAnswers, ...instantKnown, ...shared.filledValues },
+      filledValues: { ...instantKnown, ...shared.filledValues },
       allowCloud: firebaseAppCheckReady,
     };
-    const { planApplication } = await import('./plannerModel');
-    if (token !== operation.current || owner.current !== uid) return null;
-    const result: PlannerResult = extractionWarning
-      ? { entries: savedPlan(input, true), attempts: [], warnings: [extractionWarning] }
-      : await planApplication(input, (message) => { if (token === operation.current && owner.current === uid) setNotice(message); });
-    if (token !== operation.current || owner.current !== uid) return null;
-    diagnostic('writing_context', { hasJobDescription: Boolean(application.description?.trim()), profileWritingAllowed: true });
-    setPlan(result);
-    if (application.tabId !== undefined && !extractionWarning) {
-      const { seedQuestionChat } = await import('./questionChat');
-      await seedQuestionChat(uid, application.tabId, application.url, input, result).catch(() => setError('Question chat could not save its context. Autofill can continue; retry Autofill to enable chat.'));
+
+    let applicationPlan: PlannerResult;
+    if (extracted.warning) {
+      applicationPlan = { entries: savedPlan(plannerInput, true), attempts: [], warnings: [extracted.warning] };
+    } else {
+      const { planApplication } = await import('./plannerModel');
+      if (token !== operation.current || owner.current !== uid) return;
+      applicationPlan = await planApplication(
+        plannerInput,
+        (message) => { if (token === operation.current && owner.current === uid) setNotice(message); },
+        (entry: PlanEntry, field: DetectedField, meta) => {
+          if (token !== operation.current || owner.current !== uid) return;
+          if (meta.conflict) {
+            shared.conflictNotes.set(field.id, entry.reason);
+            return;
+          }
+          if (!entry.value || editedFields.current.has(field.id) || shared.dispatchedIds.has(field.id)) return;
+          setValues((current) => ({ ...current, [field.id]: entry.value }));
+          setNotice(`Filling ${field.label}…`);
+          void queueFieldFill(field, entry.value);
+        },
+      );
     }
-    setValues((current) => ({ ...current, ...Object.fromEntries(result.entries.filter((entry) => !editedFields.current.has(entry.fieldId)).map((entry) => [entry.fieldId, entry.value])) }));
+    if (token !== operation.current || owner.current !== uid) return;
+    diagnostic('writing_context', { hasJobDescription: Boolean(application.description?.trim()), profileWritingAllowed: true });
+    setPlan(applicationPlan);
+    if (application.tabId !== undefined && !extracted.warning) {
+      const { seedQuestionChat } = await import('./questionChat');
+      await seedQuestionChat(uid, application.tabId, application.url, plannerInput, applicationPlan).catch(() => setError('Question chat could not save its context. Autofill can continue; retry Autofill to enable chat.'));
+    }
+    setValues((current) => ({ ...current, ...Object.fromEntries(applicationPlan.entries.filter((entry) => !editedFields.current.has(entry.fieldId) && !shared.conflictNotes.has(entry.fieldId)).map((entry) => [entry.fieldId, entry.value])) }));
     setConfirmed({});
-    const ready = result.entries.filter((entry) => entry.value).length;
-    setNotice(`${ready} of ${application.fields.length} fields are ready. Filling the application…`);
-    return result;
+
+    for (const entry of applicationPlan.entries) {
+      if (!entry.value || editedFields.current.has(entry.fieldId) || shared.dispatchedIds.has(entry.fieldId) || shared.conflictNotes.has(entry.fieldId)) continue;
+      const field = application.fields.find((item) => item.id === entry.fieldId);
+      if (field && canPlan(field) && fitsControl(field, entry.value)) void queueFieldFill(field, entry.value);
+    }
+
+    await Promise.all([instantWork, ...pendingFills]);
+    if (token !== operation.current || owner.current !== uid) return;
+
+    const after = await rescanApplicationFrames(tabId, application, false);
+    const filledCount = Object.values(shared.outcomeMap).filter((status) => status === 'verified').length;
+    const failedIds = Object.entries(shared.outcomeMap).filter(([, status]) => status === 'failed').map(([fieldId]) => fieldId);
+    diagnostic('fill_results', { pass: pass + 1, filled: filledCount, failed: failedIds.map((fieldId) => ({ fieldId })), transportFailures: shared.transportErrors.length });
+
+    const revealed = after.fields.some((field) => !application.fields.some((original) => original.id === field.id));
+    if (revealed && pass < 2 && !stopped && token === operation.current && owner.current === uid) {
+      setNotice('New questions appeared. Preparing their answers…');
+      const nextAttempt = await scanActivePage(tabId, true, 'missing');
+      if ('scan' in nextAttempt) {
+        return runAutofillPass(
+          tabId,
+          { ...nextAttempt.scan, tabId, description: nextAttempt.scan.description || application.description },
+          currentProfile,
+          currentPreferences,
+          token,
+          uid,
+          pass + 1,
+          shared,
+          extracted.warning,
+        );
+      }
+    }
+
+    await Promise.all([...new Set(after.fields.map((field) => field.frameId ?? 0))].map((frameId) => chrome.tabs.sendMessage(tabId, { type: 'APPLYAI_ENABLE_BOTS', fields: after.fields.filter((field) => (field.frameId ?? 0) === frameId).map((field) => ({ ...field, id: field.frameFieldId ?? field.id })) }, { frameId }).catch(() => undefined)));
+
+    const unresolved = after.fields.filter((field) => {
+      if (shared.conflictNotes.has(field.id)) return true;
+      if (shared.outcomeMap[field.id] === 'failed') return true;
+      if (shared.outcomeMap[field.id] === 'skipped' && shared.skippedReasons.get(field.id) !== 'user_edited') return true;
+      if (field.currentValue?.trim()) return false;
+      return !(field.type === 'checkbox' && shared.outcomeMap[field.id] === 'verified');
+    }).map((field) => {
+      const entry = applicationPlan.entries.find((item) => item.fieldId === field.id);
+      const reason = shared.conflictNotes.get(field.id)
+        || (shared.outcomeMap[field.id] === 'failed'
+          ? 'An answer was prepared, but the page did not accept or confirm it. Please complete this control on the page.'
+          : shared.outcomeMap[field.id] === 'skipped' && shared.skippedReasons.get(field.id) === 'user_edited'
+            ? 'Skipped because you edited this field on the page.'
+            : (matchQuestion(field.label)?.sensitivity === 'eeo' && !currentPreferences.eeoOptIn ? 'Voluntary-answer sharing is off. Enable it in your profile to use saved pronouns or demographic answers, or answer directly on the page.' : entry?.reason))
+        || 'No answer was prepared for this question. Complete it on the page or add the missing fact to your profile.';
+      return { ...field, reason };
+    });
+
+    const needsAttention = unresolved.filter((field) => field.required || shared.conflictNotes.has(field.id) || shared.outcomeMap[field.id] === 'failed' || (shared.outcomeMap[field.id] === 'skipped' && shared.skippedReasons.get(field.id) !== 'user_edited'));
+    const optionalBlank = unresolved.filter((field) => !needsAttention.includes(field));
+    setOptionalUnanswered(optionalBlank);
+    const markings = await markUnansweredOnPage(tabId, after.fields, needsAttention);
+    diagnostic('autofill_complete', { pass: pass + 1, filled: filledCount, optionalBlank: optionalBlank.length, unresolved: needsAttention.map((field) => ({ fieldId: field.id, label: field.label, required: field.required, stage: shared.outcomeMap[field.id] === 'failed' ? 'browser_verification' : shared.outcomeMap[field.id] === 'skipped' ? 'control_matching' : 'planning_or_manual' })) });
+    setUnanswered(markings.fields);
+    const changed = applicationFingerprint(after) !== applicationFingerprint(application);
+    setStale(changed);
+    const details = [shared.resumeError, ...shared.transportErrors, ...applicationPlan.warnings];
+    if (failedIds.length) details.push(`${failedIds.length} control(s) rejected an answer or could not be verified.`);
+    if (shared.conflictNotes.size) details.push(`${shared.conflictNotes.size} field(s) had conflicting retry answers flagged for review.`);
+    if (!markings.marked) details.push('Answers were filled, but page highlighting was unavailable. Refresh the application page after reloading the extension.');
+    if (details.length) setError([...new Set(details)].join(' '));
+    const resultText = filledCount ? `Autofilled ${filledCount} field${filledCount === 1 ? '' : 's'}.` : 'No fields could be filled automatically.';
+    const unresolvedText = markings.fields.length ? ` ${markings.fields.length} question${markings.fields.length === 1 ? ' needs' : 's need'} attention${markings.marked ? ' (outlined on the page)' : ''}.` : ' No required questions or attempted fills need attention.';
+    const changedText = changed ? ' New questions appeared; press Autofill again to scan them.' : '';
+    setNotice(`${resultText}${unresolvedText}${changedText}`);
   };
 
   const refreshProfile = useCallback(async () => {
@@ -254,156 +466,36 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
         const granted = await chrome.permissions.request({ origins: [tab.pattern] });
         if (!granted) throw new Error(`Allow ApplyAI access to ${new URL(tab.url).hostname} in Chrome to autofill this page.`);
       }
-      let attempt = await scanActivePage(tab.id);
+      const [firstAttempt, latestProfile, latestPreferences] = await Promise.all([
+        scanActivePage(tab.id, true, true),
+        loadProfile(uid).catch(() => { setError('Saved profile details could not be loaded. You can still autofill using the profile facts already loaded.'); return null; }),
+        loadPreferences(uid).catch(() => { setError('Saved standing answers could not be loaded. Available profile facts can still be used.'); return null; }),
+      ]);
+      let attempt = firstAttempt;
       for (let request = 0; 'permissionOrigin' in attempt && request < 5; request += 1) {
         const origin = attempt.permissionOrigin;
         const pattern = hostPermissionPattern(origin);
         const granted = await chrome.permissions.contains({ origins: [pattern] }) || await chrome.permissions.request({ origins: [pattern] });
         if (!granted) throw new Error(`Allow ApplyAI access to ${new URL(origin).hostname} in Chrome to autofill this embedded form.`);
-        attempt = await scanActivePage(tab.id);
+        attempt = await scanActivePage(tab.id, true, true);
       }
       if ('permissionOrigin' in attempt) throw new Error('The application needs access to another page frame. Allow the Chrome permission request and press Autofill again.');
-      const [latestProfile, latestPreferences] = await Promise.all([loadProfile(uid).catch(() => { setError('Saved profile details could not be loaded. You can still autofill using the profile facts already loaded.'); return null; }), loadPreferences(uid).catch(() => { setError('Saved standing answers could not be loaded. Available profile facts can still be used.'); return null; })]);
       const currentProfile = latestProfile ?? profile;
       const currentPreferences = latestPreferences ?? preferences;
       diagnostic('saved_context_loaded', { profileLoaded: Boolean(latestProfile), preferencesLoaded: Boolean(latestPreferences), populatedProfileKeys: Object.entries(currentProfile).filter(([, value]) => (typeof value === 'string' && value.trim()) || (Array.isArray(value) && value.length)).map(([key]) => key), populatedPreferenceKeys: Object.entries(currentPreferences).filter(([, value]) => typeof value === 'string' && value.trim()).map(([key]) => key), hasResume: Boolean(currentProfile.resumePath), eeoSharingEnabled: currentPreferences.eeoOptIn });
       setProfile(currentProfile); setPreferences(currentPreferences);
-      const extracted = await understandApplication(tab.id, await completeJobContext(attempt.scan), firebaseAppCheckReady, setNotice);
-      let application = extracted.application;
-      if (token !== operation.current || owner.current !== uid) return;
-      const sameApplication = scan?.url === application.url && scan?.tabId === application.tabId;
-      // Keep a reviewed JD when this page cannot supply it on a subsequent scan.
-      if (sameApplication && !application.description?.trim() && scan?.description?.trim()) application = { ...application, description: scan.description, contextWarning: undefined };
-      const unchangedContext = sameApplication && scan && scan.description === application.description && JSON.stringify(profile) === JSON.stringify(currentProfile) && JSON.stringify(preferences) === JSON.stringify(currentPreferences);
-      const rememberedAnswers = unchangedContext ? Object.fromEntries(prepareFill(scan, application, plan, values, {}).targets.map(({ field, value }) => [field.id, value])) : {};
-      if (!sameApplication) { editedFields.current.clear(); setSubmissionRequested(false); }
-      setScan(application); setPlan(null); setManualDone({});
-      const nextCompany = application.company || (application.platform === 'greenhouse' ? '' : new URL(application.url).hostname.replace(/^www\./, '').split('.')[0] ?? '');
-      const nextRole = application.role || application.title;
-      setCompany(nextCompany); setRole(nextRole);
-      const initialValues = Object.fromEntries(application.fields.map((field) => [field.id, editedFields.current.has(field.id) ? values[field.id] ?? '' : field.currentValue || '']));
-      setValues(initialValues);
-      await saveWorkspace({ version: 2, uid, tabId: tab.id, scan: application, plan: null, values: initialValues, confirmed: {}, manualDone: {}, edited: [...editedFields.current], company: nextCompany, role: nextRole, outcomes: {}, submissionRequested: sameApplication && submissionRequested, updatedAt: Date.now() }).catch(() => setError('Could not save the temporary workspace. Keep the panel open.'));
-      if (token !== operation.current || owner.current !== uid) return;
-      if (!application.fields.length) {
-        await markUnansweredOnPage(tab.id, application.fields, []);
-        setNotice('No application fields were found on this page. Open the application form and press Autofill again.');
-        return;
-      }
-      const analyzed = await analyze(application, currentProfile, currentPreferences, rememberedAnswers, extracted.warning);
-      if (!analyzed || token !== operation.current || owner.current !== uid) return;
-      const answerValues = Object.fromEntries(analyzed.entries.map((entry) => [entry.fieldId, entry.value]));
-      await fillApplication(tab.id, application, analyzed, answerValues, currentProfile, currentPreferences, token, uid, 0, extracted.warning);
+      await runAutofillPass(tab.id, attempt.scan, currentProfile, currentPreferences, token, uid, 0, {
+        outcomeMap: {},
+        skippedReasons: new Map(),
+        filledValues: {},
+        dispatchedIds: new Set(),
+        conflictNotes: new Map(),
+        transportErrors: [],
+        resumeAttachedId: '',
+        resumeError: '',
+      });
     } catch (reason) { diagnostic('autofill_aborted', { errorType: reason instanceof Error ? reason.name : 'UnknownError', stage: 'scan_plan_or_fill' }); setError(reason instanceof Error ? reason.message : 'Could not autofill this page. Try again.'); }
     finally { setBusy(false); }
-  };
-
-  const fillApplication = async (tabId: number, application: ApplicationScan, applicationPlan: PlannerResult, answerValues: Record<string, string>, currentProfile: ResumeProfile, currentPreferences: Preferences, token: number, uid: string, pass = 0, extractionWarning = ''): Promise<void> => {
-    const targetTab = await chrome.tabs.get(tabId);
-    if (targetTab.url !== application.url) throw new Error('The application page changed while answers were being prepared. Press Autofill again on the job application.');
-    const before = await rescanApplicationFrames(tabId, application);
-    if (token !== operation.current || owner.current !== uid) return;
-    const prepared = prepareFill(application, before, applicationPlan, answerValues, {});
-    diagnostic('fill_prepared', { pass: pass + 1, targets: prepared.targets.map(({ field, originalId }) => ({ fieldId: originalId, controlId: field.id, type: field.type })), skipped: prepared.skipped });
-    const valuesByFrame = new Map<number, Record<string, string>>();
-    const originalIds = new Map<string, string>();
-    for (const { field, originalId, value } of prepared.targets) {
-      const frameId = field.frameId ?? 0;
-      const localId = field.frameFieldId ?? field.id;
-      const frameValues = valuesByFrame.get(frameId) ?? {};
-      frameValues[localId] = value;
-      valuesByFrame.set(frameId, frameValues);
-      originalIds.set(`frame-${frameId}-${localId}`, originalId);
-    }
-    const resumeField = before.fields.find((field) => field.type === 'file' && /\b(resume|cv|curriculum)\b/i.test(field.label));
-    let resume: { fieldId: string; data: string; name: string } | undefined;
-    let resumeError = '';
-    if (resumeField) {
-      try {
-        const { applicationResume } = await import('./resumeWorkspace');
-        const attachment = await applicationResume(uid, tabId, application.url, currentProfile.resumePath);
-        if (attachment) resume = { fieldId: resumeField.frameFieldId ?? resumeField.id, ...attachment };
-      }
-      catch (reason) { resumeError = reason instanceof Error ? reason.message : 'Could not download your resume.'; }
-    }
-    if (resume && resumeField) valuesByFrame.set(resumeField.frameId ?? 0, valuesByFrame.get(resumeField.frameId ?? 0) ?? {});
-    const results = await Promise.all([...valuesByFrame].map(async ([frameId, frameValues]) => {
-      try {
-        const result = await chrome.tabs.sendMessage(tabId, {
-          type: 'APPLYAI_FILL_FIELDS', values: frameValues,
-          showSteps,
-          resume: resumeField && (resumeField.frameId ?? 0) === frameId ? resume : undefined,
-        }, { frameId }) as { filled: number; failed?: string[]; stopped?: boolean; outcomes?: Record<string, 'verified' | 'failed'> };
-        if (!result || typeof result.filled !== 'number') throw new Error('The application script returned no fill result.');
-        return { frameId, result, transportError: '' };
-      } catch (reason) {
-        return { frameId, result: { filled: 0, failed: Object.keys(frameValues), outcomes: Object.fromEntries(Object.keys(frameValues).map((id) => [id, 'failed' as const])) }, transportError: reason instanceof Error ? reason.message : 'Could not send answers to an application frame.' };
-      }
-    }));
-    const filledCount = results.reduce((total, item) => total + item.result.filled, 0);
-    setFilled(filledCount > 0);
-    const outcomeMap: Record<string, 'verified' | 'failed' | 'skipped'> = Object.fromEntries(prepared.skipped.map(({ fieldId }) => [fieldId, 'skipped']));
-    for (const { frameId, result } of results) {
-      for (const [id, status] of Object.entries(result.outcomes ?? {})) outcomeMap[originalIds.get(`frame-${frameId}-${id}`) ?? `frame-${frameId}-${id}`] = status;
-    }
-    if (resumeField && resume) {
-      const resumeFrameId = resumeField.frameId ?? 0;
-      const resumeLocalId = resumeField.frameFieldId ?? resumeField.id;
-      const resumeResult = results.find((item) => item.frameId === resumeFrameId)?.result;
-      outcomeMap[resumeField.id] = resumeResult && !resumeResult.failed?.includes(resumeLocalId) ? 'verified' : 'failed';
-    }
-    setOutcomes(outcomeMap);
-    const failedCount = results.reduce((total, { result }) => total + (result.failed?.length ?? 0), 0);
-    const transportErrors = results.map(({ transportError }) => transportError).filter(Boolean);
-    const after = await rescanApplicationFrames(tabId, before);
-    diagnostic('fill_results', { pass: pass + 1, filled: filledCount, failed: results.flatMap(({ frameId, result }) => (result.failed ?? []).map((fieldId) => ({ frameId, fieldId }))), transportFailures: transportErrors.length });
-    const revealed = after.fields.some((field) => !before.fields.some((original) => original.id === field.id));
-    if (revealed && pass < 2 && !results.some(({ result }) => 'stopped' in result && result.stopped) && token === operation.current && owner.current === uid) {
-      setNotice('New questions appeared. Preparing their answers…');
-      const attempt = await scanActivePage(tabId);
-      if ('scan' in attempt) {
-        const extracted = await understandApplication(tabId, { ...attempt.scan, tabId, description: attempt.scan.description || application.description }, firebaseAppCheckReady, setNotice, extractionWarning);
-        const next = extracted.application;
-        if (token !== operation.current || owner.current !== uid) return;
-        setScan(next);
-        const nextPlan = await analyze(next, currentProfile, currentPreferences, {}, extracted.warning);
-        if (nextPlan && token === operation.current && owner.current === uid) {
-          return fillApplication(tabId, next, nextPlan, Object.fromEntries(nextPlan.entries.map((entry) => [entry.fieldId, entry.value])), currentProfile, currentPreferences, token, uid, pass + 1, extracted.warning);
-        }
-      }
-    }
-    await Promise.all([...new Set(after.fields.map((field) => field.frameId ?? 0))].map((frameId) => chrome.tabs.sendMessage(tabId, { type: 'APPLYAI_ENABLE_BOTS', fields: after.fields.filter((field) => (field.frameId ?? 0) === frameId).map((field) => ({ ...field, id: field.frameFieldId ?? field.id })) }, { frameId }).catch(() => undefined)));
-    const unresolved = after.fields.filter((field) => {
-      if (outcomeMap[field.id] === 'failed' || outcomeMap[field.id] === 'skipped') return true;
-      if (field.currentValue?.trim()) return false;
-      return !(field.type === 'checkbox' && outcomeMap[field.id] === 'verified');
-    }).map((field) => {
-      const target = prepared.targets.find((target) => target.field.id === field.id);
-      const originalId = target?.originalId ?? field.id;
-      const entry = applicationPlan.entries.find((entry) => entry.fieldId === originalId);
-      const reason = outcomeMap[originalId] === 'failed' ? 'An answer was prepared, but the page did not accept or confirm it. Please complete this control on the page.'
-        : prepared.skipped.find((item) => item.fieldId === originalId)?.reason
-          || (matchQuestion(field.label)?.sensitivity === 'eeo' && !currentPreferences.eeoOptIn ? 'Voluntary-answer sharing is off. Enable it in your profile to use saved pronouns or demographic answers, or answer directly on the page.' : entry?.reason)
-          || 'No answer was prepared for this question. Complete it on the page or add the missing fact to your profile.';
-      return { ...field, reason };
-    });
-    const needsAttention = unresolved.filter((field) => field.required || outcomeMap[field.id] === 'failed' || outcomeMap[field.id] === 'skipped');
-    const optionalBlank = unresolved.filter((field) => !needsAttention.includes(field));
-    setOptionalUnanswered(optionalBlank);
-    const markings = await markUnansweredOnPage(tabId, after.fields, needsAttention);
-    diagnostic('autofill_complete', { pass: pass + 1, filled: filledCount, optionalBlank: optionalBlank.length, unresolved: needsAttention.map((field) => ({ fieldId: field.id, label: field.label, required: field.required, stage: outcomeMap[field.id] === 'failed' ? 'browser_verification' : outcomeMap[field.id] === 'skipped' ? 'control_matching' : 'planning_or_manual' })) });
-    setUnanswered(markings.fields);
-    const changed = applicationFingerprint(after) !== applicationFingerprint(before);
-    setStale(changed);
-    const details = [resumeError, ...transportErrors, ...applicationPlan.warnings];
-    if (failedCount) details.push(`${failedCount} control(s) rejected an answer or could not be verified.`);
-    if (prepared.skipped.length) details.push(`${prepared.skipped.length} prepared answer(s) no longer matched a current control.`);
-    if (!markings.marked) details.push('Answers were filled, but page highlighting was unavailable. Refresh the application page after reloading the extension.');
-    if (details.length) setError([...new Set(details)].join(' '));
-    const resultText = filledCount ? `Autofilled ${filledCount} field${filledCount === 1 ? '' : 's'}.` : 'No fields could be filled automatically.';
-    const unresolvedText = markings.fields.length ? ` ${markings.fields.length} question${markings.fields.length === 1 ? ' needs' : 's need'} attention${markings.marked ? ' (outlined on the page)' : ''}.` : ' No required questions or attempted fills need attention.';
-    const changedText = changed ? ' New questions appeared; press Autofill again to scan them.' : '';
-    setNotice(`${resultText}${unresolvedText}${changedText}`);
   };
   const submitPage = async () => {
     if (!scan || busy || submissionRequested || applications.some((application) => application.url === scan.url && application.status === 'submitted')) return;
