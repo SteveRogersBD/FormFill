@@ -42,7 +42,7 @@ export function OfficeResumeEditor({ uid, kind = 'resume' }: { uid: string; kind
     {editor.session && !isLetter && <div className="resume-document-caption"><span>Click on the document to edit. Use Insert → Link for hyperlinks.</span><span>Page count and print layout appear in the editor below.</span></div>}
     {editor.session && <OfficeDocumentEditor key={editor.generation} ref={editor.editorRef} session={editor.session} disabled={locked} onReady={editor.setReady} onChange={editor.changed} onError={editor.setError} />}
     {editor.pdf && <ResumePdfDialog pdf={editor.pdf} onClose={editor.closePreview} />}
-    {editor.confirmation && <ResumeConfirmDialog message={editor.confirmation} onResolve={editor.resolveConfirmation} />}
+    {editor.confirmation && <ResumeConfirmDialog message={editor.confirmation} onResolve={editor.resolveConfirmation} heading={isLetter ? 'Confirm cover letter change' : undefined} />}
     {editor.session && <footer className="resume-studio-footer"><span role="status">{editor.busy || (!editor.ready ? 'Loading document…' : editor.dirty ? 'Draft · save a version to keep in library' : 'Ready')}</span><div className="resume-actions">
       <button className="button quiet" disabled={locked || !editor.ready} onClick={() => void editor.undoAi()}>Undo AI change</button>
       <button className="button secondary" disabled={locked || !editor.ready} onClick={() => void editor.preview()}>Print preview</button>
