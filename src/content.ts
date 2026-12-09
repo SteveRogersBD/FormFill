@@ -519,6 +519,7 @@ async function attachResume(element: HTMLInputElement, data: string, name: strin
 
 let fillPaused = false;
 let fillStopped = false;
+const userEditedFields = new Set<string>();
 async function fillFields(values: Record<string, string>, resume?: { fieldId: string; data: string; name: string }, showSteps = false) {
   fillPaused = false; fillStopped = false;
   if (showSteps && !document.getElementById('applyai-step-style')) { const style = document.createElement('style'); style.id = 'applyai-step-style'; style.textContent = '[data-applyai-filling]{outline:3px solid #43815d!important;outline-offset:4px!important}'; document.head.append(style); }
@@ -762,6 +763,10 @@ function currentFieldHasAnswer(id: string) {
 
 function clearAnsweredMarker(event: Event) {
   const target = event.target instanceof HTMLElement ? event.target : null;
+  if (event.isTrusted) {
+    const editedId = target?.getAttribute('data-applyai-field') ?? target?.closest<HTMLElement>('[data-applyai-field]')?.getAttribute('data-applyai-field');
+    if (editedId) userEditedFields.add(editedId);
+  }
   const id = target?.getAttribute('data-applyai-unanswered-field') ?? target?.closest<HTMLElement>('[data-applyai-unanswered-id]')?.getAttribute('data-applyai-unanswered-id');
   if (id && currentFieldHasAnswer(id)) clearUnansweredField(id);
 }
@@ -788,6 +793,7 @@ if (!contentWorld.__applyAiPageListenerInstalled) {
       }
       // Remove annotations from older builds before reading labels or opening menus.
       clearUnansweredFields();
+      if (message.capture) userEditedFields.clear();
       const scoutMode = message.scout === false ? null : message.scout === 'missing' ? 'missing' : 'all';
       const prepareScan = scoutMode ? scoutCustomOptions(scoutMode) : Promise.resolve();
       void prepareScan.then(() => sendResponse({
