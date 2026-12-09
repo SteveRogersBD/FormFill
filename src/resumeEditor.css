@@ -48,6 +48,15 @@
 .resume-confirm-dialog::backdrop { background: #14261e80; }
 .resume-proposal { border-color: #84b99d; }
 .resume-proposal > p { margin-top: 12px; white-space: pre-wrap; }
+.cover-letter-draft {
+  margin-top: 18px;
+  padding: 16px;
+  max-width: 72ch;
+  border: 1px solid #ccd7d0;
+  border-radius: 8px;
+  line-height: 1.55;
+}
+.cover-letter-draft p { white-space: pre-wrap; margin: 12px 0; }
 .resume-changes details { margin: 14px 0; }
 .resume-change-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 10px; }
 .resume-change-columns > div { padding: 12px; background: #f1f5f3; border-radius: 8px; min-width: 0; }
