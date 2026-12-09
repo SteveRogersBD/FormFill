@@ -433,4 +433,40 @@ describe('Ashby controls', () => {
       expect(document.querySelectorAll('input')[2].files).toHaveLength(0);
     } finally { Object.defineProperty(HTMLInputElement.prototype, 'files', setter); }
   });
+
+  it('skips scouting when scout is false and only scouts missing dropdowns when scout is missing', async () => {
+    document.body.innerHTML = '<div class="select"><label for="gender">Gender</label><input id="gender" role="combobox" aria-controls="gender-list" aria-expanded="false"><div id="gender-list"></div></div>';
+    const input = document.getElementById('gender') as HTMLInputElement;
+    const list = document.getElementById('gender-list')!;
+    const open = vi.fn(() => {
+      input.setAttribute('aria-expanded', 'true');
+      list.innerHTML = '<div role="option">Man</div><div role="option">Woman</div>';
+    });
+    input.addEventListener('click', open);
+    await send({ type: 'APPLYAI_SCAN_FIELDS', scout: false });
+    expect(open).not.toHaveBeenCalled();
+    await send({ type: 'APPLYAI_SCAN_FIELDS', scout: 'missing' });
+    expect(open).toHaveBeenCalledTimes(1);
+    await send({ type: 'APPLYAI_SCAN_FIELDS', scout: 'missing' });
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it('serializes APPLYAI_FILL_FIELD calls, skips user-edited fields, and fills checkbox groups atomically', async () => {
+    document.body.innerHTML = '<label>First<input id="first"></label><label>Second<input id="second"></label><fieldset class="ashby-application-form-input-checkbox-group"><legend>Tracks</legend><label><input type="checkbox">iOS</label><label><input type="checkbox">Android</label></fieldset>';
+    const { fields } = await send({ type: 'APPLYAI_SCAN_FIELDS', capture: true });
+    const firstInput = document.getElementById('first') as HTMLInputElement;
+    const secondInput = document.getElementById('second') as HTMLInputElement;
+    secondInput.value = 'User typed';
+    const [r1, r2, r3] = await Promise.all([
+      send({ type: 'APPLYAI_FILL_FIELD', fieldId: fields[0].id, value: 'Riley', expectedCurrentValue: '' }),
+      send({ type: 'APPLYAI_FILL_FIELD', fieldId: fields[1].id, value: 'Overwrite', expectedCurrentValue: '' }),
+      send({ type: 'APPLYAI_FILL_FIELD', fieldId: fields[2].id, value: '["iOS","Android"]', expectedCurrentValue: '' }),
+    ]);
+    expect(r1).toMatchObject({ filled: 1, skipped: false, outcomes: { [fields[0].id]: 'verified' } });
+    expect(r2).toMatchObject({ filled: 0, skipped: true, reason: 'user_edited', outcomes: { [fields[1].id]: 'skipped' } });
+    expect(r3).toMatchObject({ filled: 1, skipped: false, outcomes: { [fields[2].id]: 'verified' } });
+    expect(firstInput.value).toBe('Riley');
+    expect(secondInput.value).toBe('User typed');
+    expect([...document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].every((box) => box.checked)).toBe(true);
+  });
 });
