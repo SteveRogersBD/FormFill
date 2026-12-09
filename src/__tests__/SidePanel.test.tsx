@@ -135,7 +135,12 @@ describe('AI side panel workflow', () => {
   });
   it('shows Firebase connection failures without scanning or sharing the application', async () => {
     mocks.connection.mockRejectedValue(new Error('Register this extension debug token in Firebase App Check.'));
-    await act(async () => button('Check AI connection').click());
+    expect(button('Check AI Connection').closest('[hidden]')).not.toBeNull();
+    expect(button('Copy App Check debug token').closest('[hidden]')).not.toBeNull();
+    expect(button('Copy diagnostic logs').closest('[hidden]')).not.toBeNull();
+    expect(host.querySelectorAll('input[type="checkbox"]:not([hidden] input)')).toHaveLength(1);
+    expect(host.querySelector('.show-steps')?.textContent?.trim()).toBe('Show Steps');
+    await act(async () => button('Check AI Connection').click());
     expect(host.textContent).toContain('Register this extension debug token');
     expect(mocks.connection).toHaveBeenCalledOnce(); expect(mocks.message).not.toHaveBeenCalled(); expect(mocks.plan).not.toHaveBeenCalled();
   });
