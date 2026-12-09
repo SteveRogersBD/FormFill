@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { loadProfile } from './data';
 import { emptyProfile, type ResumeProfile } from './profile';
-import { coverLetterDocument, type CoverLetter } from './coverLetter';
+import { coverLetterDocument, starterCoverLetter, type CoverLetter } from './coverLetter';
 import { loadResumeLibrary, loadResumeDocument, preserveUploadedResume, setDefaultResume, type ResumeLibrary, type ResumeVersion } from './resumeVersions';
 import { loadResumeContext, attachApplicationResume, type ResumeEditorContext } from './resumeWorkspace';
 import { documentFromProfile, documentFromText, type ResumeTextEdit } from './resumeDocument';
@@ -51,7 +51,17 @@ export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'r
     finally { active.current = false; if (mounted.current) setBusy(''); }
   };
   const openVersion = async (version: ResumeVersion | undefined) => {
-    if (isLetter) return version ? officeSession('sessions', { kind, name: version.name, versionId: version.id }) : null;
+    if (isLetter) {
+      if (version) return officeSession('sessions', { kind, name: version.name, versionId: version.id });
+      const profile = await loadProfile(uid) ?? emptyProfile();
+      return officeSession('sessions', {
+        kind,
+        name: initialName,
+        useTemplate: true,
+        profile,
+        document: coverLetterDocument(starterCoverLetter, profile),
+      });
+    }
     const profile = version?.profile ?? await loadProfile(uid) ?? emptyProfile();
     const document = version?.docxPath ? undefined : version ? await loadResumeDocument(version) : documentFromProfile(profile);
     return officeSession('sessions', { name: version?.name ?? 'My resume', profile, ...(version ? { versionId: version.id } : {}), ...(document ? { document } : {}) });
@@ -75,7 +85,7 @@ export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'r
       const version = isLetter && jobContext
         ? saved.versions.find((item) => item.job?.url === jobContext.url)
         : saved.versions.find((item) => item.id === saved.defaultId) ?? saved.versions[0];
-      let opened: OfficeSession | null; let restoredDraft = false;
+      let opened: OfficeSession; let restoredDraft = false;
       try {
         if (draft?.uid !== uid || !draft.sessionId) throw new Error('No draft');
         opened = await officeSession(`sessions/${draft.sessionId}`);
@@ -85,11 +95,11 @@ export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'r
       if (!mounted.current) return;
       setLibrary(saved); setContext(jobContext); setJob({ company: jobContext?.company ?? '', role: jobContext?.role ?? '', description: jobContext?.description ?? '' });
       setSelectedId(restoredDraft ? draft?.selectedId ?? '' : version?.id ?? '');
-      const title = opened?.name ?? initialName;
+      const title = opened.name;
       if (isLetter) setLetterJob(restoredDraft ? draft?.letterJob : version?.job);
       setName(restoredDraft ? draft?.name ?? title : title);
       setBaselineName(restoredDraft ? draft?.baselineName ?? title : title);
-      setBaselineRevision(restoredDraft ? draft?.baselineRevision ?? opened?.revision ?? '' : opened?.revision ?? '');
+      setBaselineRevision(restoredDraft ? draft?.baselineRevision ?? opened.revision : opened.revision);
       setContentDirty(restoredDraft ? Boolean(draft?.dirty) : false); setSession(opened); setLoaded(true);
       diagnostic('office_editor_opened', { restoredDraft, versions: saved.versions.length, hasJob: Boolean(jobContext) });
     });
@@ -136,11 +146,11 @@ export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'r
     if (dirty && !await confirmChange(`Switch ${documentLabel} versions? Save a named version to find your current draft in the library.`)) return;
     await run(`Opening ${documentLabel}…`, async () => {
       if (ready) await snapshot();
-      const version = library.versions.find((item) => item.id === id); if (!version) return;
+      const version = library.versions.find((item) => item.id === id);
+      if (!version && (!isLetter || id)) return;
       const opened = await openVersion(version);
-      if (!opened) return;
-      if (isLetter) setLetterJob(version.job);
-      setSession(opened); setSelectedId(id); setName(version.name); setBaselineName(version.name); setBaselineRevision(opened.revision); setContentDirty(false); setChanges(0); setProposal(null); setNotice('');
+      if (isLetter) setLetterJob(version?.job);
+      setSession(opened); setSelectedId(id); setName(opened.name); setBaselineName(opened.name); setBaselineRevision(opened.revision); setContentDirty(false); setChanges(0); setProposal(null); setNotice('');
     });
   };
   const importFile = async (file: File) => {
