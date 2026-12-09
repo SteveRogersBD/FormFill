@@ -47,6 +47,8 @@ afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi
 
 describe('AI side panel workflow', () => {
   it('fills clear saved facts when AI extraction fails and leaves essays for review', async () => {
+    const extract = vi.spyOn(await import('../applicationExtraction'), 'extractApplication')
+      .mockRejectedValueOnce(new Error('Gemini unavailable'));
     const fields = [
       { id: 'email', label: 'Email address', type: 'email', options: [], selector: '#email', required: true },
       { id: 'essay', label: 'Why do you want to join?', type: 'textarea', options: [], selector: '#essay', required: true },
@@ -59,6 +61,8 @@ describe('AI side panel workflow', () => {
       return { ...application, fields: fields.map((field) => ({ ...field, currentValue: filled && field.id === 'email' ? 'applicant@example.com' : '' })) };
     });
     await act(async () => { button('Autofill').click(); await vi.dynamicImportSettled(); });
+    expect(extract).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ url: application.url }), true, expect.any(Function));
+    extract.mockRestore();
     expect(mocks.message).toHaveBeenCalledWith(1, expect.objectContaining({ type: 'APPLYAI_FILL_FIELDS', values: { email: 'applicant@example.com' } }), { frameId: 0 });
     expect(mocks.plan).not.toHaveBeenCalled();
     expect(host.textContent).toContain('Autofilled 1 field');
