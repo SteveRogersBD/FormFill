@@ -280,6 +280,85 @@ export function validateProposal(proposal: Proposal, field: DetectedField, input
   return { fieldId: field.id, value, source, evidence, requiresConfirmation: confirmation, status: proposal.kind === 'draft' || original !== value ? 'needs_review' : 'ready', reason: original !== value ? `Saved answer: ${original}. Proposed option: ${value}. Check that these mean the same thing.` : proposal.reason || 'Matched to your saved facts by AI.' };
 }
 
+export function createAnswerStreamParser(onItem: (raw: unknown) => void) {
+  let buffer = '';
+  let cursor = 0;
+  let inString = false;
+  let escaped = false;
+  let stringStart = -1;
+  let topBraceDepth = 0;
+  let sawAnswersKey = false;
+  let expectColon = false;
+  let expectBracket = false;
+  let inAnswersArray = false;
+  let doneArray = false;
+  let arrayDepth = 0;
+  let objectDepth = 0;
+  let itemStart = -1;
+
+  return {
+    push(chunk: string) {
+      if (!chunk) return;
+      buffer += chunk;
+      for (; cursor < buffer.length; cursor += 1) {
+        const char = buffer[cursor];
+        if (doneArray) continue;
+        if (inString) {
+          if (escaped) { escaped = false; continue; }
+          if (char === '\\') { escaped = true; continue; }
+          if (char === '"') {
+            inString = false;
+            if (!inAnswersArray && topBraceDepth === 1 && buffer.slice(stringStart, cursor) === 'answers') {
+              sawAnswersKey = true;
+              expectColon = true;
+            }
+          }
+          continue;
+        }
+        if (char === '"') { inString = true; stringStart = cursor + 1; continue; }
+        if (!inAnswersArray) {
+          if (expectColon) {
+            if (/\s/.test(char)) continue;
+            expectColon = false;
+            if (char === ':') expectBracket = true;
+            else sawAnswersKey = false;
+            continue;
+          }
+          if (expectBracket) {
+            if (/\s/.test(char)) continue;
+            expectBracket = false;
+            if (char === '[') { inAnswersArray = true; arrayDepth = 1; }
+            else sawAnswersKey = false;
+            continue;
+          }
+          if (char === '{') topBraceDepth += 1;
+          else if (char === '}') topBraceDepth = Math.max(0, topBraceDepth - 1);
+          continue;
+        }
+        if (char === '{') {
+          if (objectDepth === 0 && arrayDepth === 1) itemStart = cursor;
+          objectDepth += 1;
+        } else if (char === '}') {
+          objectDepth = Math.max(0, objectDepth - 1);
+          if (objectDepth === 0 && arrayDepth === 1 && itemStart >= 0) {
+            const slice = buffer.slice(itemStart, cursor + 1);
+            itemStart = -1;
+            try { onItem(JSON.parse(slice)); } catch { /* Malformed items are reported by parseProposalBatch. */ }
+          }
+        } else if (char === '[') {
+          arrayDepth += 1;
+        } else if (char === ']') {
+          arrayDepth = Math.max(0, arrayDepth - 1);
+          if (arrayDepth === 0) { inAnswersArray = false; doneArray = true; }
+        }
+      }
+    },
+    finish() {
+      return buffer;
+    },
+  };
+}
+
 export function parseProposals(text: string) {
   return parseProposalBatch(text).proposals;
 }
