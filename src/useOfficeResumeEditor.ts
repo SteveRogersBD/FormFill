@@ -30,6 +30,8 @@ export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'r
   const [letterJob, setLetterJob] = useState<LetterJob>();
   const [instruction, setInstruction] = useState(''); const [allowCloud, setAllowCloud] = useState(false);
   const [proposal, setProposal] = useState<Proposal | null>(null);
+  const [generatingLetter, setGeneratingLetter] = useState(false);
+  const letterRequest = useRef(false);
   const [loaded, setLoaded] = useState(false); const [ready, setReady] = useState(false);
   const [generation, setGeneration] = useState(0);
   const [busy, setBusy] = useState(''); const [error, setError] = useState(''); const [notice, setNotice] = useState('');
@@ -196,10 +198,32 @@ export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'r
     const result = await tailorOfficeResume(source.targets, job, instruction);
     setProposal({ ...result, sourceText: JSON.stringify(source.targets) }); diagnostic('office_ai_proposed', { edits: result.edits.length });
   });
+
+  const editLetterWithAi = async () => {
+    if (!isLetter || !ready || !session || !instruction.trim() || letterRequest.current) return;
+    letterRequest.current = true;
+    setGeneratingLetter(true);
+    setError('');
+    setProposal(null);
+    try {
+      const [source, profile] = await Promise.all([snapshot(), loadProfile(uid)]);
+      const result = await tailorOfficeResume(source.targets, job, instruction.trim(), profile ?? emptyProfile());
+      if (mounted.current && current.current.session?.id === session.id) {
+        setProposal({ ...result, sourceText: JSON.stringify(source.targets) });
+      }
+    } catch (reason) {
+      if (mounted.current && current.current.session?.id === session.id) {
+        setError(reason instanceof Error ? reason.message : 'Could not edit the cover letter.');
+      }
+    } finally {
+      letterRequest.current = false;
+      if (mounted.current) setGeneratingLetter(false);
+    }
+  };
   const acceptProposal = () => run('Applying reviewed changes…', async () => {
     if (!session || !proposal) return;
     const source = await snapshot();
-    if (JSON.stringify(source.targets) !== proposal.sourceText) throw new Error('The resume changed after this proposal. Reject it and generate a new one.');
+    if (JSON.stringify(source.targets) !== proposal.sourceText) throw new Error(`The ${documentLabel} changed after this proposal. Reject it and generate a new one.`);
     const updated = await officeSession(`sessions/${session.id}/revise`, { revision: source.revision, edits: proposal.edits });
     setSession(updated); setProposal(null); setContentDirty(true); setChanges(0); setNotice('AI changes applied. Use Undo AI change below to restore the document before this revision.');
   });
@@ -270,5 +294,5 @@ export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'r
     }
     setNotice('PDF attached. Save a named version separately to keep this draft in your library.'); diagnostic('office_resume_attached', { bytes: bytes.length });
   });
-  return { library, libraryError, refreshLibrary, session, generation, selectedId, selected, name, job, context, instruction, allowCloud, proposal, loaded, ready, busy, error, notice, dirty, pdf, confirmation, editorRef, setName, setJob, setInstruction, setAllowCloud, setReady, setError, setProposal, resolveConfirmation, chooseVersion, importFile, autoEdit, acceptProposal, undoAi, save, makeDefault, openGeneratedLetter, retryEditor, download, preview, closePreview: () => setPdf(null), useForApplication, close, changed: () => { setContentDirty(true); setChanges((count) => count + 1); setNotice(''); } };
+  return { library, libraryError, refreshLibrary, session, generation, selectedId, selected, name, job, context, instruction, allowCloud, proposal, loaded, ready, busy, error, notice, dirty, pdf, confirmation, editorRef, setName, setJob, setInstruction, setAllowCloud, setReady, setError, setProposal, resolveConfirmation, chooseVersion, importFile, autoEdit, editLetterWithAi, generatingLetter, acceptProposal, undoAi, save, makeDefault, openGeneratedLetter, retryEditor, download, preview, closePreview: () => setPdf(null), useForApplication, close, changed: () => { setContentDirty(true); setChanges((count) => count + 1); setNotice(''); } };
 }
