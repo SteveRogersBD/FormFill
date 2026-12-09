@@ -24,6 +24,8 @@ const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const b64 = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
 const now = () => Math.floor(Date.now() / 1000);
 const idSchema = z.string().uuid();
+const kindSchema = z.enum(['resume', 'cover-letter']).default('resume');
+const libraryPath = (uid, kind) => `users/${uid}/${kind === 'cover-letter' ? 'coverLetters' : 'resumes'}`;
 const editsSchema = z.array(z.object({ id: z.string().max(100), before: z.string().max(20000), after: z.string().max(20000) }).strict()).max(300);
 function sign(payload, key = secret) {
   const message = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64(payload)}`;
@@ -59,7 +61,7 @@ async function locked(key, operation) {
   try { return await task; } finally { if (locks.get(key) === task) locks.delete(key); }
 }
 function safePath(uid, path) {
-  if (typeof path !== 'string' || !(path.startsWith(`documents/${uid}/`) || path.startsWith(`document-drafts/${uid}/`) || path.startsWith(`resumes/${uid}/`)) || path.includes('..')) throw error(403, 'Document access denied.');
+  if (typeof path !== 'string' || !['documents', 'document-drafts', 'resumes', 'cover-letters'].some((folder) => path.startsWith(`${folder}/${uid}/`)) || path.includes('..')) throw error(403, 'Document access denied.');
   return path;
 }
 async function download(uid, path) {
@@ -91,9 +93,9 @@ async function config(uid, id, name) {
   await sessionRef(uid, id).update({ editorKey: key, loadedRevision: record.revision });
   const value = { documentType: 'word', type: 'desktop', width: '100%', height: '100%',
     document: { fileType: 'docx', key, title: `${name || record.name}.docx`, url: sourceUrl(uid, record.path), permissions: { edit: true, download: true, print: true, review: true } },
-    editorConfig: { mode: 'edit', lang: 'en', callbackUrl: `${origin}/api/callback/${capability({ purpose: 'callback', uid, id, key })}`, user: { id: uid, name: 'Resume author' }, customization: { autosave: true, forcesave: false, compactHeader: true, help: false, about: false }, coEditing: { mode: 'fast', change: false } },
+    editorConfig: { mode: 'edit', lang: 'en', callbackUrl: `${origin}/api/callback/${capability({ purpose: 'callback', uid, id, key })}`, user: { id: uid, name: record.kind === 'cover-letter' ? 'Cover letter author' : 'Resume author' }, customization: { autosave: true, forcesave: false, compactHeader: true, help: false, about: false }, coEditing: { mode: 'fast', change: false } },
   };
-  return { id, revision: record.revision, name: record.name, sourceVersionId: record.sourceVersionId ?? '', config: { ...value, token: sign({ ...value, exp: now() + 8 * 3600 }) } };
+  return { id, kind: record.kind ?? 'resume', revision: record.revision, name: record.name, sourceVersionId: record.sourceVersionId ?? '', config: { ...value, token: sign({ ...value, exp: now() + 8 * 3600 }) } };
 }
 async function snapshot(uid, id, value) {
   const record = await session(uid, id);
@@ -166,18 +168,19 @@ app.post('/api/latex/compile', async (req, res) => {
 });
 
 app.post('/api/sessions', async (req, res) => {
-  const input = z.object({ name: z.string().trim().min(1).max(120), versionId: z.string().max(500).optional(), profile: resumeProfileSchema.optional(), document: z.unknown().optional(), data: z.string().max(14000000).optional() }).strict().parse(req.body);
+  const input = z.object({ kind: kindSchema, name: z.string().trim().min(1).max(120), versionId: z.string().max(500).optional(), profile: resumeProfileSchema.optional(), document: z.unknown().optional(), data: z.string().max(14000000).optional() }).strict().parse(req.body);
   const uid = req.uid; let version;
   if (input.versionId) {
     if (input.versionId.includes('/')) throw error(400, 'Invalid version.');
-    const saved = await db.doc(`users/${uid}/resumes/${input.versionId}`).get();
-    if (!saved.exists) throw error(404, 'This resume version no longer exists.');
+    const saved = await db.collection(libraryPath(uid, input.kind)).doc(input.versionId).get();
+    if (!saved.exists) throw error(404, 'This document version no longer exists.');
     version = saved.data();
   }
   const profile = resumeProfileSchema.parse(input.profile ?? version?.profile ?? (await db.doc(`users/${uid}/profile/current`).get()).data() ?? emptyProfile());
-  const bytes = input.data ? Buffer.from(input.data, 'base64') : version?.docxPath ? await download(uid, version.docxPath) : await templateDocx(input.document ?? version?.document ?? documentFromProfile(profile));
+  if (input.kind === 'cover-letter' && !input.data && !input.document && !version?.docxPath) throw error(400, 'Generate a cover letter or open a saved draft.');
+  const bytes = input.data ? Buffer.from(input.data, 'base64') : version?.docxPath ? await download(uid, version.docxPath) : await templateDocx(input.document ?? version?.document ?? documentFromProfile(profile), input.kind);
   const id = randomUUID(); const saved = await store(uid, id, bytes);
-  await sessionRef(uid, id).set({ id, ...saved, name: input.name, profile, sourceVersionId: input.versionId ?? '', createdAt: Date.now(), updatedAt: Date.now(), expiresAt: Date.now() + 7 * 86400000, expireAt: new Date(Date.now() + 7 * 86400000), undo: [] });
+  await sessionRef(uid, id).set({ id, kind: input.kind, ...saved, name: input.name, profile, sourceVersionId: input.versionId ?? '', createdAt: Date.now(), updatedAt: Date.now(), expiresAt: Date.now() + 7 * 86400000, expireAt: new Date(Date.now() + 7 * 86400000), undo: [] });
   log('document_session_created', { bytes: bytes.length, importedDocx: Boolean(input.data), fromVersion: Boolean(input.versionId) });
   res.json(await config(uid, id));
 });
