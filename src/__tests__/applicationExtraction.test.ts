@@ -3,13 +3,22 @@ vi.mock('../firebase', () => ({ getFirebaseAI: vi.fn(), getFirebaseServices: vi.
 import { extractApplication, needsExtraction, normalizeExtraction } from '../applicationExtraction';
 import type { ApplicationScan } from '../applicationPage';
 const raw = (id: string, label: string, type = 'text') => ({ id, label, type, required: false, options: [], selector: `[data-applyai-field="${id}"]`, context: label });
-it('requires complete reference coverage and rejects invented or reused controls', () => {
-  const capture = { frameId: 0, text: 'Resume/CV Attach', fields: [raw('upload', 'Attach', 'file')] };
-  const result = { company: '', role: '', description: '', fields: [{ sourceIds: ['upload'], label: 'Resume/CV', required: true, description: '' }] };
-  expect(normalizeExtraction(capture, result)[0]).toMatchObject({ label: 'Resume/CV', type: 'file', sourceIds: ['upload'], required: true });
-  expect(() => normalizeExtraction(capture, { ...result, fields: [] })).toThrow('missed');
-  expect(() => normalizeExtraction(capture, { ...result, fields: [{ ...result.fields[0], sourceIds: ['invented'] }] })).toThrow('unknown');
-  expect(() => normalizeExtraction(capture, { ...result, fields: [...result.fields, ...result.fields] })).toThrow('duplicate');
+it('keeps valid extracted questions and restores browser controls for invalid or missing references', () => {
+  const capture = { frameId: 0, text: 'Apply', fields: [
+    raw('upload', 'Attach', 'file'), raw('email', 'Email', 'email'), raw('phone', 'Phone', 'tel'), raw('linkedin', 'LinkedIn', 'url'),
+  ] };
+  const result = { company: '', role: '', description: '', fields: [
+    { sourceIds: ['upload'], label: 'Resume/CV', required: true, description: '' },
+    { sourceIds: ['email', 'invented'], label: 'Email group', required: true, description: '' },
+    { sourceIds: ['phone'], label: 'Mobile', required: true, description: '' },
+    { sourceIds: ['phone'], label: 'Other phone', required: true, description: '' },
+  ] };
+  expect(normalizeExtraction(capture, result)).toMatchObject([
+    { id: 'upload', label: 'Resume/CV', type: 'file', sourceIds: ['upload'], required: true },
+    { id: 'email', label: 'Email', type: 'email', sourceIds: ['email'], required: false },
+    { id: 'phone', label: 'Phone', type: 'tel', sourceIds: ['phone'], required: false },
+    { id: 'linkedin', label: 'LinkedIn', type: 'url', sourceIds: ['linkedin'], required: false },
+  ]);
 });
 it('merges option controls while keeping the actual choices and input references', () => {
   const capture = { frameId: 2, text: 'Internship tracks', fields: [raw('ios', 'iOS', 'checkbox'), raw('android', 'Android', 'checkbox')] };
