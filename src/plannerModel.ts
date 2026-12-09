@@ -1,8 +1,32 @@
 import { getGenerativeModel, InferenceMode, Schema } from 'firebase/ai';
 import { z } from 'zod';
 import { firebaseAppCheckReady, getFirebaseAI, getFirebaseServices, verifyAppCheck } from './firebase';
-import { runPlanner } from './plannerGraph';
+import { runPlanner, type EntryCallback } from './plannerGraph';
 import { APPLICATION_SYSTEM_PROMPT, proposalSchema, type PlannerInput } from './planner';
+
+interface StreamableModel {
+  generateContent: (prompt: string, options?: { signal?: AbortSignal }) => Promise<{ response: { text: () => string } }>;
+  generateContentStream?: (prompt: string, options?: { signal?: AbortSignal }) => Promise<{ stream: AsyncIterable<{ text: () => string }> }>;
+}
+
+async function consumeModel(model: StreamableModel, prompt: string, onChunk: ((chunk: string) => void) | undefined, timeoutMs: number, signal?: AbortSignal): Promise<string> {
+  if (onChunk && typeof model.generateContentStream === 'function') {
+    return deadline((async () => {
+      const streamResult = await model.generateContentStream!(prompt, signal ? { signal } : undefined);
+      let fullText = '';
+      for await (const chunk of streamResult.stream) {
+        const text = chunk.text();
+        if (text) {
+          fullText += text;
+          onChunk(text);
+        }
+      }
+      return fullText;
+    })(), timeoutMs);
+  }
+  const result = await deadline(model.generateContent(prompt, signal ? { signal } : undefined), timeoutMs);
+  return result.response.text();
+}
 
 export const responseSchema = Schema.object({ properties: {
   answers: Schema.array({ items: Schema.object({ properties: {
