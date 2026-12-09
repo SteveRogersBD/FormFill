@@ -20,7 +20,8 @@ it('ignores superseded compiles and retains the last PDF when the current source
   request
     .mockResolvedValueOnce(goodPdf)
     .mockImplementationOnce(() => new Promise((resolve) => { finishOld = resolve; }))
-    .mockRejectedValueOnce(new Error('Line 3: Undefined control sequence'));
+    .mockRejectedValueOnce(new Error('Line 3: Undefined control sequence'))
+    .mockRejectedValueOnce(Object.assign(new Error('Document service request failed (404).'), { status: 404 }));
   function Fixture({ source }: { source: string }) {
     preview = useLatexPreview(source, true);
     return null;
@@ -40,6 +41,12 @@ it('ignores superseded compiles and retains the last PDF when the current source
     expect(preview.bytes).toBe(goodPdf);
     expect(preview.current).toBeNull();
     expect(preview.error).toContain('Undefined control sequence');
+
+    await act(async () => preview.recompile());
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(preview.compiling).toBe(false);
+    expect(preview.error).toContain('does not have the LaTeX compiler');
+    expect(preview.bytes).toBe(goodPdf);
   } finally {
     await act(async () => root.unmount());
     vi.useRealTimers();
