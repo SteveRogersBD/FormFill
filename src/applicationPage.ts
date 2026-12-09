@@ -17,11 +17,20 @@ export interface ApplicationScan {
   captures?: { frameId: number; text: string; fields: (DetectedField & { context: string; contextId?: string })[] }[];
 }
 
+function greenhousePostingUrl(applicationUrl: string): URL | undefined {
+  const url = new URL(applicationUrl);
+  if (!isGreenhouseHost(url.hostname) || url.pathname.replace(/\/$/, '') !== '/embed/job_app') return undefined;
+  const board = url.searchParams.get('for') ?? '';
+  const job = url.searchParams.get('token') ?? '';
+  if (!/^[a-z\d_-]+$/i.test(board) || !/^\d+$/.test(job)) return undefined;
+  return new URL(`/${board}/jobs/${job}`, url.origin);
+}
+
 export async function completeJobContext(scan: ApplicationScan): Promise<ApplicationScan> {
   if (scan.description?.trim()) return scan;
   const missing = { ...scan, contextWarning: 'The full job description was not found. Profile-based answers can proceed; company-specific details are limited.' };
-  if (!scan.jobUrl) return missing;
-  const url = new URL(scan.jobUrl, scan.url);
+  const url = scan.jobUrl ? new URL(scan.jobUrl, scan.url) : greenhousePostingUrl(scan.url);
+  if (!url) return missing;
   // Site access is already granted for the application. Never follow a link to
   // an unrelated origin or include user cookies in the extension request.
   if (url.origin !== new URL(scan.url).origin || !/^https?:$/.test(url.protocol)) return missing;
@@ -29,7 +38,7 @@ export async function completeJobContext(scan: ApplicationScan): Promise<Applica
     const response = await fetch(url.href, { credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(10_000) });
     if (!response.ok) return missing;
     const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
-    let description = doc.querySelector('.ashby-job-posting-description, #content .content, [data-job-description], .posting-description, [itemprop="description"]')?.textContent?.trim() ?? '';
+    let description = doc.querySelector('.ashby-job-posting-description, .job__description, #content .content, [data-job-description], .posting-description, [itemprop="description"]')?.textContent?.trim() ?? '';
     if (!description) {
       const queue: unknown[] = [...doc.querySelectorAll('script[type="application/ld+json"]')].flatMap((script) => { try { return [JSON.parse(script.textContent ?? '')]; } catch { return []; } });
       while (queue.length) {
