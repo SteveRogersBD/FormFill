@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { loadProfile } from './data';
 import { emptyProfile } from './profile';
 import { loadResumeLibrary, saveResumeVersion, setDefaultResume, type ResumeLibrary } from './resumeVersions';
-import { loadResumeContext, type ResumeEditorContext } from './resumeWorkspace';
+import { attachApplicationResume, loadResumeContext, type ResumeEditorContext } from './resumeWorkspace';
 import starter from './resume-template.tex?raw';
 import { generateLatexResume } from './resumeLatex';
 import { resumePdfName } from './resumePdf';
+import { bytesToBase64 } from './binary';
 
 const initialJob = { company: '', role: '', description: '' };
 type Job = typeof initialJob;
@@ -175,9 +176,18 @@ export function useLatexResumeEditor(uid: string) {
     setNotice('The selected saved version is now the default resume.');
   });
 
+  const useForApplication = (pdf: Uint8Array) => runAction('Attaching resume…', async () => {
+    if (!context) return;
+    const attached = await attachApplicationResume(context, {
+      name: resumePdfName(current.current.name),
+      data: bytesToBase64(pdf),
+    });
+    setNotice(attached ? 'PDF attached to this application.' : 'PDF selected. Use Autofill when a resume field is available.');
+  });
+
   return {
     library, context, draft, loaded, error, notice, update, openVersion, importTemplate, action, save, makeDefault,
-    generate, generating, generated,
+    generate, generating, generated, useForApplication,
     loadGenerated: () => { update({ source: generated }); setGenerated(''); },
   };
 }
