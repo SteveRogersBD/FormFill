@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { completeJobContext, hostPermissionPattern, inferApplicationContext, isGreenhouseHost } from '../applicationPage';
+import { completeJobContext, hostPermissionPattern, inferApplicationContext, isGreenhouseHost, readApplicationJob } from '../applicationPage';
 
 afterEach(() => vi.unstubAllGlobals());
 describe('full job context', () => {
@@ -16,13 +16,27 @@ describe('full job context', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, text: async () => '<script type="application/ld+json">{"@graph":[{"@type":"JobPosting","description":"<p>Full JD</p>"}]}</script>' }));
     expect((await completeJobContext(scan)).description).toBe('Full JD');
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('blocked')));
-    expect((await completeJobContext(scan)).contextWarning).toContain('Paste it below');
+    expect((await completeJobContext(scan)).contextWarning).toContain('The full job description was not found');
   });
   it('does not fetch unrelated origins or fetch again when context is present', async () => {
     const fetch = vi.fn(); vi.stubGlobal('fetch', fetch);
     expect((await completeJobContext({ ...scan, jobUrl: 'https://other.example.com/job' })).contextWarning).toBeTruthy();
     expect(await completeJobContext({ ...scan, description: 'Already collected' })).toMatchObject({ description: 'Already collected' });
     expect(fetch).not.toHaveBeenCalled();
+  });
+  it('reads a description from an accessible frame without scanning its form controls', async () => {
+    const sendMessage = vi.fn()
+      .mockResolvedValueOnce({ ...scan, jobUrl: undefined })
+      .mockResolvedValueOnce({ ...scan, description: 'Build accessible software.' });
+    vi.stubGlobal('chrome', {
+      tabs: { get: vi.fn().mockResolvedValue({ url: scan.url }), sendMessage },
+      scripting: { executeScript: vi.fn().mockResolvedValue([{ frameId: 0 }, { frameId: 4 }]) },
+    });
+    expect(await readApplicationJob(42, scan.url)).toEqual({ company: scan.company, role: scan.role, description: 'Build accessible software.' });
+    expect(sendMessage.mock.calls).toEqual([
+      [42, { type: 'APPLYAI_READ_JOB_PAGE' }, { frameId: 0 }],
+      [42, { type: 'APPLYAI_READ_JOB_PAGE' }, { frameId: 4 }],
+    ]);
   });
 });
 
