@@ -50,7 +50,7 @@ export const OfficeDocumentEditor = forwardRef<OfficeDocumentHandle, { session: 
     queue.current = task; return task;
   } }), [channel, origin]);
   return <section className="office-document" aria-label="Word document editor" aria-busy={disabled}>
-    <iframe key={session.config.document.key} ref={frame} title="Editable DOCX resume" src={`${documentServiceUrl}/studio/?channel=${channel}&parent=${encodeURIComponent(location.origin)}`} allow="clipboard-read; clipboard-write" />
+    <iframe key={session.config.document.key} ref={frame} title={session.kind === 'cover-letter' ? 'Editable DOCX cover letter' : 'Editable DOCX resume'} src={`${documentServiceUrl}/studio/?channel=${channel}&parent=${encodeURIComponent(location.origin)}`} allow="clipboard-read; clipboard-write" />
     {disabled && <div className="office-document-lock"><span>Finish the current action or review the proposed changes above to continue editing.</span></div>}
   </section>;
 });
