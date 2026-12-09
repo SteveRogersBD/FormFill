@@ -120,6 +120,7 @@ describe('sequential Firebase hybrid adapter', () => {
     mocks.measure.mockResolvedValue(9000);
     const twoFields = {
       ...input(),
+      profile: { ...input().profile, city: 'Chicago' },
       fields: [
         { id: '1', label: 'Networking profile', type: 'text', required: false, options: [], selector: '' },
         { id: '2', label: 'City', type: 'text', required: false, options: [], selector: '' },
