@@ -54,6 +54,7 @@ export const resumeProfileSchema = z.object({
   email: z.string().max(320).default(''),
   phone: z.string().max(80).default(''),
   linkedin: z.string().max(500).default(''),
+  github: z.string().max(500).default(''),
   portfolio: z.string().max(500).default(''),
   streetAddress: z.string().max(300).default(''),
   city: z.string().max(120).default(''),
@@ -93,6 +94,7 @@ export const PROFILE_FIELDS: { key: ProfileField; label: string; multiline?: boo
   { key: 'postalCode', label: 'Postal code' },
   { key: 'country', label: 'Country' },
   { key: 'linkedin', label: 'LinkedIn URL' },
+  { key: 'github', label: 'GitHub URL' },
   { key: 'portfolio', label: 'Portfolio URL' },
   { key: 'university', label: 'University' },
   { key: 'degree', label: 'Degree' },
@@ -109,7 +111,7 @@ export const PROFILE_FIELDS: { key: ProfileField; label: string; multiline?: boo
 ];
 
 export const PROFILE_SECTIONS = [
-  { id: 'personal', title: 'Personal', fields: ['fullName', 'email', 'phone', 'streetAddress', 'city', 'state', 'postalCode', 'country', 'linkedin', 'portfolio', 'targetRole', 'currentTitle', 'currentCompany'] },
+  { id: 'personal', title: 'Personal', fields: ['fullName', 'email', 'phone', 'streetAddress', 'city', 'state', 'postalCode', 'country', 'linkedin', 'github', 'portfolio', 'targetRole', 'currentTitle', 'currentCompany'] },
   { id: 'education', title: 'Education', fields: ['university', 'degree', 'major', 'graduationDate', 'gpa'] },
   { id: 'experience', title: 'Work Experience', fields: ['workExperience'] },
   { id: 'skills', title: 'Skills', fields: ['skills', 'projects', 'achievements'] },
@@ -122,6 +124,7 @@ export function emptyProfile(): ResumeProfile {
     email: '',
     phone: '',
     linkedin: '',
+    github: '',
     portfolio: '',
     streetAddress: '',
     city: '',
