@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { runPlanner } from '../plannerGraph';
-import { makePlannerPrompt, savedPlan, validateProposal, fitsControl, type PlannerInput, type Proposal } from '../planner';
+import { createAnswerStreamParser, makePlannerPrompt, savedPlan, validateProposal, fitsControl, type PlannerInput, type Proposal } from '../planner';
 import { emptyProfile, resumeProfileSchema, workExperienceSchema } from '../profile';
 import { emptyPreferences } from '../preferences';
 import type { DetectedField } from '../fields';
@@ -313,5 +313,31 @@ describe('application planning graph', () => {
     const result = await runPlanner(request, { prepareDevice: async () => true, device: vi.fn().mockResolvedValue(response({ ...proposal('1', 'unknown', []), reason: 'Please add your city to your profile.' })), cloud: vi.fn() });
     expect(result.entries[0]).toMatchObject({ value: '', reason: 'Please add your city to your profile.', status: 'needs_user' });
     expect(validateProposal(proposal('1', 'profile', ['city', 'state']), request.fields[0], request, 'ON_DEVICE')).toBeNull();
+  });
+
+  it('parses streamed answer objects incrementally across arbitrary chunk boundaries', () => {
+    const items: unknown[] = [];
+    const parser = createAnswerStreamParser((item) => items.push(item));
+    const payload = '```json\n{"meta":"answers:[ignore]","answers":[{"fieldId":"1","kind":"answer","keys":["profile.skills"],"draft":"Built \\"fast\\" tools [v1]","reason":"ok"},{"fieldId":"2","kind":"answer","keys":["profile.city"],"draft":"Chicago","reason":"city"}]}\n```';
+    for (let index = 0; index < payload.length; index += 7) parser.push(payload.slice(index, index + 7));
+    expect(items).toEqual([
+      { fieldId: '1', kind: 'answer', keys: ['profile.skills'], draft: 'Built "fast" tools [v1]', reason: 'ok' },
+      { fieldId: '2', kind: 'answer', keys: ['profile.city'], draft: 'Chicago', reason: 'city' },
+    ]);
+    expect(parser.finish()).toBe(payload);
+  });
+
+  it('flags conflicting retry answers for already-filled fields without overwriting', async () => {
+    const request = input([field('1', 'Preferred city'), field('2', 'Custom question')], true);
+    request.filledValues = { '1': 'Chicago, IL' };
+    const cloud = vi.fn()
+      .mockResolvedValueOnce(response(proposal('1', 'unknown', []), proposal('2', 'unknown', [])))
+      .mockResolvedValueOnce(response(proposal('1', 'answer', ['profile.city'], 'Austin'), proposal('2', 'unknown', [])));
+    const streamed: { fieldId: string; value: string; conflict?: boolean }[] = [];
+    const result = await runPlanner(request, { prepareDevice: async () => false, device: vi.fn(), cloud }, undefined, (entry, _field, meta) => {
+      streamed.push({ fieldId: entry.fieldId, value: entry.value, conflict: meta.conflict });
+    });
+    expect(streamed).toEqual([{ fieldId: '1', value: 'Chicago, IL', conflict: true }]);
+    expect(result.entries[0]).toMatchObject({ value: 'Chicago, IL', status: 'needs_review', requiresConfirmation: true });
   });
 });
