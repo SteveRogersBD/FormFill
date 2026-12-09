@@ -840,7 +840,11 @@ if (!contentWorld.__applyAiPageListenerInstalled) {
       }
       // Remove annotations from older builds before reading labels or opening menus.
       clearUnansweredFields();
-      if (message.capture) userEditedFields.clear();
+      if (message.capture) {
+        userEditedFields.clear();
+        fillPaused = false;
+        fillStopped = false;
+      }
       const scoutMode = message.scout === false ? null : message.scout === 'missing' ? 'missing' : 'all';
       const prepareScan = scoutMode ? scoutCustomOptions(scoutMode) : Promise.resolve();
       void prepareScan.then(() => sendResponse({
@@ -853,8 +857,17 @@ if (!contentWorld.__applyAiPageListenerInstalled) {
       extractedFields = message.fields;
       sendResponse({ fields: scanFields() });
     }
+    if (message?.type === 'APPLYAI_FILL_FIELD') {
+      fillSingleField({
+        fieldId: String(message.fieldId ?? ''),
+        value: String(message.value ?? ''),
+        expectedCurrentValue: typeof message.expectedCurrentValue === 'string' ? message.expectedCurrentValue : undefined,
+        showSteps: Boolean(message.showSteps),
+        resume: message.resume,
+      }).then(sendResponse).catch(() => sendResponse({ filled: 0, failed: [String(message.fieldId ?? '')], skipped: false, outcomes: { [String(message.fieldId ?? '')]: 'failed' } }));
+    }
     if (message?.type === 'APPLYAI_FILL_FIELDS') {
-      fillFields(message.values ?? {}, message.resume, Boolean(message.showSteps)).then(sendResponse).catch(() => sendResponse({ filled: 0, failed: Object.keys(message.values ?? {}) }));
+      enqueueFill(() => fillFields(message.values ?? {}, message.resume, Boolean(message.showSteps))).then(sendResponse).catch(() => sendResponse({ filled: 0, failed: Object.keys(message.values ?? {}) }));
     }
     if (message?.type === 'APPLYAI_ENABLE_BOTS') { installQuestionBots(message.fields ?? []); sendResponse({ ready: true }); }
     if (message?.type === 'APPLYAI_STEP_CONTROL') { fillPaused = message.action === 'pause'; if (message.action === 'stop') fillStopped = true; sendResponse({ ready: true }); }
