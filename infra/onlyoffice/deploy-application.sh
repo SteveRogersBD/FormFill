@@ -8,11 +8,13 @@ root=/opt/applyai-onlyoffice
 source_dir=$root/application
 echo '[applyai-docs] Building authenticated document application'
 docker build -f "$source_dir/document-service/Dockerfile" -t applyai-documents:local "$source_dir"
+docker build -f "$source_dir/document-service/Latex.Dockerfile" -t applyai-latex:local "$source_dir"
 printf 'GOOGLE_CLOUD_PROJECT=%s\nSTORAGE_BUCKET=%s\nPUBLIC_ORIGIN=https://%s\n' "$project" "$bucket" "$hostname" > "$root/application.env"
 install -m 600 "$source_dir/infra/onlyoffice/compose.application.yaml" "$root/compose.application.yaml"
 install -m 600 "$source_dir/infra/onlyoffice/Caddyfile" "$root/Caddyfile"
 cd "$root"
 docker compose -f compose.yaml -f compose.application.yaml config --quiet
+docker compose -f compose.yaml -f compose.application.yaml up -d --wait --wait-timeout 90 latex-worker
 docker compose -f compose.yaml -f compose.application.yaml up -d --wait --wait-timeout 180 document-service
 docker compose -f compose.yaml -f compose.application.yaml up -d --force-recreate --wait --wait-timeout 180 proxy
 curl --fail --silent --show-error --retry 8 --retry-all-errors --retry-delay 3 "https://$hostname/api/health"
