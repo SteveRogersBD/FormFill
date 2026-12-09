@@ -107,7 +107,6 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
   const [optionalUnanswered, setOptionalUnanswered] = useState<UnansweredQuestion[]>([]);
   const [filled, setFilled] = useState(false);
   const [submissionRequested, setSubmissionRequested] = useState(false);
-  const [cloudConsent, setCloudConsent] = useState(true);
   const [plan, setPlan] = useState<PlannerResult | null>(null);
   const [manualDone, setManualDone] = useState<Record<string, boolean>>({});
   const [outcomes, setOutcomes] = useState<Record<string, 'verified' | 'failed' | 'skipped'>>({});
@@ -132,7 +131,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
       draftsAllowed: true,
       fixedAnswers: Object.fromEntries([...editedFields.current].map((id) => [id, values[id] ?? ''])),
       previousAnswers,
-      allowCloud: cloudConsent && firebaseAppCheckReady,
+      allowCloud: firebaseAppCheckReady,
     };
     const { planApplication } = await import('./plannerModel');
     if (token !== operation.current || owner.current !== uid) return null;
@@ -176,7 +175,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
   useEffect(() => {
     let cancelled = false;
     operation.current += 1;
-    setRestored(false); setScan(null); setPlan(null); setValues({}); setConfirmed({}); setManualDone({}); setOutcomes({}); setCloudConsent(false); setBusy(false); setStale(false); setSubmissionRequested(false); setFilled(false); editedFields.current.clear();
+    setRestored(false); setScan(null); setPlan(null); setValues({}); setConfirmed({}); setManualDone({}); setOutcomes({}); setBusy(false); setStale(false); setSubmissionRequested(false); setFilled(false); editedFields.current.clear();
     setUnanswered([]); setOptionalUnanswered([]);
     void loadWorkspace(user.uid).then((workspace) => {
       if (cancelled || !workspace) return;
@@ -231,7 +230,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
       const currentPreferences = latestPreferences ?? preferences;
       diagnostic('saved_context_loaded', { profileLoaded: Boolean(latestProfile), preferencesLoaded: Boolean(latestPreferences), populatedProfileKeys: Object.entries(currentProfile).filter(([, value]) => (typeof value === 'string' && value.trim()) || (Array.isArray(value) && value.length)).map(([key]) => key), populatedPreferenceKeys: Object.entries(currentPreferences).filter(([, value]) => typeof value === 'string' && value.trim()).map(([key]) => key), hasResume: Boolean(currentProfile.resumePath), eeoSharingEnabled: currentPreferences.eeoOptIn });
       setProfile(currentProfile); setPreferences(currentPreferences);
-      const extracted = await understandApplication(tab.id, await completeJobContext(attempt.scan), cloudConsent, setNotice);
+      const extracted = await understandApplication(tab.id, await completeJobContext(attempt.scan), firebaseAppCheckReady, setNotice);
       let application = extracted.application;
       if (token !== operation.current || owner.current !== uid) return;
       const sameApplication = scan?.url === application.url && scan?.tabId === application.tabId;
@@ -325,7 +324,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
       setNotice('New questions appeared. Preparing their answers…');
       const attempt = await scanActivePage(tabId);
       if ('scan' in attempt) {
-        const extracted = await understandApplication(tabId, { ...attempt.scan, tabId, description: attempt.scan.description || application.description }, cloudConsent, setNotice, extractionWarning);
+        const extracted = await understandApplication(tabId, { ...attempt.scan, tabId, description: attempt.scan.description || application.description }, firebaseAppCheckReady, setNotice, extractionWarning);
         const next = extracted.application;
         if (token !== operation.current || owner.current !== uid) return;
         setScan(next);
@@ -473,7 +472,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
         if (!target || target.label !== field.label || target.type !== field.type) throw new Error('This question changed. Press Autofill again.');
         let value: string; let reply = 'Previous answer restored.';
         if (message.type === 'APPLYAI_QUESTION_CHAT') {
-          if (!cloudConsent || !firebaseAppCheckReady) throw new Error('Question chat requires cloud AI to be available.');
+          if (!firebaseAppCheckReady) throw new Error('Question chat requires cloud AI to be available.');
           if (typeof message.instruction !== 'string' || !message.instruction.trim() || message.instruction.length > 4000) throw new Error('Enter an instruction up to 4,000 characters.');
           const { changeQuestion } = await import('./questionChat');
           const answer = await changeQuestion(user.uid, scan.tabId, scan.url, target, message.instruction);
@@ -495,7 +494,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     };
     chrome.runtime.onMessage.addListener(listener);
     return () => chrome.runtime.onMessage.removeListener?.(listener);
-  }, [scan, busy, user.uid, cloudConsent, showSteps]);
+  }, [scan, busy, user.uid, showSteps]);
   const openDocumentEditor = async (editor: 'resume' | 'cover-letter') => {
     if (busy) return;
     const isLetter = editor === 'cover-letter';
@@ -526,7 +525,6 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     {optionalUnanswered.length > 0 && <details className="compact-notice" aria-label="Optional questions left blank"><summary>{optionalUnanswered.length} optional question{optionalUnanswered.length === 1 ? '' : 's'} left blank</summary><ul>{optionalUnanswered.map((field) => <li key={`${field.frameId ?? 0}-${field.id}`}><strong>{field.label}</strong><p className="field-hint">{field.reason}</p></li>)}</ul></details>}
     {!loading && !profile.updatedAt && <div className="notice info compact-notice">You can scan questions without a resume or saved profile. Add or enter your details to answer missing questions. After saving a profile, <button className="text-button" onClick={refreshProfile}>refresh the profile here</button>.</div>}
     <div className="ai-settings" hidden>
-      <label className="cloud-consent"><input type="checkbox" checked={cloudConsent} disabled={busy || !firebaseAppCheckReady} onChange={(event) => setCloudConsent(event.target.checked)} /> Allow cloud AI for this application. This sends captured application page text, questions and options for extraction, then the full job description, nonempty dashboard profile facts (including contact details), and permitted saved answers for answering. Resume text is not sent.</label>
       <p className="field-hint">AI first extracts the application questions and job description. Answers use your saved information, on-device AI, and approved cloud AI. Filling is verified and unresolved questions are marked on the application page.</p>
       {import.meta.env.VITE_FIREBASE_APPCHECK_DEBUG === 'true' && <button className="button secondary wide" disabled={busy} onClick={copyDebugToken}>Copy App Check debug token</button>}
       {debugSetup && <div className="notice info compact-notice"><p className="field-hint">Register this token under project <strong>{debugSetup.projectId}</strong>, web app <strong>{debugSetup.appId}</strong>.</p><a href={debugSetup.consoleUrl} target="_blank" rel="noreferrer">Open this app’s App Check settings</a>{debugTokenFallback && <label className="form-field"><span>Extension debug token — paste into Firebase</span><input readOnly value={debugTokenFallback} onFocus={(event) => event.target.select()} /></label>}</div>}
