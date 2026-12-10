@@ -34,3 +34,11 @@ def session_data(result: dict) -> dict:
             "token_type": result.get("token_type", "bearer"),
         },
     }
+
+
+@controller.post("/signup")
+def sign_up():
+    result = auth.sign_up(*credentials())
+    if result.get("access_token"):
+        return jsonify(session_data(result)), 201
+    return jsonify({"session": None, "confirmation_required": True}), 202
