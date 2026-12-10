@@ -12,3 +12,12 @@ def log_in(email: str, password: str) -> dict:
         params={"grant_type": "password"},
         json={"email": email, "password": password},
     )
+
+
+def refresh_session(refresh_token: str) -> dict:
+    return api_request(
+        "POST",
+        "/auth/v1/token",
+        params={"grant_type": "refresh_token"},
+        json={"refresh_token": refresh_token},
+    )
