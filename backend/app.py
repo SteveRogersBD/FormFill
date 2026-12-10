@@ -35,3 +35,10 @@ def handle_supabase_error(error: SupabaseError):
     if error.status in {400, 409, 413, 415, 422}:
         return jsonify({"error": "Supabase rejected the request."}), error.status
     return jsonify({"error": "Unable to complete the Supabase request."}), 502
+
+
+def handle_http_error(error: HTTPException):
+    response = error.get_response()
+    response.set_data(current_app.json.dumps({"error": error.description}))
+    response.content_type = "application/json"
+    return response
