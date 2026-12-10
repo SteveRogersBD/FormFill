@@ -71,3 +71,9 @@ def list_files():
     return jsonify(
         {"files": items, "next_offset": offset + limit if len(rows) == limit else None}
     )
+
+
+@controller.get("/<file_id>/download-url")
+def download(file_id: str):
+    url = files.create_download_url(user_path(file_id), g.access_token)
+    return jsonify({"download_url": url, "expires_in": files.DOWNLOAD_TTL_SECONDS})
