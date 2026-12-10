@@ -62,3 +62,9 @@ def log_out():
     require_user()
     auth.log_out(g.access_token)
     return "", 204
+
+
+@controller.get("/me")
+def me():
+    require_user()
+    return jsonify({"user": public_user(g.user)})
