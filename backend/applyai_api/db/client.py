@@ -54,11 +54,14 @@ def api_request(
     path: str,
     *,
     token: str | None = None,
+    headers: dict[str, str] | None = None,
     **kwargs: Any,
 ) -> Any:
-    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    request_headers = dict(headers or {})
+    if token:
+        request_headers["Authorization"] = f"Bearer {token}"
     try:
-        response = supabase().request(method, path, headers=headers, **kwargs)
+        response = supabase().request(method, path, headers=request_headers, **kwargs)
     except httpx.TimeoutException:
         raise APIError(504, "Supabase did not respond in time.") from None
     except httpx.RequestError:
