@@ -1,0 +1,64 @@
+# ApplyAI backend
+
+This Flask API uses Supabase Auth for email and password accounts, Postgres
+for profiles, and Supabase Storage for private resume files. Controllers live
+in `applyai_api/controllers` and call the Supabase data access code in
+`applyai_api/db` directly.
+
+## Local setup
+
+1. In Supabase, enable the email and password provider. If confirm email is
+   enabled, set the project's Site URL to the intended confirmation destination.
+2. Apply the SQL migrations in `migrations/` in numeric order using the Supabase
+   SQL Editor or your project's migration process.
+3. Fill in `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` in `backend/.env.local`.
+   The legacy `anon` API key also works in the publishable key field.
+   `ALLOWED_ORIGINS` is optional. Set it to a comma-separated list of exact
+   client origins when connecting a browser client.
+4. Run from the repository root in PowerShell:
+
+   ```powershell
+   Set-Location backend
+   py -3.12 -m venv .venv
+   .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+   .\.venv\Scripts\python.exe -m flask --app app run
+   ```
+
+The server listens on `http://127.0.0.1:5000`. Set the same variables in Vercel
+project settings when deploying and select `backend` as the project root.
+
+## Endpoints
+
+| Method | Path | Body or query | Result |
+| --- | --- | --- | --- |
+| GET | `/health` | | Flask health response |
+| POST | `/api/auth/signup` | `email`, `password` | New session or pending email confirmation |
+| POST | `/api/auth/login` | `email`, `password` | User and session tokens |
+| POST | `/api/auth/refresh` | `refresh_token` | New session tokens |
+| POST | `/api/auth/logout` | | End the current session |
+| GET | `/api/auth/me` | | Signed-in account identity |
+| GET | `/api/users/me` | | Saved user profile |
+| PATCH | `/api/users/me` | JSON object containing profile fields | Updated profile |
+| POST | `/api/files/upload-url` | `filename` | New file ID, signed URL, and content type |
+| GET | `/api/files` | Optional `limit` and `offset` | Resume files and next offset |
+| GET | `/api/files/<id>/download-url` | | Download URL valid for 60 seconds |
+| DELETE | `/api/files/<id>` | | File removed |
+
+Send JSON request bodies as `application/json`. Except for health, signup,
+login, and refresh, send the Supabase access token as
+`Authorization: Bearer <access_token>`. Replace the stored tokens after refresh.
+After logout, discard both tokens locally. Supabase revokes the refresh token,
+and an issued access token expires on its original schedule.
+
+Profiles use the Supabase user ID. The first profile update creates the row and
+later updates merge top-level fields. Send the complete value when replacing a
+nested object or array. The profile JSON can carry existing fields such as
+`fullName`, `phone`, `skills`, and `workExperience`.
+
+### Resume files
+
+Request an upload URL with a PDF or DOCX filename. Then send a `PUT` request
+directly to the returned `upload_url` with the raw file as its body and the
+returned `content_type` as its `Content-Type`. The private bucket limits files
+to 10 MiB. After the upload succeeds, the file appears in the listing. For a
+download, request a fresh signed URL and fetch the file directly from Supabase.
