@@ -22,3 +22,15 @@ def credentials() -> tuple[str, str]:
 
 def public_user(user: dict) -> dict:
     return {"id": user["id"], "email": user.get("email")}
+
+
+def session_data(result: dict) -> dict:
+    return {
+        "user": public_user(result["user"]),
+        "session": {
+            "access_token": result["access_token"],
+            "refresh_token": result["refresh_token"],
+            "expires_in": result["expires_in"],
+            "token_type": result.get("token_type", "bearer"),
+        },
+    }
