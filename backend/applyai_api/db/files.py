@@ -5,6 +5,10 @@ DOWNLOAD_TTL_SECONDS = 60
 STORAGE_ROOT = "/storage/v1"
 
 
+def storage_url(path: str) -> str:
+    return f"{str(supabase().base_url).rstrip('/')}{STORAGE_ROOT}{path}"
+
+
 def create_upload_url(path: str, token: str) -> str:
     result = api_request(
         "POST",
@@ -12,7 +16,7 @@ def create_upload_url(path: str, token: str) -> str:
         token=token,
         json={},
     )
-    return f"{supabase().base_url}{STORAGE_ROOT.lstrip('/')}{result['url']}"
+    return storage_url(result["url"])
 
 
 def list_files(user_id: str, token: str, limit: int, offset: int) -> list[dict]:
@@ -36,7 +40,7 @@ def create_download_url(path: str, token: str) -> str:
         token=token,
         json={"expiresIn": DOWNLOAD_TTL_SECONDS},
     )
-    return f"{supabase().base_url}{STORAGE_ROOT.lstrip('/')}{result['signedURL']}&download="
+    return storage_url(result["signedURL"]) + "&download="
 
 
 def delete_file(path: str, token: str) -> bool:
