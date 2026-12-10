@@ -16,3 +16,22 @@ AUTH_MESSAGES = {
     "signup_disabled": (403, "Account signup is disabled."),
     "weak_password": (400, "The password does not meet the project's requirements."),
 }
+
+
+def handle_supabase_error(error: SupabaseError):
+    if error.status == 429:
+        return jsonify({"error": "Too many requests. Try again later."}), 429
+    if error.status >= 500:
+        return jsonify({"error": "Supabase is temporarily unavailable."}), 502
+    if error.code in AUTH_MESSAGES:
+        status, message = AUTH_MESSAGES[error.code]
+        return jsonify({"error": message}), status
+    if error.status == 401:
+        return jsonify({"error": "Credentials or session token are invalid."}), 401
+    if error.status == 403:
+        return jsonify({"error": "This account cannot perform that action."}), 403
+    if error.status == 404 and request.blueprint == "files":
+        return jsonify({"error": "File or storage bucket not found."}), 404
+    if error.status in {400, 409, 413, 415, 422}:
+        return jsonify({"error": "Supabase rejected the request."}), error.status
+    return jsonify({"error": "Unable to complete the Supabase request."}), 502
