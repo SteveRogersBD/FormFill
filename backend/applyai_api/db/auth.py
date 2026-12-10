@@ -25,3 +25,7 @@ def refresh_session(refresh_token: str) -> dict:
 
 def log_out(token: str) -> None:
     api_request("POST", "/auth/v1/logout", token=token, params={"scope": "local"})
+
+
+def get_user(token: str) -> dict:
+    return api_request("GET", "/auth/v1/user", token=token)
