@@ -16,5 +16,6 @@ def update_profile(changes: dict, token: str) -> dict:
         "POST",
         "/rest/v1/rpc/update_my_profile",
         token=token,
+        headers={"Accept": "application/vnd.pgrst.object+json"},
         json={"changes": changes},
     )
