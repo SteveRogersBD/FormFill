@@ -21,3 +21,7 @@ def refresh_session(refresh_token: str) -> dict:
         params={"grant_type": "refresh_token"},
         json={"refresh_token": refresh_token},
     )
+
+
+def log_out(token: str) -> None:
+    api_request("POST", "/auth/v1/logout", token=token, params={"scope": "local"})
