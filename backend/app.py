@@ -42,3 +42,14 @@ def handle_http_error(error: HTTPException):
     response.set_data(current_app.json.dumps({"error": error.description}))
     response.content_type = "application/json"
     return response
+
+
+def set_response_headers(response):
+    response.headers["Cache-Control"] = "no-store"
+    response.vary.add("Origin")
+    origin = request.headers.get("Origin")
+    if origin in current_app.config["ALLOWED_ORIGINS"]:
+        response.headers["Access-Control-Allow-Origin"] = origin
+        response.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type"
+        response.headers["Access-Control-Allow-Methods"] = "GET, POST, PATCH, DELETE, OPTIONS"
+    return response
