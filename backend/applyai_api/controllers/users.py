@@ -11,3 +11,11 @@ controller = Blueprint("users", __name__, url_prefix="/api/users")
 def authenticate() -> None:
     if request.method != "OPTIONS":
         require_user()
+
+
+@controller.get("/me")
+def get_profile():
+    profile = users.get_profile(g.user_id, g.access_token)
+    if profile is None:
+        profile = {"data": {}, "updated_at": None}
+    return jsonify({"id": g.user_id, **profile})
