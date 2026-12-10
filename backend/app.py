@@ -51,7 +51,9 @@ def set_response_headers(response):
     if origin in current_app.config["ALLOWED_ORIGINS"]:
         response.headers["Access-Control-Allow-Origin"] = origin
         response.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type"
-        response.headers["Access-Control-Allow-Methods"] = "GET, POST, PATCH, DELETE, OPTIONS"
+        response.headers["Access-Control-Allow-Methods"] = (
+            "GET, POST, PATCH, DELETE, OPTIONS"
+        )
     return response
 
 
@@ -60,7 +62,7 @@ def health():
 
 
 def create_app() -> Flask:
-    app = Flask(__name__)
+    app = Flask(__name__, static_folder=None)
     configure(app)
     app.teardown_appcontext(close_supabase)
     app.register_error_handler(SupabaseError, handle_supabase_error)
