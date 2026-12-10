@@ -77,3 +77,10 @@ def list_files():
 def download(file_id: str):
     url = files.create_download_url(user_path(file_id), g.access_token)
     return jsonify({"download_url": url, "expires_in": files.DOWNLOAD_TTL_SECONDS})
+
+
+@controller.delete("/<file_id>")
+def remove(file_id: str):
+    if not files.delete_file(user_path(file_id), g.access_token):
+        raise APIError(404, "File not found.")
+    return "", 204
