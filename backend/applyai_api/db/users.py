@@ -9,3 +9,12 @@ def get_profile(user_id: str, token: str) -> dict | None:
         params={"id": f"eq.{user_id}", "select": "data,updated_at", "limit": 1},
     )
     return rows[0] if rows else None
+
+
+def update_profile(changes: dict, token: str) -> dict:
+    return api_request(
+        "POST",
+        "/rest/v1/rpc/update_my_profile",
+        token=token,
+        json={"changes": changes},
+    )
