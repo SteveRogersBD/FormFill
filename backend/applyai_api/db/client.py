@@ -26,14 +26,17 @@ def supabase() -> httpx.Client:
             raise APIError(503, "The Supabase project URL is invalid.") from None
 
         local = project_url.host in {"localhost", "127.0.0.1", "::1"}
+        valid_scheme = project_url.scheme == "https" or (
+            local and project_url.scheme == "http"
+        )
         if (
             not project_url.host
             or project_url.userinfo
             or project_url.raw_path not in {b"", b"/"}
             or project_url.fragment
-            or (project_url.scheme != "https" and not (local and project_url.scheme == "http"))
+            or not valid_scheme
         ):
-            raise APIError(503, "Use the Supabase project URL in backend configuration.")
+            raise APIError(503, "Use the Supabase project base URL.")
 
         g.supabase = httpx.Client(
             base_url=url,
