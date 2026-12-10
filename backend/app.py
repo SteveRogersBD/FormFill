@@ -72,3 +72,6 @@ def create_app() -> Flask:
     app.register_blueprint(users_controller)
     app.register_blueprint(files_controller)
     return app
+
+
+app = create_app()
