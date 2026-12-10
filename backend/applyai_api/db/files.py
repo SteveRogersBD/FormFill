@@ -13,3 +13,17 @@ def create_upload_url(path: str, token: str) -> str:
         json={},
     )
     return f"{supabase().base_url}{STORAGE_ROOT.lstrip('/')}{result['url']}"
+
+
+def list_files(user_id: str, token: str, limit: int, offset: int) -> list[dict]:
+    return api_request(
+        "POST",
+        f"{STORAGE_ROOT}/object/list/{BUCKET}",
+        token=token,
+        json={
+            "prefix": user_id,
+            "limit": limit,
+            "offset": offset,
+            "sortBy": {"column": "name", "order": "asc"},
+        },
+    )
