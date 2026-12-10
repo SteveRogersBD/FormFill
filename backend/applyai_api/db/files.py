@@ -27,3 +27,13 @@ def list_files(user_id: str, token: str, limit: int, offset: int) -> list[dict]:
             "sortBy": {"column": "name", "order": "asc"},
         },
     )
+
+
+def create_download_url(path: str, token: str) -> str:
+    result = api_request(
+        "POST",
+        f"{STORAGE_ROOT}/object/sign/{BUCKET}/{path}",
+        token=token,
+        json={"expiresIn": DOWNLOAD_TTL_SECONDS},
+    )
+    return f"{supabase().base_url}{STORAGE_ROOT.lstrip('/')}{result['signedURL']}&download="
