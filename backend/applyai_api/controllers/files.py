@@ -20,3 +20,9 @@ CONTENT_TYPES = {
 def authenticate() -> None:
     if request.method != "OPTIONS":
         require_user()
+
+
+def user_path(file_id: str) -> str:
+    if FILE_ID.fullmatch(file_id) is None:
+        raise APIError(404, "File not found.")
+    return f"{g.user_id}/{file_id}"
