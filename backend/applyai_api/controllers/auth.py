@@ -47,3 +47,11 @@ def sign_up():
 @controller.post("/login")
 def log_in():
     return jsonify(session_data(auth.log_in(*credentials())))
+
+
+@controller.post("/refresh")
+def refresh():
+    token = json_body().get("refresh_token")
+    if not isinstance(token, str) or not token or any(char.isspace() for char in token):
+        raise APIError(400, "A valid refresh token is required.")
+    return jsonify(session_data(auth.refresh_session(token)))
