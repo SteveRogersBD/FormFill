@@ -42,3 +42,8 @@ def sign_up():
     if result.get("access_token"):
         return jsonify(session_data(result)), 201
     return jsonify({"session": None, "confirmation_required": True}), 202
+
+
+@controller.post("/login")
+def log_in():
+    return jsonify(session_data(auth.log_in(*credentials())))
