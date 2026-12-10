@@ -43,3 +43,31 @@ def new_upload():
     return jsonify(
         {"id": file_id, "upload_url": url, "content_type": CONTENT_TYPES[extension]}
     ), 201
+
+
+@controller.get("")
+def list_files():
+    try:
+        limit = int(request.args.get("limit", "25"))
+        offset = int(request.args.get("offset", "0"))
+    except ValueError:
+        raise APIError(400, "Limit and offset must be integers.") from None
+    if not 1 <= limit <= 100 or not 0 <= offset <= 2_147_483_647:
+        raise APIError(400, "Limit must be 1 to 100 and offset a valid non-negative integer.")
+
+    rows = files.list_files(g.user_id, g.access_token, limit, offset)
+    items = []
+    for row in rows:
+        file_id = row["name"]
+        if FILE_ID.fullmatch(file_id):
+            items.append(
+                {
+                    "id": file_id,
+                    "filename": file_id.split("_", 1)[1],
+                    "size": (row.get("metadata") or {}).get("size"),
+                    "created_at": row.get("created_at"),
+                }
+            )
+    return jsonify(
+        {"files": items, "next_offset": offset + limit if len(rows) == limit else None}
+    )
