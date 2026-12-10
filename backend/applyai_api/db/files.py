@@ -37,3 +37,13 @@ def create_download_url(path: str, token: str) -> str:
         json={"expiresIn": DOWNLOAD_TTL_SECONDS},
     )
     return f"{supabase().base_url}{STORAGE_ROOT.lstrip('/')}{result['signedURL']}&download="
+
+
+def delete_file(path: str, token: str) -> bool:
+    removed = api_request(
+        "DELETE",
+        f"{STORAGE_ROOT}/object/{BUCKET}",
+        token=token,
+        json={"prefixes": [path]},
+    )
+    return bool(removed)
