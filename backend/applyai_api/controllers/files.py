@@ -16,6 +16,7 @@ CONTENT_TYPES = {
     "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 }
 
+
 @controller.before_request
 def authenticate() -> None:
     if request.method != "OPTIONS":
@@ -53,7 +54,9 @@ def list_files():
     except ValueError:
         raise APIError(400, "Limit and offset must be integers.") from None
     if not 1 <= limit <= 100 or not 0 <= offset <= 2_147_483_647:
-        raise APIError(400, "Limit must be 1 to 100 and offset a valid non-negative integer.")
+        raise APIError(
+            400, "Limit must be 1 to 100 and offset a valid non-negative integer."
+        )
 
     rows = files.list_files(g.user_id, g.access_token, limit, offset)
     items = []
