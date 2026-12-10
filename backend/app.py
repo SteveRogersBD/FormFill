@@ -57,3 +57,18 @@ def set_response_headers(response):
 
 def health():
     return jsonify({"ok": True})
+
+
+def create_app() -> Flask:
+    app = Flask(__name__)
+    configure(app)
+    app.teardown_appcontext(close_supabase)
+    app.register_error_handler(SupabaseError, handle_supabase_error)
+    app.register_error_handler(HTTPException, handle_http_error)
+    app.after_request(set_response_headers)
+
+    app.add_url_rule("/health", view_func=health)
+    app.register_blueprint(auth_controller)
+    app.register_blueprint(users_controller)
+    app.register_blueprint(files_controller)
+    return app
