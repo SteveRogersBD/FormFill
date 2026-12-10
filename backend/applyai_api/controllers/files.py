@@ -15,3 +15,8 @@ CONTENT_TYPES = {
     "pdf": "application/pdf",
     "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 }
+
+@controller.before_request
+def authenticate() -> None:
+    if request.method != "OPTIONS":
+        require_user()
