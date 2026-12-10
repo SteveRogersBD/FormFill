@@ -55,3 +55,10 @@ def refresh():
     if not isinstance(token, str) or not token or any(char.isspace() for char in token):
         raise APIError(400, "A valid refresh token is required.")
     return jsonify(session_data(auth.refresh_session(token)))
+
+
+@controller.post("/logout")
+def log_out():
+    require_user()
+    auth.log_out(g.access_token)
+    return "", 204
