@@ -6,3 +6,15 @@ from .request_auth import require_user
 from .request_data import json_body
 
 controller = Blueprint("auth", __name__, url_prefix="/api/auth")
+
+
+def credentials() -> tuple[str, str]:
+    data = json_body()
+    email = data.get("email")
+    password = data.get("password")
+    if not isinstance(email, str) or not isinstance(password, str) or not password:
+        raise APIError(400, "Email and password are required.")
+    email = email.strip()
+    if not email or "@" not in email or len(email) > 320:
+        raise APIError(400, "Enter a valid email address.")
+    return email, password
