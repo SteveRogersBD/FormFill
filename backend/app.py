@@ -53,3 +53,7 @@ def set_response_headers(response):
         response.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type"
         response.headers["Access-Control-Allow-Methods"] = "GET, POST, PATCH, DELETE, OPTIONS"
     return response
+
+
+def health():
+    return jsonify({"ok": True})
