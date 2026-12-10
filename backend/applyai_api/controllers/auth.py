@@ -18,3 +18,7 @@ def credentials() -> tuple[str, str]:
     if not email or "@" not in email or len(email) > 320:
         raise APIError(400, "Enter a valid email address.")
     return email, password
+
+
+def public_user(user: dict) -> dict:
+    return {"id": user["id"], "email": user.get("email")}
