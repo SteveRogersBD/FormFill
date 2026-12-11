@@ -50,3 +50,10 @@ def fits(question: dict, value: str | list[str] | None) -> bool:
         except (ValueError, InvalidOperation):
             return False
     return kind == "text"
+
+
+def answer(question: dict, status: str, value=None, *, fact_ids=(), reason="") -> dict:
+    return {
+        "field_id": question["id"], "status": status, "value": value,
+        "fact_ids": list(fact_ids), "reason": reason, "approved": False,
+    }
