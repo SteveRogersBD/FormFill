@@ -30,3 +30,15 @@ def approved_answers(context: dict, token: str, *, share: bool) -> dict:
     memory = applications.remembered_answers(token, scope) if scope else {}
     approved = {**memory, **context["provided_answers"]}
     return {key: value for key, value in approved.items() if key in allowed}
+
+
+def with_current_evidence(context: dict, profile: dict, token: str) -> dict:
+    facts, share = eligible_facts(
+        profile, allow_sensitive=context.get("sensitive_requested", False)
+    )
+    return {
+        **context,
+        "facts": facts,
+        "approved_answers": approved_answers(context, token, share=share),
+        "share_sensitive": share,
+    }
