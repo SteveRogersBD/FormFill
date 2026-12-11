@@ -17,3 +17,7 @@ ALIASES = {
     "personal email": "email", "linkedin": "linkedin", "github": "github",
     "portfolio": "portfolio", "postal code": "postalCode", "zip code": "postalCode",
 }
+
+
+def label_key(label: str) -> str:
+    return " ".join(re.findall(r"[a-z0-9]+", label.casefold()))
