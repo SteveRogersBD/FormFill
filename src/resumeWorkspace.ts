@@ -66,6 +66,6 @@ export async function attachApplicationResume(context: ResumeEditorContext, atta
 
 export async function clearResumeSessions(uid: string): Promise<void> {
   const saved = await chrome.storage.session.get(null);
-  const keys = Object.keys(saved).filter((key) => key.startsWith(`applyAiSelectedResume:${uid}:`) || key.startsWith(`applyAiResumeSession:${uid}:`) || ((key.startsWith('applyAiResumeContext:') || key.startsWith('applyAiResumeDraft:')) && (saved[key] as { uid?: unknown } | undefined)?.uid === uid));
+  const keys = Object.keys(saved).filter((key) => key.startsWith(`applyAiChat:${uid}:`) || key.startsWith(`applyAiSelectedResume:${uid}:`) || key.startsWith(`applyAiResumeSession:${uid}:`) || ((key.startsWith('applyAiResumeContext:') || key.startsWith('applyAiResumeDraft:')) && (saved[key] as { uid?: unknown } | undefined)?.uid === uid));
   if (keys.length) await chrome.storage.session.remove(keys);
 }
