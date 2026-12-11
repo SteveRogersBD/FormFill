@@ -28,3 +28,8 @@ def session_id(value: str) -> str:
         return str(UUID(value))
     except ValueError:
         raise APIError(404, "Workflow session not found.") from None
+
+
+def profile() -> dict:
+    row = users.get_profile(g.user_id, g.access_token)
+    return row["data"] if row else {}
