@@ -1,5 +1,6 @@
 from langgraph.graph import END, START, StateGraph
 
+from ..errors import APIError
 from .documents import document_fields, draft_document
 from .state import State
 
@@ -7,6 +8,8 @@ from .state import State
 def render(state: State) -> dict:
     context = state["context"]
     fields = document_fields(state)
+    if not any(item["editable"] and item["text"] for item in fields):
+        raise APIError(422, "The model did not return any cover letter text.")
     return {
         "result": {
             **state["result"],
