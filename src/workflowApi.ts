@@ -1,3 +1,4 @@
+import { ApiError } from './api';
 import { apiRequest } from './auth';
 
 export interface WorkflowSession<T> {
@@ -20,4 +21,16 @@ export function reviseWorkflow<T>(session: WorkflowSession<T>, instruction: stri
   return apiRequest<WorkflowSession<T>>(`workflow-sessions/${session.session_id}/messages`, 'POST', {
     expected_revision: session.revision, instruction, request_id: crypto.randomUUID(),
   }, uid);
+}
+
+export async function continueWorkflow<T>(
+  previous: WorkflowSession<T> | undefined, instruction: string, start: () => Promise<WorkflowSession<T>>, uid?: string,
+): Promise<WorkflowSession<T>> {
+  if (previous) {
+    try { return await reviseWorkflow(previous, instruction, uid); }
+    catch (reason) {
+      if (!(reason instanceof ApiError) || reason.status !== 404) throw reason;
+    }
+  }
+  return start();
 }
