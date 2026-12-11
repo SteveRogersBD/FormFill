@@ -1,0 +1,12 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "flask",
+  "fluid": true,
+  "functions": {
+    "app.py": {
+      "maxDuration": 120,
+      "includeFiles": "applyai_api/graphs/prompts/**",
+      "excludeFiles": "{.env.local,.venv/**,private-prompts/**}"
+    }
+  }
+}
