@@ -34,7 +34,6 @@ export async function planApplication(input: PlannerInput, progress?: (message: 
   const fallback = savedPlan(input, true);
   const fields = input.fields.filter(canPlan);
   if (!input.allowCloud || !fields.length) return { entries: fallback, warnings: [], attempts: [] };
-  if (fields.length > 100) return { entries: fallback, warnings: ['This page has more than 100 questions. Review the remaining fields on the page.'], attempts: [] };
 
   progress?.('Preparing the application plan…');
   const byId = new Map(fallback.map((entry) => [entry.fieldId, entry]));
