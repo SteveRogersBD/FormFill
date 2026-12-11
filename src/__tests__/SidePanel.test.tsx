@@ -55,15 +55,15 @@ describe('AI side panel workflow', () => {
     mocks.profile.mockResolvedValue({ ...emptyProfile(), email: 'applicant@example.com', updatedAt: 1 });
     let filled = false;
     mocks.message.mockImplementation(async (_tab: number, message: { type: string; fields?: unknown[] }) => {
-      if (message.type === 'APPLYAI_FILL_FIELDS') { filled = true; return { filled: 1, failed: [], outcomes: { email: 'verified' } }; }
+      if (message.type === 'APPLYAI_FILL_FIELD') { filled = true; return { filled: 1, failed: [], outcomes: { email: 'verified' } }; }
       if (message.type === 'APPLYAI_MARK_UNANSWERED') return { marked: true, fields: message.fields };
       return { ...application, fields: fields.map((field) => ({ ...field, currentValue: filled && field.id === 'email' ? 'applicant@example.com' : '' })) };
     });
     await act(async () => { button('Autofill').click(); await vi.dynamicImportSettled(); });
     expect(extract).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ url: application.url }), true, expect.any(Function));
     extract.mockRestore();
-    expect(mocks.message).toHaveBeenCalledWith(1, expect.objectContaining({ type: 'APPLYAI_FILL_FIELDS', values: { email: 'applicant@example.com' } }), { frameId: 0 });
-    expect(mocks.plan).not.toHaveBeenCalled();
+    expect(mocks.message).toHaveBeenCalledWith(1, expect.objectContaining({ type: 'APPLYAI_FILL_FIELD', fieldId: 'email', value: 'applicant@example.com' }), { frameId: 0 });
+    expect(mocks.plan).toHaveBeenCalledOnce();
     expect(host.textContent).toContain('Autofilled 1 field');
     expect(host.textContent).toContain('1 unresolved question');
   });
@@ -121,7 +121,7 @@ describe('AI side panel workflow', () => {
     expect(button('Autofill').disabled).toBe(false);
     await act(async () => button('Autofill').click());
     expect(mocks.plan).toHaveBeenCalledOnce();
-    expect(mocks.plan.mock.calls[0][0]).toMatchObject({ profile: emptyProfile(), allowCloud: false, draftsAllowed: true });
+    expect(mocks.plan.mock.calls[0][0]).toMatchObject({ profile: emptyProfile(), allowCloud: true, draftsAllowed: true });
     expect(mocks.plan.mock.calls[0][0]).not.toHaveProperty('resumeText');
     expect(mocks.plan.mock.calls[0][0].fields).toHaveLength(2);
     expect(host.querySelectorAll('.answer-row')).toHaveLength(2);
@@ -170,7 +170,7 @@ describe('AI side panel workflow', () => {
 
   it('checks the backend connection without scanning or sharing the application', async () => {
     mocks.connection.mockRejectedValueOnce(new Error('API unavailable'));
-    await act(async () => button('Check AI Connection').click());
+    await act(async () => button('Check API Connection').click());
     expect(host.textContent).toContain('API unavailable');
     expect(mocks.message).not.toHaveBeenCalled();
   });
