@@ -99,8 +99,10 @@ A document request can supply a text `template` as reference, an owned DOCX
 `file_id`, or explicitly editable `paragraphs` with `id`, `text`, and
 `editable`. Add an owned `resume_file_id` to include its full extracted text in either draft workflow. Pass `draft_revision` when using an external editor snapshot.
 Generated LaTeX uses the trusted backend layout. DOCX generation returns
-paragraph edits and their source revision. The editor applies those edits
-and renders PDF or DOCX in the separate document integration.
+paragraph edits as `{id, before, after}` and their source revision. The editor
+applies the patch only to a matching revision and renders PDF or DOCX in the
+separate document integration. Keep the original snapshot until applying the
+latest proposal. A follow-up patch is cumulative against that snapshot.
 
 Each application question needs an `id`, `label`, and `kind`. Supported kinds
 are `text`, `email`, `phone`, `number`, `date`, `choice`, `multi_choice`,
