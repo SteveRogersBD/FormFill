@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { applyDocumentEdits, documentTargets, type ResumeDocument, type ResumeTextEdit, type ResumeTextTarget } from './resumeDocument';
-import { reviseWorkflow, startWorkflow, workflowJob, type WorkflowJob, type WorkflowSession } from './workflowApi';
+import { continueWorkflow, startWorkflow, workflowJob, type WorkflowJob, type WorkflowSession } from './workflowApi';
 
 const tailoringSchema = z.object({
   explanation: z.string().max(4000),
@@ -26,12 +26,11 @@ export async function tailorOfficeResume(targets: { id: string; text: string; ed
   const context = JSON.stringify([options.kind, input.job, targets]);
   const previous = options.conversation?.context === context ? options.conversation.session : undefined;
   const command = instruction.trim() || 'Tailor the wording and emphasis to this job using the available evidence.';
-  const session = previous
-    ? await reviseWorkflow(previous, command, options.uid)
-    : await startWorkflow<WordDraft>(options.kind === 'cover-letter' ? 'cover-letters/draft' : 'resumes/tailor', {
+  const session = await continueWorkflow(previous, command, () =>
+    startWorkflow<WordDraft>(options.kind === 'cover-letter' ? 'cover-letters/draft' : 'resumes/tailor', {
       ...input, instruction: command, ...(options.kind === 'cover-letter' ? {} : { format: 'docx' }),
-    }, options.uid);
-  const sourceRevision = previous?.result.source_revision ?? options.revision;
+    }, options.uid), options.uid);
+  const sourceRevision = session.session_id === previous?.session_id ? previous.result.source_revision : options.revision;
   if (sourceRevision && session.result.source_revision !== sourceRevision) throw new Error('The editor draft changed. Generate a fresh proposal.');
   const proposal = tailoringSchema.parse({ explanation: session.result.notes.join(' ').slice(0, 4000), edits: session.result.edits });
   return { ...proposal, conversation: { context, session } };
