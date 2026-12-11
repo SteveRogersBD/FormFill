@@ -45,7 +45,7 @@ it('opens an editable template despite a failed library request and runs AI only
   mocks.library.mockImplementationOnce(() => new Promise((_resolve, reject) => { failLibrary = reject; }))
     .mockResolvedValueOnce({ versions: [], defaultId: '' });
   mocks.session.mockResolvedValue({ id: 'fresh', kind: 'cover-letter', revision: 'revision', name: 'Cover letter' });
-  mocks.profile.mockResolvedValue(emptyProfile());
+  mocks.profile.mockResolvedValue({ ...emptyProfile(), preferredName: 'Preferred' });
   mocks.request.mockResolvedValue({ revision: 'revision', targets: [{ id: 'p0', text: 'Original wording' }] });
   mocks.tailor.mockImplementationOnce(() => new Promise((resolve) => { finishAi = resolve; }));
   const host = document.createElement('div');
@@ -54,6 +54,7 @@ it('opens an editable template despite a failed library request and runs AI only
     await act(async () => root.render(<OfficeResumeEditor uid="test-user" kind="cover-letter" />));
     expect(host.querySelector('[data-testid="docx-editor"]')?.getAttribute('aria-disabled')).toBe('false');
     expect(mocks.session).toHaveBeenCalledWith('sessions', expect.objectContaining({ kind: 'cover-letter', useTemplate: true }));
+    expect(mocks.session.mock.calls[0][1]).not.toHaveProperty('profile');
     expect(mocks.tailor).not.toHaveBeenCalled();
     expect(sendMessage).not.toHaveBeenCalled();
     expect(host.querySelectorAll('textarea')).toHaveLength(1);
