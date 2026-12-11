@@ -40,7 +40,7 @@ export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'r
   const [confirmation, setConfirmation] = useState(''); const answer = useRef<((accepted: boolean) => void) | null>(null);
   const editorRef = useRef<OfficeDocumentHandle>(null); const active = useRef(false); const mounted = useRef(true);
   const contextId = new URLSearchParams(location.search).get('context');
-  const aiConversation = useRef<WordConversation>();
+  const aiConversation = useRef<{ editorId: string; value: WordConversation }>();
   const storageKey = `applyAiResumeDraft:${isLetter ? 'cover-letter' : 'office'}:${uid}:${contextId ?? 'library'}`;
   const dirty = contentDirty || name !== baselineName;
   const selected = library.versions.find((version) => version.id === selectedId);
@@ -192,8 +192,8 @@ export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'r
     if (!allowCloud) return;
     const [source, currentJob] = await Promise.all([snapshot(), context ? readApplicationJob(context.tabId, context.url) : job]);
     setJob(currentJob);
-    const result = await tailorOfficeResume(source.targets, currentJob, instruction, { uid, revision: source.revision, conversation: aiConversation.current });
-    aiConversation.current = result.conversation;
+    const result = await tailorOfficeResume(source.targets, currentJob, instruction, { uid, revision: source.revision, conversation: aiConversation.current?.editorId === session?.id ? aiConversation.current?.value : undefined });
+    if (session) aiConversation.current = { editorId: session.id, value: result.conversation };
     setProposal({ ...result, sourceText: JSON.stringify(source.targets) }); diagnostic('office_ai_proposed', { edits: result.edits.length });
   });
 
@@ -209,8 +209,8 @@ export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'r
       ]);
       if (!mounted.current || current.current.session?.id !== session.id) return;
       setJob(currentJob);
-      const result = await tailorOfficeResume(source.targets, currentJob, instruction.trim(), { kind: 'cover-letter', uid, revision: source.revision, conversation: aiConversation.current });
-      aiConversation.current = result.conversation;
+      const result = await tailorOfficeResume(source.targets, currentJob, instruction.trim(), { kind: 'cover-letter', uid, revision: source.revision, conversation: aiConversation.current?.editorId === session.id ? aiConversation.current.value : undefined });
+      aiConversation.current = { editorId: session.id, value: result.conversation };
       if (mounted.current && current.current.session?.id === session.id) {
         setProposal({ ...result, sourceText: JSON.stringify(source.targets) });
       }
