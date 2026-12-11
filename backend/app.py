@@ -1,3 +1,6 @@
+from flask import Flask, current_app, jsonify, request
+from werkzeug.exceptions import HTTPException
+
 from applyai_api.config import configure
 from applyai_api.controllers.applications import controller as application_controller
 from applyai_api.controllers.auth import controller as auth_controller
@@ -12,8 +15,6 @@ from applyai_api.controllers.workflow_sessions import (
     controller as workflow_sessions_controller,
 )
 from applyai_api.db.client import SupabaseError, close_supabase
-from flask import Flask, current_app, jsonify, request
-from werkzeug.exceptions import HTTPException
 
 AUTH_MESSAGES = {
     "email_not_confirmed": (403, "Confirm your email before signing in."),
