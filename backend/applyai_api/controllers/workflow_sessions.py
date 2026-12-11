@@ -2,8 +2,8 @@ from flask import Blueprint, g, jsonify
 
 from ..db import workflows
 from ..errors import APIError
-from ..graphs.contracts import EditTurn
-from ..graphs.sessions import public_session, run_turn
+from ..graphs.contracts import EditTurn, Revision
+from ..graphs.sessions import public_session, run_turn, unlocked
 from .workflow_inputs import authenticate, session_id, validated
 
 controller = Blueprint("workflow_sessions", __name__, url_prefix="/api/workflow-sessions")
@@ -41,8 +41,6 @@ def discard(identifier: str):
 
 @controller.post("/<identifier>/undo")
 def undo(identifier: str):
-    from ..graphs.contracts import Revision
-
     command = validated(Revision)
     session = workflows.get_session(session_id(identifier), g.access_token)
     previous = session["previous_result"]
@@ -57,7 +55,7 @@ def undo(identifier: str):
             "last_request": None,
             "revision": session["revision"] + 1,
         },
-        conditions={"active_request": "is.null"},
+        conditions=unlocked(),
     )
     if not updated:
         raise APIError(409, "This draft changed before undo could be saved.")
