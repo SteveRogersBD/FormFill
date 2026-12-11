@@ -7,7 +7,7 @@ import { resumePdfName, type ResumePdf } from './resumePdf';
 import { documentFromProfile, documentFromText, resumeDocumentSchema, type ResumeDocument, type ResumeTextTarget } from './resumeDocument';
 import type { ResumeDocumentHandle } from './ResumeDocumentEditor';
 import { bytesToBase64 } from './binary';
-import { tailorResume, type ResumeProposal } from './resumeTailoring';
+import { tailorResume, type ResumeProposal, type WordConversation } from './resumeTailoring';
 import { diagnostic } from './diagnostics';
 import { readApplicationJob } from './applicationPage';
 
@@ -21,6 +21,7 @@ export function useResumeEditor(uid: string) {
   const [context, setContext] = useState<ResumeEditorContext | null>(null);
   const [job, setJob] = useState({ company: '', role: '', description: '' });
   const [instruction, setInstruction] = useState('');
+  const aiConversation = useRef<WordConversation>();
   const [allowCloud, setAllowCloud] = useState(false);
   const [proposal, setProposal] = useState<ResumeProposal | null>(null);
   const [selection, setSelection] = useState<ResumeTextTarget[]>([]);
@@ -158,7 +159,9 @@ export function useResumeEditor(uid: string) {
     try {
       const currentJob = context ? await readApplicationJob(context.tabId, context.url) : job;
       setJob(currentJob);
-      setProposal(await tailorResume(document, currentJob, instruction, aiScope === 'selection' ? selection : undefined));
+      const result = await tailorResume(document, currentJob, instruction, aiScope === 'selection' ? selection : undefined, aiConversation.current);
+      aiConversation.current = result.conversation;
+      setProposal(result);
     }
     catch (reason) { setError(reason instanceof Error ? reason.message : 'AI could not edit this resume. Your draft is unchanged.'); }
     finally { setBusy(''); }
