@@ -5,7 +5,7 @@ import { starterCoverLetterDocument } from './coverLetter';
 import { loadResumeLibrary, loadResumeDocument, setDefaultResume, type ResumeLibrary, type ResumeVersion } from './resumeVersions';
 import { loadResumeContext, attachApplicationResume, type ResumeEditorContext } from './resumeWorkspace';
 import { documentFromProfile, documentFromText, type ResumeTextEdit } from './resumeDocument';
-import { tailorOfficeResume } from './resumeTailoring';
+import { tailorOfficeResume, type WordConversation } from './resumeTailoring';
 import { loadCoverLetterLibrary, officeRequest, officeSession, type OfficeDocumentKind, type OfficeSession, type OfficeSnapshot } from './officeApi';
 import type { OfficeDocumentHandle } from './OfficeDocumentEditor';
 import { bytesToBase64 } from './binary';
@@ -40,6 +40,7 @@ export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'r
   const [confirmation, setConfirmation] = useState(''); const answer = useRef<((accepted: boolean) => void) | null>(null);
   const editorRef = useRef<OfficeDocumentHandle>(null); const active = useRef(false); const mounted = useRef(true);
   const contextId = new URLSearchParams(location.search).get('context');
+  const aiConversation = useRef<WordConversation>();
   const storageKey = `applyAiResumeDraft:${isLetter ? 'cover-letter' : 'office'}:${uid}:${contextId ?? 'library'}`;
   const dirty = contentDirty || name !== baselineName;
   const selected = library.versions.find((version) => version.id === selectedId);
@@ -191,7 +192,8 @@ export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'r
     if (!allowCloud) return;
     const [source, currentJob] = await Promise.all([snapshot(), context ? readApplicationJob(context.tabId, context.url) : job]);
     setJob(currentJob);
-    const result = await tailorOfficeResume(source.targets, currentJob, instruction);
+    const result = await tailorOfficeResume(source.targets, currentJob, instruction, { uid, revision: source.revision, conversation: aiConversation.current });
+    aiConversation.current = result.conversation;
     setProposal({ ...result, sourceText: JSON.stringify(source.targets) }); diagnostic('office_ai_proposed', { edits: result.edits.length });
   });
 
@@ -202,12 +204,13 @@ export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'r
     setError('');
     setProposal(null);
     try {
-      const [source, profile, currentJob] = await Promise.all([
-        snapshot(), loadProfile(uid), context ? readApplicationJob(context.tabId, context.url) : job,
+      const [source, currentJob] = await Promise.all([
+        snapshot(), context ? readApplicationJob(context.tabId, context.url) : job,
       ]);
       if (!mounted.current || current.current.session?.id !== session.id) return;
       setJob(currentJob);
-      const result = await tailorOfficeResume(source.targets, currentJob, instruction.trim(), profile ?? emptyProfile());
+      const result = await tailorOfficeResume(source.targets, currentJob, instruction.trim(), { kind: 'cover-letter', uid, revision: source.revision, conversation: aiConversation.current });
+      aiConversation.current = result.conversation;
       if (mounted.current && current.current.session?.id === session.id) {
         setProposal({ ...result, sourceText: JSON.stringify(source.targets) });
       }
