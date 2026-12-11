@@ -88,3 +88,7 @@ class ApplicationChat(Contract):
     request_id: UUID = Field(default_factory=uuid4)
     expected_revision: int = Field(ge=1)
     instruction: Instruction = Field(min_length=1)
+
+
+class Revision(Contract):
+    expected_revision: int = Field(ge=1)
