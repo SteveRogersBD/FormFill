@@ -14,8 +14,15 @@ FILE_ERRORS = (BadZipFile, KeyError, OpcError, XMLSyntaxError, ValueError, OSErr
 MAX_SOURCE_TEXT = 45_000
 MAX_DOCX_UNPACKED_BYTES = 40 * 1024 * 1024
 TEX_ESCAPES = {
-    "\\": r"\textbackslash{}", "{": r"\{", "}": r"\}", "$": r"\$", "&": r"\&",
-    "#": r"\#", "%": r"\%", "_": r"\_", "~": r"\textasciitilde{}",
+    "\\": r"\textbackslash{}",
+    "{": r"\{",
+    "}": r"\}",
+    "$": r"\$",
+    "&": r"\&",
+    "#": r"\#",
+    "%": r"\%",
+    "_": r"\_",
+    "~": r"\textasciitilde{}",
     "^": r"\textasciicircum{}",
 }
 
@@ -23,13 +30,18 @@ TEX_ESCAPES = {
 def docx_paragraphs(data: bytes) -> list[dict]:
     try:
         with ZipFile(BytesIO(data)) as archive:
-            if sum(item.file_size for item in archive.infolist()) > MAX_DOCX_UNPACKED_BYTES:
+            if (
+                sum(item.file_size for item in archive.infolist())
+                > MAX_DOCX_UNPACKED_BYTES
+            ):
                 raise APIError(413, "The expanded Word file is too large.")
         document = Document(BytesIO(data))
         paragraphs = []
         for index, paragraph in enumerate(document.paragraphs):
             if paragraph.text.strip():
-                paragraphs.append({"id": f"p{index}", "text": paragraph.text, "editable": True})
+                paragraphs.append(
+                    {"id": f"p{index}", "text": paragraph.text, "editable": True}
+                )
         return paragraphs
     except APIError:
         raise
@@ -47,7 +59,10 @@ def extract_text(data: bytes, suffix: str) -> str:
             text = "\n".join(pages)
         else:
             with ZipFile(BytesIO(data)) as archive:
-                if sum(item.file_size for item in archive.infolist()) > MAX_DOCX_UNPACKED_BYTES:
+                if (
+                    sum(item.file_size for item in archive.infolist())
+                    > MAX_DOCX_UNPACKED_BYTES
+                ):
                     raise APIError(413, "The expanded Word file is too large.")
             document = Document(BytesIO(data))
             blocks = []
@@ -63,9 +78,13 @@ def extract_text(data: bytes, suffix: str) -> str:
     except (*FILE_ERRORS, PyPdfError):
         raise APIError(422, "The resume file could not be read.") from None
     if not text.strip():
-        raise APIError(422, "The resume has no selectable text. Upload a text-based copy.")
+        raise APIError(
+            422, "The resume has no selectable text. Upload a text-based copy."
+        )
     if len(text) > MAX_SOURCE_TEXT:
-        raise APIError(413, "The extracted resume text is too long. Use a smaller document.")
+        raise APIError(
+            413, "The extracted resume text is too long. Use a smaller document."
+        )
     return text.strip()
 
 
@@ -77,14 +96,27 @@ def render_latex(template: str, fields: list[dict], contact: dict) -> str:
     sections = []
     for field in fields:
         if field["text"]:
-            lines = [latex_text(line) for line in field["text"].splitlines() if line.strip()]
+            lines = [
+                latex_text(line) for line in field["text"].splitlines() if line.strip()
+            ]
             formatted = r"\par" + "\n"
-            sections.append(r"\section{" + latex_text(field["id"].title()) + "}\n"
-                            + formatted.join(lines))
+            sections.append(
+                r"\section{"
+                + latex_text(field["id"].title())
+                + "}\n"
+                + formatted.join(lines)
+            )
     name = latex_text(str(contact.get("fullName") or ""))
     contact_line = r" \quad ".join(
-        latex_text(str(contact[key])) for key in ("city", "state", "email", "phone", "portfolio")
+        latex_text(str(contact[key]))
+        for key in ("city", "state", "email", "phone", "portfolio")
         if contact.get(key)
     )
-    replacements = {"NAME": name, "CONTACT": contact_line, "SECTIONS": "\n".join(sections)}
-    return re.sub(r"%%(NAME|CONTACT|SECTIONS)%%", lambda m: replacements[m[1]], template)
+    replacements = {
+        "NAME": name,
+        "CONTACT": contact_line,
+        "SECTIONS": "\n".join(sections),
+    }
+    return re.sub(
+        r"%%(NAME|CONTACT|SECTIONS)%%", lambda m: replacements[m[1]], template
+    )
