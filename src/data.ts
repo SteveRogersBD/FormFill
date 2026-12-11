@@ -1,16 +1,7 @@
-import { getFirebaseServices } from './firebase';
+import { apiRequest } from './auth';
 import { resumeProfileSchema, type ResumeProfile } from './profile';
 import { preferencesSchema, type Preferences } from './preferences';
-import { z } from 'zod';
 import { bytesToBase64 } from './binary';
-
-const applicationSchema = z.object({
-  company: z.string().max(200),
-  role: z.string().max(300),
-  url: z.string().url(),
-  status: z.enum(['submitted', 'in_progress', 'interview', 'rejected', 'offer']),
-  createdAt: z.number().optional(),
-});
 
 export interface ApplicationRecord {
   id: string;
@@ -21,119 +12,84 @@ export interface ApplicationRecord {
   createdAt?: number;
 }
 
+type ProfileRow = { data: Record<string, unknown>; updated_at: string | null };
+
 export async function uploadResumePdf(file: File, uid: string) {
-  if (!file.size || file.size > 10 * 1024 * 1024 || file.type !== 'application/pdf') throw new Error('Choose a nonempty PDF up to 10 MB.');
-  const { storage } = await getFirebaseServices();
-  const { ref, uploadBytes } = await import('firebase/storage');
-  const safeName = file.name.replace(/[^\w.-]/g, '_');
-  const path = `resumes/${uid}/${crypto.randomUUID()}-${safeName}`;
-  const newResume = ref(storage, path);
-  try { await uploadBytes(newResume, file, { contentType: 'application/pdf' }); }
-  catch (reason) {
-    const code = reason && typeof reason === 'object' && 'code' in reason ? String(reason.code) : '';
-    const response = reason && typeof reason === 'object' && 'serverResponse' in reason ? String(reason.serverResponse) : '';
-    if (code === 'storage/bucket-not-found' || code === 'storage/no-default-bucket' || (code === 'storage/unknown' && /"code"\s*:\s*404/.test(response))) {
-      throw new Error('The resume PDF was not uploaded because the Firebase Storage bucket is unavailable. Complete Storage setup for this project, or choose Save profile only to save your reviewed fields without a PDF.', { cause: reason });
-    }
-    if (code === 'storage/unauthorized') throw new Error('Firebase denied the PDF upload. Check Storage rules and App Check for this project, or choose Save profile only. Your imported details are still available.', { cause: reason });
-    if (code === 'storage/retry-limit-exceeded') throw new Error('The resume upload timed out. Check network access and Storage setup, or choose Save profile only. Your imported details are still available.', { cause: reason });
-    throw reason;
-  }
-  return path;
+  if (!file.size || file.size > 10 * 1024 * 1024 || !/\.pdf$/i.test(file.name)) throw new Error('Choose a nonempty PDF up to 10 MB.');
+  const upload = await apiRequest<{ id: string; upload_url: string; content_type: string }>('files/upload-url', 'POST', { filename: file.name }, uid);
+  const response = await fetch(upload.upload_url, {
+    method: 'PUT', body: file, headers: { 'Content-Type': upload.content_type }, signal: AbortSignal.timeout(60_000),
+  });
+  if (!response.ok) throw new Error('Could not upload the PDF. You can still save your reviewed profile without the file.');
+  return upload.id;
 }
 
 export async function saveResume(file: File, profile: ResumeProfile, uid: string) {
-  const { preserveUploadedResume } = await import('./resumeVersions');
-  await preserveUploadedResume(uid, await loadProfile(uid) ?? profile);
-  resumeProfileSchema.parse(profile);
-  const { storage } = await getFirebaseServices();
-  const { deleteObject, ref } = await import('firebase/storage');
-  const path = await uploadResumePdf(file, uid);
-  const savedProfile = resumeProfileSchema.parse({ ...profile, resumePath: path, updatedAt: Date.now() });
-  try {
-    await preserveUploadedResume(uid, savedProfile, { updateProfile: true, makeDefault: true });
-  } catch (error) {
-    await deleteObject(ref(storage, path)).catch(() => undefined);
-    throw error;
-  }
-  return savedProfile;
+  const { saveResumeVersion } = await import('./resumeVersions');
+  const version = await saveResumeVersion(uid, { name: 'Uploaded resume', profile, file, makeDefault: true });
+  return saveProfile(version.profile, uid);
 }
 
 export async function saveProfile(profile: ResumeProfile, uid: string) {
-  const { db } = await getFirebaseServices();
-  const { doc, setDoc } = await import('firebase/firestore');
-  const savedProfile = resumeProfileSchema.parse({ ...profile, updatedAt: Date.now() });
-  await setDoc(doc(db, 'users', uid, 'profile', 'current'), savedProfile);
-  return savedProfile;
+  const saved = resumeProfileSchema.parse({ ...profile, updatedAt: Date.now() });
+  await apiRequest('users/me', 'PATCH', saved, uid);
+  return saved;
 }
 
 export async function loadProfile(uid: string): Promise<ResumeProfile | null> {
-  const { db } = await getFirebaseServices();
-  const { doc, getDoc } = await import('firebase/firestore');
-  const snapshot = await getDoc(doc(db, 'users', uid, 'profile', 'current'));
-  return snapshot.exists() ? resumeProfileSchema.parse(snapshot.data()) : null;
+  const { data, updated_at } = await apiRequest<ProfileRow>('users/me', 'GET', undefined, uid);
+  const { preferences: _preferences, ...profile } = data;
+  return updated_at && Object.keys(profile).length ? resumeProfileSchema.parse(profile) : null;
+}
+
+export function resumeFileId(path: string): string {
+  return path.split('/').pop() ?? '';
 }
 
 export async function getResumeUrl(path: string) {
-  const { storage } = await getFirebaseServices();
-  const { getDownloadURL, ref } = await import('firebase/storage');
-  return getDownloadURL(ref(storage, path));
+  const { download_url } = await apiRequest<{ download_url: string }>(`files/${encodeURIComponent(resumeFileId(path))}/download-url`);
+  return download_url;
 }
 
-// Download in the extension, which has Storage host permission. A content script's
-// fetch runs under the application site's cross-origin restrictions.
 export async function getResumeAttachment(path: string) {
-  const response = await fetch(await getResumeUrl(path));
+  const response = await fetch(await getResumeUrl(path), { signal: AbortSignal.timeout(60_000) });
   if (!response.ok) throw new Error('Could not download your saved resume. Open your profile and check the saved PDF.');
   const bytes = new Uint8Array(await response.arrayBuffer());
   if (!bytes.length || bytes.length > 10 * 1024 * 1024) throw new Error('The saved resume is empty or exceeds 10 MB.');
-  return { data: bytesToBase64(bytes), name: path.split('/').pop() || 'resume.pdf' };
+  return { data: bytesToBase64(bytes), name: resumeFileId(path).replace(/^[a-f0-9]{32}_/, '') || 'resume.pdf' };
 }
 
 export async function loadPreferences(uid: string): Promise<Preferences | null> {
-  const { db } = await getFirebaseServices();
-  const { doc, getDoc } = await import('firebase/firestore');
-  const snapshot = await getDoc(doc(db, 'users', uid, 'preferences', 'current'));
-  return snapshot.exists() ? preferencesSchema.parse(snapshot.data()) : null;
+  const { data } = await apiRequest<ProfileRow>('users/me', 'GET', undefined, uid);
+  return data.preferences ? preferencesSchema.parse(data.preferences) : null;
 }
 
 export async function savePreferences(preferences: Preferences, uid: string) {
-  const { db } = await getFirebaseServices();
-  const { doc, setDoc } = await import('firebase/firestore');
-  const savedPreferences = preferencesSchema.parse({ ...preferences, updatedAt: Date.now() });
-  try {
-    await setDoc(doc(db, 'users', uid, 'preferences', 'current'), savedPreferences);
-  } catch (reason) {
-    if (reason && typeof reason === 'object' && 'code' in reason && reason.code === 'permission-denied') {
-      throw new Error('Your Equal Employment answers were not saved because Firebase denied the write. Update the Firestore rules for this app, then retry.', { cause: reason });
-    }
-    throw reason;
-  }
-  return savedPreferences;
+  const saved = preferencesSchema.parse({ ...preferences, updatedAt: Date.now() });
+  await apiRequest('users/me', 'PATCH', { preferences: saved }, uid);
+  return saved;
 }
 
 export async function listApplications(uid: string): Promise<ApplicationRecord[]> {
-  const { db } = await getFirebaseServices();
-  const { collection, getDocs, orderBy, query } = await import('firebase/firestore');
-  const records = await getDocs(query(collection(db, 'users', uid, 'applications'), orderBy('createdAt', 'desc')));
-  return records.docs.map((record) => ({ id: record.id, ...applicationSchema.parse(record.data()) }));
+  type Row = Omit<ApplicationRecord, 'createdAt'> & { created_at: string };
+  const records: ApplicationRecord[] = [];
+  let offset: number | null = 0;
+  while (offset !== null) {
+    const page: { applications: Row[]; next_offset: number | null } = await apiRequest(`applications?offset=${offset}`, 'GET', undefined, uid);
+    records.push(...page.applications.map(({ created_at, ...record }) => ({ ...record, createdAt: Date.parse(created_at) })));
+    offset = page.next_offset;
+  }
+  return records;
 }
 
 export async function saveApplication(uid: string, input: Omit<ApplicationRecord, 'id' | 'createdAt'>) {
-  const { db } = await getFirebaseServices();
-  const { addDoc, collection, serverTimestamp } = await import('firebase/firestore');
-  await addDoc(collection(db, 'users', uid, 'applications'), { ...input, createdAt: Date.now(), serverCreatedAt: serverTimestamp() });
+  await apiRequest('applications', 'POST', input, uid);
 }
 
 export async function updateApplication(uid: string, id: string, status: ApplicationRecord['status']) {
-  const { db } = await getFirebaseServices();
-  const { doc, updateDoc } = await import('firebase/firestore');
-  await updateDoc(doc(db, 'users', uid, 'applications', id), { status });
+  await apiRequest(`applications/${encodeURIComponent(id)}`, 'PATCH', { status }, uid);
 }
 
 export async function deleteApplication(uid: string, id: string) {
-  const { db } = await getFirebaseServices();
-  const { deleteDoc, doc } = await import('firebase/firestore');
-  await deleteDoc(doc(db, 'users', uid, 'applications', id));
+  await apiRequest(`applications/${encodeURIComponent(id)}`, 'DELETE', undefined, uid);
 }
-
