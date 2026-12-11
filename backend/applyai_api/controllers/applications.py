@@ -22,3 +22,37 @@ def plan(identifier: str) -> dict:
     if session["workflow"] != "application":
         raise APIError(404, "Application plan not found.")
     return session
+
+
+@controller.post("/analyze")
+def analyze():
+    command = validated(AnalyzeApplication)
+    applicant = profile()
+    questions = [item.model_dump() for item in command.questions]
+    if len({item["id"] for item in questions}) != len(questions):
+        raise APIError(400, "Question IDs must be unique.")
+    for item in questions:
+        item["sensitive"] |= bool(SENSITIVE_LABEL.search(item["label"]))
+    job = command.job.model_dump()
+    scope = sha256("\n".join(job[key] for key in ("company", "role", "url")).encode()).hexdigest()
+    preferences = applicant.get("preferences")
+    preferences = preferences if isinstance(preferences, dict) else {}
+    share = command.share_sensitive and preferences.get("eeoOptIn") is True
+    allowed = {
+        label_key(item["label"]) for item in questions
+        if not item["sensitive"] or share
+    }
+    memory = applications.remembered_answers(g.access_token, scope)
+    approved = {**memory, **{label_key(k): v for k, v in command.approved_answers.items()}}
+    facts = profile_facts(applicant)
+    facts.update({
+        f"preference.{key}": value for key, value in preferences.items()
+        if key not in {"eeoOptIn", "updatedAt"} and (share or not SENSITIVE_LABEL.search(key))
+        and value not in (None, "", [], {})
+    })
+    context = {
+        "job": job, "job_scope": scope, "questions": questions, "facts": facts,
+        "approved_answers": {key: value for key, value in approved.items() if key in allowed},
+        "share_sensitive": share, "rules": prompt("application.txt"),
+    }
+    return jsonify(start("application", command, context)), 201
