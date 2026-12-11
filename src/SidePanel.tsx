@@ -634,8 +634,8 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     {optionalUnanswered.length > 0 && <details className="compact-notice" aria-label="Optional questions left blank"><summary>{optionalUnanswered.length} optional question{optionalUnanswered.length === 1 ? '' : 's'} left blank</summary><ul>{optionalUnanswered.map((field) => <li key={`${field.frameId ?? 0}-${field.id}`}><strong>{field.label}</strong><p className="field-hint">{field.reason}</p></li>)}</ul></details>}
     {!loading && !profile.updatedAt && <div className="notice info compact-notice">You can scan questions without a resume or saved profile. Add or enter your details to answer missing questions. After saving a profile, <button className="text-button" onClick={refreshProfile}>refresh the profile here</button>.</div>}
     <div className="ai-settings" hidden>
-      <p className="field-hint">AI first extracts the application questions and job description. Answers use your saved information, on-device AI, and approved cloud AI. Filling is verified and unresolved questions are marked on the application page.</p>
-      <button className="button secondary wide" disabled={busy} onClick={checkConnection}>Check AI Connection</button>
+      <p className="field-hint">OpenAI can read the application questions and job description and suggest answers using your saved information. Filling is verified and unresolved questions are marked on the application page.</p>
+      <button className="button secondary wide" disabled={busy} onClick={checkConnection}>Check API Connection</button>
       <button className="button secondary wide" disabled={busy} onClick={copyDiagnostics}>Copy diagnostic logs</button>
       <p className="field-hint">Logs contain question labels and processing events, without saved answer values, resume contents or credentials.</p>
       {diagnosticStatus && <p className="field-hint" role="status">{diagnosticStatus}</p>}
