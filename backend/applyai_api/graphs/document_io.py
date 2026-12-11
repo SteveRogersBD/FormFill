@@ -1,5 +1,6 @@
 import re
 from io import BytesIO
+from urllib.parse import quote, urlsplit
 from zipfile import BadZipFile, ZipFile
 
 from docx import Document
@@ -92,6 +93,27 @@ def latex_text(value: str) -> str:
     return "".join(TEX_ESCAPES.get(char, char) for char in value).strip()
 
 
+def contact_link(value: str, label: str, *, email: bool = False) -> str:
+    target = "mailto:" + value if email else value
+    try:
+        parsed = urlsplit(target)
+    except ValueError:
+        return latex_text(value)
+    if email:
+        eligible = bool(re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", value))
+    else:
+        eligible = (
+            parsed.scheme in {"https", "http"}
+            and bool(parsed.hostname)
+            and parsed.username is None
+        )
+    if not eligible:
+        return latex_text(value)
+    encoded = quote(target, safe=":/?&=@+._-")
+    encoded = encoded.replace("%", r"\%").replace("#", r"\#")
+    return r"\href{" + encoded + "}{" + latex_text(label) + "}"
+
+
 def render_latex(template: str, fields: list[dict], contact: dict) -> str:
     sections = []
     for field in fields:
@@ -107,11 +129,17 @@ def render_latex(template: str, fields: list[dict], contact: dict) -> str:
                 + formatted.join(lines)
             )
     name = latex_text(str(contact.get("fullName") or ""))
-    contact_line = r" \quad ".join(
-        latex_text(str(contact[key]))
-        for key in ("city", "state", "email", "phone", "portfolio")
-        if contact.get(key)
-    )
+    location = ", ".join(str(contact[key]) for key in ("city", "state") if contact.get(key))
+    contact_parts = [latex_text(location)] if location else []
+    if contact.get("email"):
+        email = str(contact["email"])
+        contact_parts.append(contact_link(email, email, email=True))
+    if contact.get("phone"):
+        contact_parts.append(latex_text(str(contact["phone"])))
+    for key, title in (("github", "GitHub"), ("linkedin", "LinkedIn"), ("portfolio", "Portfolio")):
+        if contact.get(key):
+            contact_parts.append(contact_link(str(contact[key]), title))
+    contact_line = r" \enspace $\vert$ \enspace ".join(contact_parts)
     replacements = {
         "NAME": name,
         "CONTACT": contact_line,
