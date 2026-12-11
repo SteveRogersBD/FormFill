@@ -110,3 +110,41 @@ def draft(state: State) -> dict:
         ApplicationAnswers,
     )
     return {"generated": result.answers}
+
+
+def finalize(state: State) -> dict:
+    context = state["context"]
+    by_id = {q["id"]: q for q in state["pending"]}
+    answers = dict(state["answers"])
+    choices = {}
+    duplicates = set()
+    for item in state.get("generated", []):
+        if item.field_id in choices:
+            duplicates.add(item.field_id)
+        choices[item.field_id] = item
+
+    for field_id, question in by_id.items():
+        item = choices.get(field_id)
+        reason = "The model did not provide a usable answer."
+        if item and field_id not in duplicates:
+            references = cited_facts(item.fact_ids, context["facts"])
+            key = ALIASES.get(label_key(question["label"]))
+            value = context["facts"].get(key) if key else item.value
+            if key in context["facts"]:
+                references = [key]
+            missing_preferred = key == "preferredName" and not context["facts"].get(key)
+            if item.status == "proposed" and references and not missing_preferred and fits(
+                question, value
+            ):
+                answers[field_id] = answer(question, "proposed", value, fact_ids=references)
+                continue
+            reason = item.reason[:500] or reason
+        # Preserve an earlier draft if a requested revision could not be validated.
+        if state["turn"].get("field_id") and field_id in answers:
+            return {"result": {"kind": "application_plan",
+                               "answers": [answers[q["id"]] for q in context["questions"]],
+                               "notes": [f"Revision could not be applied: {reason}"]}}
+        answers[field_id] = answer(question, "needs_input", reason=reason)
+
+    ordered = [answers[q["id"]] for q in context["questions"]]
+    return {"result": {"kind": "application_plan", "answers": ordered, "notes": []}}
