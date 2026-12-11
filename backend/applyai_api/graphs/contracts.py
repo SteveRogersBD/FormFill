@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 ShortText = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
 Instruction = Annotated[str, StringConstraints(strip_whitespace=True, max_length=4_000)]
@@ -75,7 +75,9 @@ class Question(Contract):
 class AnalyzeApplication(Start):
     job: Job
     questions: list[Question] = Field(min_length=1, max_length=100)
-    approved_answers: dict[str, JsonValue] = Field(default_factory=dict, max_length=100)
+    approved_answers: dict[ShortText, AnswerText | list[ShortText]] = Field(
+        default_factory=dict, max_length=100
+    )
     share_sensitive: bool = False
 
 
