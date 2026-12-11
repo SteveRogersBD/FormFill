@@ -47,11 +47,17 @@ def set_default(owner: str, identifier: str) -> bool:
     )
 
 
-def replace_version(owner: str, identifier: str, expected: int, entry: dict) -> dict | None:
+def replace_version(
+    owner: str, identifier: str, expected: int, entry: dict
+) -> dict | None:
     rows = private_request(
         "PATCH",
         VERSIONS,
-        params={"user_id": f"eq.{owner}", "id": f"eq.{identifier}", "revision": f"eq.{expected}"},
+        params={
+            "user_id": f"eq.{owner}",
+            "id": f"eq.{identifier}",
+            "revision": f"eq.{expected}",
+        },
         headers={"Prefer": "return=representation"},
         json={**entry, "revision": expected + 1},
     )
