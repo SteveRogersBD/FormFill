@@ -40,20 +40,19 @@ As a job seeker, I want to activate ApplyAI while a supported job application is
 As a job seeker, I want the extension to fill out the application using my saved information, so that I can avoid repetitive work.
 
 - The extension collects all questions on the current step, then answers known facts directly from my approved database profile.
-- Firebase AI Logic on-device AI handles unanswered questions next; approved Firebase cloud AI then handles only the questions still unresolved. Earlier answers remain preserved.
+- The Flask application workflow uses OpenAI to propose remaining answers and preserves existing answers.
 - Open-ended questions use relevant resume details and approved answers to draft truthful responses.
 - When an application requests a cover letter, I can paste its job description and generate a draft grounded in my reviewed profile.
 - Cover-letter drafts stay in the extension for review and editing before I choose to place one in the application field.
 - Unknown facts, work authorization, sponsorship, salary, and other sensitive or consequential answers require my confirmation unless explicitly saved by me.
 - I can review and edit every answer. The extension never submits an application automatically.
 
-### US-04 — Use hybrid AI
+### US-04 — Control what AI uses
 
-As a privacy-conscious job seeker, I want personal information processed locally whenever possible, so that I control what leaves my device.
+As a job seeker, I want to understand which information is sent for AI assistance.
 
-- The extension checks on-device model availability and displays the inference mode.
-- Supported local inference works without an AI cloud request once the required model is available; the job website itself may still require internet.
-- If local inference is unavailable or insufficient, the extension offers a cloud option and explains what information would be sent before requesting approval.
+- I can review my profile and choose whether to share voluntary demographic answers.
+- The browser keeps resume extraction local until I explicitly enable AI extraction.
 - A failed or unavailable model does not prevent deterministic autofill.
 
 ### US-05 — Track applications
@@ -80,7 +79,7 @@ As a job seeker, I want a cover-letter draft tailored to a job description, so t
 - Google Authentication, Cloud Storage for original resume PDFs, and Firestore for user profile metadata.
 - One supported ATS platform plus a controlled test form for the hackathon demo.
 - Resume parsing and editable profile dashboard, supported-page form detection, grounded autofill, review, optional cover-letter drafting, and application history.
-- Firebase AI Logic on-device and consent-based cloud inference.
+- OpenAI workflows through the Flask API.
 
 ## Out of scope for MVP
 
