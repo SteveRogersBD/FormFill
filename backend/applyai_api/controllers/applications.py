@@ -36,7 +36,9 @@ def analyze():
     if len({item["id"] for item in questions}) != len(questions):
         raise APIError(400, "Question IDs must be unique.")
     for item in questions:
-        item["sensitive"] |= bool(SENSITIVE_LABEL.search(item["label"]))
+        item["sensitive"] |= bool(
+            SENSITIVE_LABEL.search(" ".join((item["label"], item["section"])))
+        )
     job = command.job.model_dump()
     scope = (
         sha256(
