@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ApiError } from './api';
 import { apiRequest } from './auth';
 import { resumeFileId, uploadResumePdf } from './data';
 import { emptyProfile } from './profile';
