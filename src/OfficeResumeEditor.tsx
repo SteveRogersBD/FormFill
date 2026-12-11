@@ -26,10 +26,10 @@ export function OfficeResumeEditor({ uid, kind = 'resume' }: { uid: string; kind
     {editor.libraryError && <p className="field-hint" role="status">{editor.libraryError} <button type="button" className="text-button" onClick={() => void editor.refreshLibrary()}>Retry library</button></p>}
     {isLetter ? <form className="cover-letter-prompt" aria-label="Edit cover letter with AI" onSubmit={(event) => { event.preventDefault(); if (!locked) void editor.editLetterWithAi(); }}>
       <label className="form-field"><span>AI prompt (optional)</span><textarea rows={2} maxLength={3800} value={editor.instruction} onChange={(event) => editor.setInstruction(event.target.value)} placeholder="Draft the letter for this job, or ask for a specific change." /></label>
-      <button type="submit" className="button primary" disabled={locked || !editor.ready || editor.generatingLetter || !editor.instruction.trim()}>{editor.generatingLetter ? 'Preparing changes…' : 'Ask Gemini'}</button>
+      <button type="submit" className="button primary" disabled={locked || !editor.ready || editor.generatingLetter || !editor.instruction.trim()}>{editor.generatingLetter ? 'Preparing changes…' : 'Ask OpenAI'}</button>
     </form> : <details className="resume-ai-card"><summary>Tailor this resume with AI</summary>
       <label className="form-field"><span>Optional instruction</span><textarea rows={2} maxLength={3800} value={editor.instruction} disabled={locked} onChange={(event) => editor.setInstruction(event.target.value)} placeholder="Emphasize my backend projects and shorten the experience bullets." /></label>
-      <label className="cloud-consent"><input type="checkbox" checked={editor.allowCloud} disabled={locked} onChange={(event) => editor.setAllowCloud(event.target.checked)} /> Allow Gemini to review the current resume text and full JD. The document file is not sent to Gemini.</label>
+      <label className="cloud-consent"><input type="checkbox" checked={editor.allowCloud} disabled={locked} onChange={(event) => editor.setAllowCloud(event.target.checked)} /> Allow OpenAI to review the current resume text and full JD. The document file is not sent to OpenAI.</label>
       <button className="button primary" disabled={locked || !editor.ready || !editor.allowCloud} onClick={() => void editor.autoEdit()}>Auto edit for this job</button>
       <p className="field-hint">Uses the currently selected document. Review proposed text changes before applying them.</p>
     </details>}
