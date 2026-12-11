@@ -1,3 +1,4 @@
+import { ApiError } from './api';
 import { apiRequest } from './auth';
 import { canPlan, fitsControl } from './planner';
 import { questionValue, type ApplicationResult, type ApplicationSession } from './plannerModel';
@@ -9,11 +10,17 @@ type SavedPlan = { url: string; id: string };
 const keyFor = (uid: string, tab: number) => `applyAiChat:${uid}:${tab}`;
 
 export async function askAboutJob(job: WorkflowJob, instruction: string, session?: ApplicationSession) {
-  const next = session
-    ? await apiRequest<ApplicationSession>(`applications/plans/${session.session_id}/chat`, 'POST', {
-      expected_revision: session.revision, instruction, request_id: crypto.randomUUID(),
-    })
-    : await startWorkflow<ApplicationResult>('applications/chat', { job: workflowJob(job), instruction });
+  let next: ApplicationSession | undefined;
+  if (session) {
+    try {
+      next = await apiRequest<ApplicationSession>(`applications/plans/${session.session_id}/chat`, 'POST', {
+        expected_revision: session.revision, instruction, request_id: crypto.randomUUID(),
+      });
+    } catch (reason) {
+      if (!(reason instanceof ApiError) || reason.status !== 404) throw reason;
+    }
+  }
+  next ??= await startWorkflow<ApplicationResult>('applications/chat', { job: workflowJob(job), instruction });
   const answer = next.result.reply?.text?.trim();
   if (!answer) throw new Error('The job chat returned no reply. Try again.');
   return { answer, session: next };
@@ -29,7 +36,11 @@ async function livePlan(uid: string, tab: number, url: string) {
   const key = keyFor(uid, tab);
   const stored = (await chrome.storage.session.get(key))[key] as SavedPlan | undefined;
   if (stored?.url !== url || !stored.id) throw new Error('Press Autofill first to prepare this application conversation.');
-  return apiRequest<ApplicationSession>(`applications/plans/${stored.id}`, 'GET', undefined, uid);
+  try { return await apiRequest<ApplicationSession>(`applications/plans/${stored.id}`, 'GET', undefined, uid); }
+  catch (reason) {
+    if (reason instanceof ApiError && reason.status === 404) throw new Error('This application conversation expired. Press Autofill to start it again.');
+    throw reason;
+  }
 }
 
 export async function changeQuestion(uid: string, tab: number, url: string, field: DetectedField, instruction: string) {
