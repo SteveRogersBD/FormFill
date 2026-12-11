@@ -1,7 +1,7 @@
 from langgraph.graph import END, START, StateGraph
 
 from ..errors import APIError
-from .documents import document_fields, draft_document
+from .documents import document_fields, draft_document, word_edits
 from .state import State
 
 
@@ -16,6 +16,7 @@ def render(state: State) -> dict:
             "kind": "cover_letter_draft",
             "source_revision": context["draft_revision"],
             "fields": fields,
+            "edits": word_edits(context, fields) if context.get("word_snapshot") else [],
             "text": "\n\n".join(field["text"] for field in fields if field["text"]),
         }
     }
