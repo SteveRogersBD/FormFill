@@ -20,7 +20,6 @@ import {
 } from './supabase.mjs';
 
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-const VERSION_FIELDS = 'id,name,pdf_file_id,docx_file_id,job,created_at,updated_at';
 
 function required(name) {
   const value = (process.env[name] ?? '').trim();
@@ -151,19 +150,6 @@ async function versionRow(uid, identifier) {
 
 // The cover letter library uses the same shape as the extension version record.
 // Omit `document` because a saved letter has no stored editor document.
-function libraryVersion(row) {
-  const job = row.job && typeof row.job === 'object' && row.job.company && row.job.role && row.job.url ? row.job : null;
-  return {
-    id: row.id,
-    name: row.name,
-    pdfPath: row.pdf_file_id,
-    ...(row.docx_file_id ? { docxPath: row.docx_file_id } : {}),
-    createdAt: Date.parse(row.created_at),
-    updatedAt: Date.parse(row.updated_at),
-    ...(job ? { job } : {}),
-  };
-}
-
 function sourceUrl(uid, path) {
   return `${selfUrl}/api/source/${capability({ uid, path: safePath(uid, path), purpose: 'source' })}`;
 }
@@ -343,17 +329,6 @@ app.post('/api/latex/compile', async (req, res) => {
   const compiled = await compileLatex(source);
   log('latex_compiled', { bytes: compiled.length });
   res.type('application/pdf').send(compiled);
-});
-
-app.get('/api/cover-letters', async (req, res) => {
-  const rows = await select('document_versions', {
-    user_id: `eq.${req.uid}`,
-    kind: 'eq.cover_letter',
-    select: VERSION_FIELDS,
-    order: 'created_at.desc',
-    limit: 50,
-  });
-  res.json({ versions: rows.filter((row) => row.pdf_file_id).map(libraryVersion) });
 });
 
 app.get('/api/resumes/:id/text', async (req, res) => {
