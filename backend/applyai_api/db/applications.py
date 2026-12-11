@@ -37,3 +37,11 @@ def remembered_answers(token: str, scope: str) -> dict:
         params={"scope": f"eq.{scope}", "select": "question,value", "limit": 100},
     )
     return {row["question"]: row["value"] for row in rows}
+
+
+def remember_answer(token: str, scope: str, question: str, value) -> None:
+    api_request(
+        "POST", MEMORY, token=token,
+        headers={"Prefer": "resolution=merge-duplicates"},
+        json={"scope": scope, "question": question, "value": value},
+    )
