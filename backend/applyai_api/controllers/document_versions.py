@@ -92,14 +92,20 @@ def save_resume_file(identifier=None):
         "pdf_file_id": path,
     }
     if identifier is None:
-        return jsonify(documents.save_version(g.user_id, {**entry, "kind": "resume", "revision": 1})), 201
+        return jsonify(
+            documents.save_version(
+                g.user_id, {**entry, "kind": "resume", "revision": 1}
+            )
+        ), 201
     version = documents.get_version(g.access_token, session_id(identifier))
     if version is None or version["kind"] != "resume" or version.get("docx_file_id"):
         raise APIError(404, "Editable PDF version not found.")
     if command.expected_revision is None:
         raise APIError(400, "Provide the revision that was opened.")
     updated = documents.replace_version(
-        g.user_id, version["id"], command.expected_revision,
+        g.user_id,
+        version["id"],
+        command.expected_revision,
         {**entry, "updated_at": datetime.now(UTC).isoformat()},
     )
     if updated is None:
