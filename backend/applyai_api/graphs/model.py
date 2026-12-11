@@ -24,14 +24,19 @@ class ModelRun:
 
 
 def generation_input(rules: str, context: dict, turn: dict) -> list[dict]:
-    references = {key: context[key] for key in ("template", "reference") if context.get(key)}
+    references = {
+        key: context[key] for key in ("template", "reference") if context.get(key)
+    }
     facts = {key: value for key, value in context.items() if key not in references}
     messages = [{"role": "developer", "content": rules}]
     for data in (references, facts, turn):
         if data:
-            messages.append({
-                "role": "user", "content": json.dumps(data, ensure_ascii=False, sort_keys=True)
-            })
+            messages.append(
+                {
+                    "role": "user",
+                    "content": json.dumps(data, ensure_ascii=False, sort_keys=True),
+                }
+            )
     return messages
 
 
@@ -77,16 +82,24 @@ def generate(
                 store=False,
             )
     except APITimeoutError:
-        raise APIError(504, "OpenAI timed out. The previous draft is still available.") from None
+        raise APIError(
+            504, "OpenAI timed out. The previous draft is still available."
+        ) from None
     except RateLimitError:
-        raise APIError(429, "OpenAI rate or credit limits prevented generation.") from None
+        raise APIError(
+            429, "OpenAI rate or credit limits prevented generation."
+        ) from None
     except (OpenAIError, ValidationError):
-        raise APIError(502, "OpenAI could not return a valid workflow result.") from None
+        raise APIError(
+            502, "OpenAI could not return a valid workflow result."
+        ) from None
 
     try:
         record_usage(run, response)
     except (APIError, SupabaseError):
-        current_app.logger.warning("Workflow usage settlement failed; reservation retained.")
+        current_app.logger.warning(
+            "Workflow usage settlement failed; reservation retained."
+        )
     if response.status != "completed" or response.output_parsed is None:
         raise APIError(422, "OpenAI did not return a complete draft or answer.")
     return response.output_parsed
