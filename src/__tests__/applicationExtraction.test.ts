@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-vi.mock('../firebase', () => ({ getFirebaseAI: vi.fn(), getFirebaseServices: vi.fn(), firebaseAppCheckReady: true }));
+vi.mock('../api', () => ({ apiOrigin: 'https://api.example.com' }));
 import { extractApplication, needsExtraction, normalizeExtraction } from '../applicationExtraction';
 import type { ApplicationScan } from '../applicationPage';
 const raw = (id: string, label: string, type = 'text') => ({ id, label, type, required: false, options: [], selector: `[data-applyai-field="${id}"]`, context: label });
@@ -40,8 +40,7 @@ it('separates incompatible AI groups without losing the JD, controls, or other e
   expect(normalized[4]).toMatchObject({ sourceIds: ['upload'], type: 'file', label: 'Resume/CV' });
 
   const scan: ApplicationScan = { fields, url: 'https://example.com/apply', title: 'Job', platform: 'standard', company: '', role: '', captures: [{ frameId: 0, text: 'Full JD', fields }] };
-  const generate = vi.fn(async (prompt: string) => {
-    const data = JSON.parse(prompt.split('DATA:\n')[1]);
+  const generate = vi.fn(async (data: { text: string; candidates: unknown[] }) => {
     expect(data.candidates.map((candidate: any) => candidate.sourceId)).toEqual(['upload']);
     return { company: 'Example', role: 'Engineer', description: 'Full JD', fields: [{ sourceIds: ['upload'], label: 'Resume/CV', description: '', required: true }] };
   });
@@ -72,7 +71,7 @@ it('judges extraction by the whole control and skips AI when fields and JD are a
 it('runs extraction on every captured application and partitions long text without dropping controls', async () => {
   const fields = Array.from({ length: 42 }, (_, index) => raw(`input-${index}`, `Question ${index}`));
   const scan: ApplicationScan = { fields, url: 'https://example.com/apply', title: 'Job', platform: 'standard', company: '', role: '', captures: [{ frameId: 0, text: 'x'.repeat(24000), fields }] };
-  const generate = vi.fn(async (prompt: string) => { const data = JSON.parse(prompt.split('DATA:\n')[1]); expect(data.text.length).toBeLessThanOrEqual(10000); return { company: 'Example', role: 'Engineer', description: data.text, fields: data.candidates.map((candidate: any) => ({ sourceIds: [candidate.sourceId], label: candidate.label, required: false, description: '' })) }; });
+  const generate = vi.fn(async (data: { text: string; candidates: unknown[] }) => { expect(data.text.length).toBeLessThanOrEqual(10000); return { company: 'Example', role: 'Engineer', description: data.text, fields: data.candidates.map((candidate: any) => ({ sourceIds: [candidate.sourceId], label: candidate.label, required: false, description: '' })) }; });
   const result = await extractApplication(scan, true, vi.fn(), generate);
   expect(generate).toHaveBeenCalledTimes(3);
   expect(result.fields).toHaveLength(42);
