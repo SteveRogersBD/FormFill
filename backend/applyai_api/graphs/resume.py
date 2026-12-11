@@ -53,6 +53,8 @@ def validate_extraction(state: State) -> dict:
 def render(state: State) -> dict:
     context = state["context"]
     fields = document_fields(state)
+    if not any(item["editable"] and item["text"] for item in fields):
+        raise APIError(422, "The model did not return any resume text.")
     result = {
         **state["result"],
         "kind": "resume_draft",
