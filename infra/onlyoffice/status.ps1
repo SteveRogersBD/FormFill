@@ -32,4 +32,6 @@ Write-Host '[applyai-docs] Unsigned conversion correctly rejected: OK'
 $application = Invoke-RestMethod -Uri "$Url/api/health" -TimeoutSec 30
 if ($application.ready -ne $true -or $application.service -ne 'applyai-documents') { throw 'The authenticated document application is unavailable.' }
 Write-Host '[applyai-docs] Authenticated document application health: OK'
+if ($application.latex -ne $true) { throw 'The LaTeX worker is unavailable. Check the latex-worker container and the shared socket.' }
+Write-Host '[applyai-docs] LaTeX worker health: OK'
 Write-Host '[applyai-docs] Server checks passed. Use the studio to verify editing and version saving.'
