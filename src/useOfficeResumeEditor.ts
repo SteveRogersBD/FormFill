@@ -78,13 +78,11 @@ export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'r
         kind,
         name: initialName,
         useTemplate: true,
-        profile,
         document: starterCoverLetterDocument(profile),
       });
     }
-    const profile = version?.docxPath ? await loadProfile(uid) ?? emptyProfile() : version?.profile ?? await loadProfile(uid) ?? emptyProfile();
-    const document = version?.docxPath ? undefined : version ? await loadResumeDocument(version) : documentFromProfile(profile);
-    return officeSession('sessions', { name: version?.name ?? 'My resume', profile, ...(version ? { versionId: version.id } : {}), ...(document ? { document } : {}) });
+    const document = version?.docxPath ? undefined : version ? await loadResumeDocument(version) : documentFromProfile(await loadProfile(uid) ?? emptyProfile());
+    return officeSession('sessions', { name: version?.name ?? 'My resume', ...(version ? { versionId: version.id } : {}), ...(document ? { document } : {}) });
   };
   useEffect(() => {
     mounted.current = true;
@@ -92,9 +90,6 @@ export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'r
       const jobContext = contextId ? await loadResumeContext(uid, contextId) : null;
       if (!mounted.current) return;
       setContext(jobContext);
-      if (!isLetter) {
-        const profile = await loadProfile(uid) ?? emptyProfile();
-      }
       const libraryTask = refreshLibrary();
       const [saved, restored] = await Promise.all([isLetter ? null : libraryTask, chrome.storage.session.get(storageKey)]);
       const draft = restored[storageKey] as { uid?: string; sessionId?: string; selectedId?: string; name?: string; baselineRevision?: string; baselineName?: string; dirty?: boolean } | undefined;
@@ -178,9 +173,9 @@ export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'r
       let input: Record<string, unknown> = { name: title };
       if (/\.docx$/i.test(file.name)) input.data = bytesToBase64(bytes);
       else {
-        const { extractResumeText, extractProfileFromText } = await import('./resumeParser');
+        const { extractResumeText } = await import('./resumeParser');
         const text = await extractResumeText(bytes.slice().buffer);
-        input = { ...input, document: documentFromText(text), profile: extractProfileFromText(text) };
+        input.document = documentFromText(text);
       }
       if (isLetter) input = { ...input, kind, saveTemplate: true };
       const opened = await officeSession('sessions', input);
