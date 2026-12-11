@@ -5,6 +5,7 @@ create table public.workflow_sessions (
     context jsonb not null,
     result jsonb,
     previous_result jsonb,
+    previous_messages jsonb,
     messages jsonb not null default '[]'::jsonb,
     revision integer not null default 0 check (revision >= 0),
     active_request uuid,
