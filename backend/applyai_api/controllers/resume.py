@@ -16,3 +16,10 @@ def extract():
     raw, suffix = uploaded_file(command.file_id)
     context = {"mode": "extract", "source_text": extract_text(raw, suffix)}
     return jsonify(start("resume", command, context)), 201
+
+
+@controller.post("/tailor")
+def tailor():
+    command = validated(TailorResume)
+    context = draft_context("resume", command, format=command.format)
+    return jsonify(start("resume", command, context)), 201
