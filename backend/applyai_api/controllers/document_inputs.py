@@ -88,7 +88,16 @@ def draft_context(kind: str, command, *, format: str) -> dict:
         context["render_template"] = original
         context["contact"] = {
             key: applicant[key]
-            for key in ("fullName", "city", "state", "email", "phone", "github", "linkedin", "portfolio")
+            for key in (
+                "fullName",
+                "city",
+                "state",
+                "email",
+                "phone",
+                "github",
+                "linkedin",
+                "portfolio",
+            )
             if applicant.get(key)
         }
     return context
