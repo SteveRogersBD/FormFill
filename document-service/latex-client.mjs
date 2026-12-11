@@ -1,9 +1,22 @@
 import { request } from 'node:http';
 
+const socketPath = '/run/latex/compiler.sock';
+
+export function latexReady() {
+  return new Promise((resolve) => {
+    const req = request({ socketPath, path: '/health', signal: AbortSignal.timeout(1000) }, (res) => {
+      res.resume();
+      resolve(res.statusCode === 204);
+    });
+    req.on('error', () => resolve(false));
+    req.end();
+  });
+}
+
 export function compileLatex(source) {
   return new Promise((resolve, reject) => {
     const req = request({
-      socketPath: '/run/latex/compiler.sock',
+      socketPath,
       path: '/compile',
       method: 'POST',
       headers: { 'Content-Length': Buffer.byteLength(source) },
@@ -21,7 +34,13 @@ export function compileLatex(source) {
         reject(reason);
       }
     });
-    req.on('error', () => reject(Object.assign(new Error('The LaTeX compiler is unavailable. Try Recompile in a moment.'), { status: 503 })));
+    req.on('error', (reason) => {
+      const timeout = reason.code === 'ABORT_ERR';
+      const message = timeout
+        ? 'LaTeX took too long to compile. Try Recompile.'
+        : 'The LaTeX compiler is unavailable. Check that the document service and LaTeX worker are running, then try Recompile.';
+      reject(Object.assign(new Error(message), { status: timeout ? 504 : 503 }));
+    });
     req.end(source, 'utf8');
   });
 }
