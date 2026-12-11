@@ -112,3 +112,10 @@ class ApplicationRecord(Contract):
 
 class ApplicationStatus(Contract):
     status: Literal["in_progress", "submitted", "interview", "rejected", "offer"]
+
+
+class SaveDocument(Revision):
+    session_id: UUID
+    name: ShortText = Field(min_length=1, max_length=120)
+    pdf_file_id: ShortText | None = None
+    docx_file_id: ShortText | None = None
