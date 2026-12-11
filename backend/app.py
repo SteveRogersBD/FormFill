@@ -5,6 +5,7 @@ from applyai_api.config import configure
 from applyai_api.controllers.auth import controller as auth_controller
 from applyai_api.controllers.files import controller as files_controller
 from applyai_api.controllers.users import controller as users_controller
+from applyai_api.controllers.applications import controller as application_controller
 from applyai_api.db.client import SupabaseError, close_supabase
 
 AUTH_MESSAGES = {
@@ -73,6 +74,7 @@ def create_app() -> Flask:
     app.register_blueprint(auth_controller)
     app.register_blueprint(users_controller)
     app.register_blueprint(files_controller)
+    app.register_blueprint(application_controller)
     return app
 
 
