@@ -97,3 +97,16 @@ def prepare(state: State) -> dict:
         else:
             pending.append(question)
     return {"pending": pending, "answers": answers}
+
+
+def draft(state: State) -> dict:
+    context = state["context"]
+    result = generate(
+        state["run"],
+        context["rules"],
+        {"job": context["job"], "facts": context["facts"],
+         "approved_answers": context["approved_answers"]},
+        {**state["turn"], "requested_questions": state["pending"]},
+        ApplicationAnswers,
+    )
+    return {"generated": result.answers}
