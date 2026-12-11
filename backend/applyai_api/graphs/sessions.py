@@ -3,10 +3,11 @@ from datetime import UTC, datetime, timedelta
 from flask import current_app, g
 from langsmith import tracing_context
 
-from ..db import workflows
+from ..db import users, workflows
 from ..db.client import SupabaseError
 from ..errors import APIError
 from . import application, cover_letter, resume
+from .application_context import with_current_evidence
 from .model import ModelRun
 
 GRAPHS = {
@@ -85,11 +86,17 @@ def run_turn(session: dict, request_id: str, expected: int, options: dict) -> di
     condition = {"active_request": f"eq.{request_id}"}
     completed = False
     try:
+        context = leased["context"]
+        if leased["workflow"] == "application":
+            profile = users.get_profile(g.user_id, g.access_token)
+            context = with_current_evidence(
+                context, profile["data"] if profile else {}, g.access_token
+            )
         with tracing_context(enabled=False):
             state = GRAPHS[leased["workflow"]].invoke(
                 {
-                    "context": leased["context"],
-                    "turn": turn_context(leased, options),
+                    "context": context,
+                    "turn": turn_context({**leased, "context": context}, options),
                     "current": leased["result"],
                     "run": ModelRun(g.user_id, request_id, leased["workflow"]),
                 },
