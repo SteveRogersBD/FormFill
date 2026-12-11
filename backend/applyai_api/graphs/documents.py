@@ -25,12 +25,18 @@ def draft_document(state: State) -> dict:
         raise APIError(400, "That paragraph is not editable.")
     turn = {
         **state["turn"],
-        "required_field_ids": [
+        "editable_field_ids": [
             item["id"]
             for item in source["paragraphs"]
             if item["editable"] and (target is None or item["id"] == target)
         ],
     }
+    if state.get("current") and not target:
+        turn["revision_mode"] = (
+            "Return only the fields that change. Omitted fields keep their current text."
+        )
+    else:
+        turn["required_field_ids"] = turn["editable_field_ids"]
     draft = generate(state["run"], source["rules"], model_context, turn, DocumentDraft)
     return {"generated": draft.fields, "result": {"notes": draft.notes[:10]}}
 
@@ -69,7 +75,7 @@ def document_fields(state: State) -> list[dict]:
             )
         updates[field.id] = {"id": field.id, "text": field.text, "fact_ids": references}
 
-    if editable.difference(updates):
+    if (target or not state.get("current")) and editable.difference(updates):
         raise APIError(
             422, "The model omitted an editable section. The draft was preserved."
         )
