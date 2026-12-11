@@ -43,6 +43,15 @@ def draft_document(state: State) -> dict:
     return {"generated": draft.fields, "result": {"notes": draft.notes[:10]}}
 
 
+def word_edits(context: dict, fields: list[dict]) -> list[dict]:
+    original = {field["id"]: field["text"] for field in context["paragraphs"]}
+    return [
+        {"id": field["id"], "before": original[field["id"]], "after": field["text"]}
+        for field in fields
+        if field["text"] != original[field["id"]]
+    ]
+
+
 def document_fields(state: State) -> list[dict]:
     source = state["context"]
     originals = source["paragraphs"]
