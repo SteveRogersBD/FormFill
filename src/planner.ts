@@ -13,8 +13,6 @@ export interface PlannerInput {
   allowCloud: boolean;
   fixedAnswers?: Record<string, string>;
   previousAnswers?: Record<string, string>;
-  filledValues?: Record<string, string>;
-  draftsAllowed?: boolean;
   userInstruction?: string;
 }
 export interface PlanEntry {
@@ -162,4 +160,3 @@ export function savedPlan(input: PlannerInput, includeContactDetails = false): P
     };
   });
 }
-
