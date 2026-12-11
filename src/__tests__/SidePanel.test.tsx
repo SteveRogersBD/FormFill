@@ -12,7 +12,6 @@ const mocks = vi.hoisted(() => ({ profile: vi.fn(), preferences: vi.fn(), plan: 
 vi.mock('../data', () => ({ loadProfile: mocks.profile, loadPreferences: mocks.preferences, listApplications: async () => [], getResumeAttachment: vi.fn(), saveApplication: vi.fn(), updateApplication: vi.fn() }));
 vi.mock('../api', () => ({ apiOrigin: 'https://api.example.com' }));
 vi.mock('../plannerModel', () => ({ planApplication: mocks.plan, checkAIConnection: mocks.connection }));
-vi.mock('../appCheckDebug', () => ({ getAppCheckDebugDetails: mocks.debug }));
 vi.mock('../questionChat', () => ({ askAboutJob: mocks.chat, seedQuestionChat: vi.fn().mockResolvedValue(undefined) }));
 
 let root: Root;
@@ -71,7 +70,8 @@ describe('AI side panel workflow', () => {
 
   it('answers a job chat question before Autofill and keeps the job for follow-ups', async () => {
     mocks.message.mockResolvedValue(application);
-    mocks.chat.mockResolvedValue('The role matches my backend work.');
+    const session = { session_id: 'chat', revision: 1 };
+    mocks.chat.mockResolvedValue({ answer: 'The role matches my backend work.', session });
     expect(mocks.message).not.toHaveBeenCalled();
     const input = host.querySelector<HTMLTextAreaElement>('.job-chat textarea')!;
     const send = async (question: string) => {
@@ -80,9 +80,9 @@ describe('AI side panel workflow', () => {
     };
     await send('Why do you want to join?');
     expect(mocks.message).toHaveBeenCalledExactlyOnceWith(1, { type: 'APPLYAI_READ_JOB_PAGE' }, { frameId: 0 });
-    expect(mocks.chat).toHaveBeenCalledWith({ company: application.company, role: application.role, description: application.description }, expect.any(Object), 'Why do you want to join?', []);
+    expect(mocks.chat).toHaveBeenCalledWith({ company: application.company, role: application.role, description: application.description, url: application.url }, 'Why do you want to join?', undefined);
     await send('Make it shorter.');
-    expect(mocks.chat.mock.calls[1][3]).toEqual([{ question: 'Why do you want to join?', answer: 'The role matches my backend work.' }]);
+    expect(mocks.chat.mock.calls[1][2]).toEqual(session);
     expect(mocks.message).toHaveBeenCalledOnce();
     expect(mocks.plan).not.toHaveBeenCalled();
   });
@@ -104,8 +104,8 @@ describe('AI side panel workflow', () => {
     mocks.plan.mockResolvedValue({ entries: [], attempts: [], warnings: [] });
     await act(async () => root.unmount()); root = createRoot(host);
     await act(async () => root.render(<SidePanel user={{ uid: 'user' } as User} onLogout={async () => {}} />));
-    expect(button('Scan and analyze with AI').disabled).toBe(false);
-    await act(async () => button('Scan and analyze with AI').click());
+    expect(button('Autofill').disabled).toBe(false);
+    await act(async () => button('Autofill').click());
     expect(host.textContent).toContain('You can still scan and enter answers manually');
     expect(host.querySelectorAll('.answer-row')).toHaveLength(2);
     expect(mocks.plan.mock.calls[0][0].profile).toEqual(emptyProfile());
@@ -118,8 +118,8 @@ describe('AI side panel workflow', () => {
     await act(async () => root.unmount()); root = createRoot(host);
     await act(async () => root.render(<SidePanel user={{ uid: 'user' } as User} onLogout={async () => {}} />));
     expect(host.textContent).toContain('scan questions without a resume');
-    expect(button('Scan and analyze with AI').disabled).toBe(false);
-    await act(async () => button('Scan and analyze with AI').click());
+    expect(button('Autofill').disabled).toBe(false);
+    await act(async () => button('Autofill').click());
     expect(mocks.plan).toHaveBeenCalledOnce();
     expect(mocks.plan.mock.calls[0][0]).toMatchObject({ profile: emptyProfile(), allowCloud: false, draftsAllowed: true });
     expect(mocks.plan.mock.calls[0][0]).not.toHaveProperty('resumeText');
@@ -135,7 +135,7 @@ describe('AI side panel workflow', () => {
       if (message.type === 'APPLYAI_SUBMIT_APPLICATION') throw new Error('The tab navigated before replying.');
       return { ...application, fields: application.fields.map((field) => ({ ...field, currentValue: filled ? field.id === 'a' ? 'Remote' : 'No' : '' })) };
     });
-    await act(async () => button('Scan and analyze with AI').click());
+    await act(async () => button('Autofill').click());
     await act(async () => button('Fill prepared answers').click());
     await act(async () => button('Submit application').click());
     expect(host.textContent).toContain('may have reached the job site');
@@ -155,7 +155,7 @@ describe('AI side panel workflow', () => {
       if (message.type === 'APPLYAI_FILL_FIELDS') { filled = true; return { filled: 2, failed: [] }; }
       return { ...application, fields: application.fields.map((field) => ({ ...field, currentValue: filled ? field.id === 'a' ? changed ? 'Hybrid' : 'Remote' : 'No' : '' })) };
     });
-    await act(async () => button('Scan and analyze with AI').click());
+    await act(async () => button('Autofill').click());
     expect(button('Submit application').disabled).toBe(true);
     await act(async () => button('Fill prepared answers').click());
     expect(button('Submit application').disabled).toBe(false);
@@ -168,36 +168,13 @@ describe('AI side panel workflow', () => {
     expect(button('Submit application').disabled).toBe(true);
   });
 
-  it('copies the extension token and links its matching Firebase app without scanning or sending data', async () => {
-    mocks.debug.mockResolvedValue({ token: 'fixture-secret', projectId: 'fixture-project', appId: 'fixture-web-app', consoleUrl: 'https://console.firebase.google.com/project/fixture-project/appcheck/apps?selectedAppId=fixture-web-app' });
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
-    await act(async () => button('Copy App Check debug token').click());
-    expect(writeText).toHaveBeenCalledWith('fixture-secret');
-    expect(host.textContent).toContain('Debug token copied');
-    expect(host.textContent).toContain('fixture-web-app');
-    expect(host.textContent).not.toContain('fixture-secret');
-    expect(mocks.message).not.toHaveBeenCalled(); expect(mocks.plan).not.toHaveBeenCalled();
+  it('checks the backend connection without scanning or sharing the application', async () => {
+    mocks.connection.mockRejectedValueOnce(new Error('API unavailable'));
+    await act(async () => button('Check AI Connection').click());
+    expect(host.textContent).toContain('API unavailable');
+    expect(mocks.message).not.toHaveBeenCalled();
   });
 
-  it('provides manual token copying when clipboard access fails', async () => {
-    mocks.debug.mockResolvedValue({ token: 'fixture-secret', projectId: 'fixture-project', appId: 'fixture-web-app', consoleUrl: 'https://console.firebase.google.com/project/fixture-project/appcheck/apps' });
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: vi.fn().mockRejectedValue(new Error('Not allowed')) } });
-    await act(async () => button('Copy App Check debug token').click());
-    expect([...host.querySelectorAll('input')].find((input) => input.readOnly)?.value).toBe('fixture-secret');
-    expect(host.textContent).toContain('Clipboard access was unavailable');
-  });
-  it('shows Firebase connection failures without scanning or sharing the application', async () => {
-    mocks.connection.mockRejectedValue(new Error('Register this extension debug token in Firebase App Check.'));
-    expect(button('Check AI Connection').closest('[hidden]')).not.toBeNull();
-    expect(button('Copy App Check debug token').closest('[hidden]')).not.toBeNull();
-    expect(button('Copy diagnostic logs').closest('[hidden]')).not.toBeNull();
-    expect(host.querySelectorAll('input[type="checkbox"]:not([hidden] input)')).toHaveLength(1);
-    expect(host.querySelector('.show-steps')?.textContent?.trim()).toBe('Show Steps');
-    await act(async () => button('Check AI Connection').click());
-    expect(host.textContent).toContain('Register this extension debug token');
-    expect(mocks.connection).toHaveBeenCalledOnce(); expect(mocks.message).not.toHaveBeenCalled(); expect(mocks.plan).not.toHaveBeenCalled();
-  });
   it('reports frame messaging failures while retaining results from reachable frames', async () => {
     (chrome.scripting as any).executeScript = async () => [{ frameId: 0 }, { frameId: 1 }];
     mocks.plan.mockResolvedValue({ entries: [
@@ -210,14 +187,14 @@ describe('AI side panel workflow', () => {
       if (options.frameId === 1) throw new Error('Could not establish connection. Receiving end does not exist.');
       return { filled: 1, failed: [], outcomes: { name: 'verified' } };
     });
-    await act(async () => button('Scan and analyze with AI').click());
+    await act(async () => button('Autofill').click());
     await act(async () => button('Fill prepared answers').click());
     expect(host.textContent).toContain('Verified 1 field');
     expect(host.textContent).toContain('Receiving end does not exist');
     expect(host.textContent).toContain('Filled and verified');
   });
   it('fills prepared answers without requiring per-answer approval', async () => {
-    await act(async () => button('Scan and analyze with AI').click());
+    await act(async () => button('Autofill').click());
     const fillPrepared = [...host.querySelectorAll('button')].find((item) => item.textContent === 'Fill prepared answers' && !item.disabled)!;
     expect(fillPrepared.disabled).toBe(false);
     await act(async () => fillPrepared.click());
@@ -232,7 +209,7 @@ describe('AI side panel workflow', () => {
     const fields = [{ id: 'name', label: 'Full name', type: 'text', required: true, options: [], selector: '' }, { id: 'essay', label: 'Why interested?', type: 'textarea', required: true, options: [], selector: '' }];
     mocks.plan.mockResolvedValue({ entries: [{ fieldId: 'frame-0-name', value: 'Riley Example', status: 'needs_review', source: 'IN_CLOUD', evidence: ['profile.fullName'], reason: 'From supplied profile context.', requiresConfirmation: true }, { fieldId: 'frame-0-essay', value: '', status: 'needs_user', source: 'IN_CLOUD', evidence: [], reason: 'Full JD required.', requiresConfirmation: false }], attempts: ['IN_CLOUD'], warnings: [] });
     mocks.message.mockImplementation(async (_tab: number, message: { type: string }) => message.type === 'APPLYAI_SCAN_FIELDS' ? { ...application, description: '', fields } : { filled: 1, failed: [] });
-    await act(async () => button('Scan and analyze with AI').click());
+    await act(async () => button('Autofill').click());
     expect(host.textContent).toContain('Profile details are still available');
     const fillPrepared = [...host.querySelectorAll('button')].find((item) => item.textContent === 'Fill prepared answers' && !item.disabled)!;
     expect(fillPrepared.disabled).toBe(false);
@@ -241,7 +218,7 @@ describe('AI side panel workflow', () => {
   });
 
   it('does not reinject every iframe when filling an already-scanned application', async () => {
-    await act(async () => button('Scan and analyze with AI').click());
+    await act(async () => button('Autofill').click());
     const inject = vi.fn().mockRejectedValue(new Error('An unrelated iframe cannot be accessed'));
     (chrome.scripting as any).executeScript = inject;
     await act(async () => button('Fill prepared answers').click());
@@ -250,7 +227,7 @@ describe('AI side panel workflow', () => {
   });
   it('uses the saved dashboard profile without reading or staging saved PDF text', async () => {
     mocks.profile.mockResolvedValue({ ...emptyProfile(), resumePath: 'resumes/user/current.pdf', updatedAt: 2 });
-    await act(async () => button('Scan and analyze with AI').click());
+    await act(async () => button('Autofill').click());
     expect(mocks.plan).toHaveBeenCalledOnce();
     expect(mocks.plan.mock.calls[0][0]).toMatchObject({ profile: expect.objectContaining({ resumePath: 'resumes/user/current.pdf' }), job: { description: application.description } });
     expect(mocks.plan.mock.calls[0][0]).not.toHaveProperty('resumeText');
@@ -260,7 +237,7 @@ describe('AI side panel workflow', () => {
   });
 
   it('protects manual edits when rescanning matching questions on the same application', async () => {
-    await act(async () => button('Scan and analyze with AI').click());
+    await act(async () => button('Autofill').click());
     const select = host.querySelectorAll('select')[0];
     await act(async () => { select.value = 'Hybrid'; Simulate.change(select); });
     await act(async () => button('Scan and analyze again').click());
@@ -268,7 +245,7 @@ describe('AI side panel workflow', () => {
     expect(mocks.plan.mock.calls[1][0].fixedAnswers).toEqual({ 'frame-0-a': 'Hybrid' });
   });
   it('restores edited answers and context on reopen without another AI call, and can discard them', async () => {
-    await act(async () => button('Scan and analyze with AI').click());
+    await act(async () => button('Autofill').click());
     const select = host.querySelectorAll('select')[0];
     await act(async () => { select.value = 'Hybrid'; Simulate.change(select); });
     await vi.waitFor(() => expect((mocks.session.get('applyAiWorkspace:user') as any)?.values['frame-0-a']).toBe('Hybrid'));
@@ -286,7 +263,7 @@ describe('AI side panel workflow', () => {
 
   it('allows factual matching before the JD is supplied and enables drafting after context is added', async () => {
     mocks.message.mockImplementation(async (_tab: number, message: { type: string }) => message.type === 'APPLYAI_SCAN_FIELDS' ? { ...application, description: '' } : { filled: 1, failed: [] });
-    await act(async () => button('Scan and analyze with AI').click());
+    await act(async () => button('Autofill').click());
     expect(mocks.plan.mock.calls[0][0].draftsAllowed).toBe(false);
     const description = host.querySelector('textarea')!;
     const full = 'Responsibilities '.repeat(1000) + 'FINAL REQUIREMENT';
@@ -302,7 +279,7 @@ describe('AI side panel workflow', () => {
       if (message.type === 'APPLYAI_FILL_FIELDS') { mutated = true; return { filled: 2, failed: [], outcomes: { a: 'verified', b: 'verified' } }; }
       return mutated ? { ...application, fields: [...application.fields, { id: 'new', label: 'Explain your answer', type: 'textarea', required: true, options: [], selector: '' }] } : application;
     });
-    await act(async () => button('Scan and analyze with AI').click());
+    await act(async () => button('Autofill').click());
     await act(async () => button('Fill prepared answers').click());
     expect(host.textContent).toContain('Filling revealed new or changed questions');
     expect(host.textContent).toContain('Filled and verified');
@@ -311,7 +288,7 @@ describe('AI side panel workflow', () => {
   });
 
   it('fills unchanged questions when a different field disappears', async () => {
-    await act(async () => button('Scan and analyze with AI').click());
+    await act(async () => button('Autofill').click());
     mocks.message.mockImplementation(async (_tab: number, message: { type: string }) => message.type === 'APPLYAI_SCAN_FIELDS' ? { ...application, fields: application.fields.slice(1) } : { filled: 1, failed: [] });
     await act(async () => button('Fill prepared answers').click());
     const calls = mocks.message.mock.calls.filter((call) => call[1].type === 'APPLYAI_FILL_FIELDS');
@@ -320,7 +297,7 @@ describe('AI side panel workflow', () => {
     expect(host.textContent).toContain('1 answer(s) were skipped');
   });
   it('analyzes the scan, displays provenance, and preserves edits when approved cloud fallback is rerun', async () => {
-    await act(async () => button('Scan and analyze with AI').click());
+    await act(async () => button('Autofill').click());
     await vi.waitFor(() => expect(mocks.plan).toHaveBeenCalledOnce());
     expect(mocks.plan.mock.calls[0][0]).toMatchObject({ allowCloud: false, job: { company: 'Example' }, fields: [expect.objectContaining({ description: 'Choose your preferred arrangement.' }), expect.anything()] });
     expect(host.textContent).toContain('On-device AI');
@@ -337,7 +314,7 @@ describe('AI side panel workflow', () => {
   });
 
   it('fills grounded required answers automatically but leaves unknown questions for the applicant', async () => {
-    await act(async () => button('Scan and analyze with AI').click());
+    await act(async () => button('Autofill').click());
     await act(async () => button('Fill prepared answers').click());
     const calls = mocks.message.mock.calls.filter((call) => call[1].type === 'APPLYAI_FILL_FIELDS');
     expect(calls).toHaveLength(1);
