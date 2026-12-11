@@ -29,3 +29,12 @@ def reference_prompt(workflow: str) -> str:
         return value
     private_file = PROMPTS.parents[2] / "private-prompts" / f"{workflow}.txt"
     return private_file.read_text(encoding="utf-8") if private_file.is_file() else ""
+
+
+def profile_facts(profile: dict, *, document: bool = False) -> dict:
+    omit = {"streetAddress", "postalCode", "phone", "email"} if document else set()
+    return {
+        key: profile[key]
+        for key in PROFILE_FIELDS
+        if key not in omit and profile.get(key) not in (None, "", [], {})
+    }
