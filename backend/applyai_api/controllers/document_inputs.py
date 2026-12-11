@@ -34,12 +34,14 @@ def draft_context(kind: str, command, *, format: str) -> dict:
     applicant = profile()
     paragraphs = [item.model_dump() for item in command.paragraphs]
     file_revision = None
+    word_snapshot = bool(paragraphs and format == "docx")
     if not paragraphs and command.file_id and format == "docx":
         data, suffix = uploaded_file(command.file_id)
         if suffix != "docx":
             raise APIError(400, "Choose a DOCX file to edit its paragraphs.")
         paragraphs = docx_paragraphs(data)
         file_revision = sha256(data).hexdigest()
+        word_snapshot = True
         if not paragraphs:
             raise APIError(422, "The document has no editable paragraphs.")
 
@@ -75,6 +77,7 @@ def draft_context(kind: str, command, *, format: str) -> dict:
         "rules": prompt(f"{kind}.txt"),
         "paragraphs": paragraphs,
         "draft_revision": revision,
+        "word_snapshot": word_snapshot,
     }
     source_id = command.resume_file_id or (
         command.file_id if format == "latex" else None
