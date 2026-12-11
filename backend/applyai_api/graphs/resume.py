@@ -45,3 +45,18 @@ def validate_extraction(state: State) -> dict:
             "omitted_fact_count": len(state["generated"]) - len(facts),
         }
     }
+
+
+def render(state: State) -> dict:
+    context = state["context"]
+    fields = document_fields(state)
+    result = {
+        **state["result"],
+        "kind": "resume_draft",
+        "format": context["format"],
+        "source_revision": context["draft_revision"],
+        "fields": fields,
+    }
+    if context["format"] == "latex":
+        result["latex"] = render_latex(context["render_template"], fields, context["contact"])
+    return {"result": result}
