@@ -7,7 +7,9 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, StringConstraints
 
 ShortText = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
 Instruction = Annotated[str, StringConstraints(strip_whitespace=True, max_length=4_000)]
-JobDescription = Annotated[str, StringConstraints(strip_whitespace=True, max_length=35_000)]
+JobDescription = Annotated[
+    str, StringConstraints(strip_whitespace=True, max_length=35_000)
+]
 DocumentText = Annotated[str, StringConstraints(max_length=45_000)]
 AnswerText = Annotated[str, StringConstraints(max_length=20_000)]
 Workflow = Literal["resume", "cover_letter", "application"]
@@ -59,7 +61,9 @@ class Question(Contract):
     label: ShortText = Field(min_length=1)
     description: str = Field(default="", max_length=4_000)
     section: ShortText = ""
-    kind: Literal["text", "email", "phone", "number", "date", "choice", "multi_choice", "file"]
+    kind: Literal[
+        "text", "email", "phone", "number", "date", "choice", "multi_choice", "file"
+    ]
     options: list[ShortText] = Field(default_factory=list, max_length=200)
     required: bool = False
     sensitive: bool = False
@@ -101,7 +105,9 @@ class ApplicationRecord(Contract):
     company: ShortText = Field(min_length=1)
     role: ShortText = Field(min_length=1)
     url: ShortText
-    status: Literal["in_progress", "submitted", "interview", "rejected", "offer"] = "in_progress"
+    status: Literal["in_progress", "submitted", "interview", "rejected", "offer"] = (
+        "in_progress"
+    )
 
 
 class ApplicationStatus(Contract):
