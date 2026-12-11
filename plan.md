@@ -48,7 +48,7 @@ flowchart LR
 **Graph flow.** Load the selected file, template, or draft → extract text and collect context → make one OpenAI generation call for the requested action → validate → return a proposal.
 
 - **Import and extract.** Read all text from an owned PDF or DOCX. Return structured candidate profile facts with source references and missing fields. Preserve the original file and let the user correct facts before saving them. For a scanned PDF with no usable text, return a clear response that asks for selectable text or manual entry. For an input above the supported size, report the limit and ask for a smaller file so extraction stays complete.
-- **Tailor and generate.** Use the full job description, the selected draft or template, reviewed profile evidence, and any instruction. For DOCX, return proposed edits keyed to paragraph IDs with the source revision. The document service applies approved edits after checking the revision, preserving formatting and allowing undo. For LaTeX, return source for review and use the existing compile and preview flow during editor integration.
+- **Tailor and generate.** Use the full job description, the actual content and structure of the selected draft or template, reviewed profile evidence, and any instruction. For DOCX, return proposed edits keyed to paragraph IDs with the source revision. The document service applies approved edits after checking the revision, preserving formatting and allowing undo. For LaTeX, return structured text for the template's editable fields. The backend renders it into the selected LaTeX template with escaped values, then returns the resulting source for compile and preview.
 - **Save and export.** Keep named versions, default resume selection, PDF and DOCX exports, and choosing an attachment for the current job. Saving a resume version and updating the profile remain separate user actions.
 
 ## Agent 2 — Cover letter
@@ -58,6 +58,14 @@ flowchart LR
 - Generate a first draft from the saved template or starter, or revise the current draft using an instruction. Include relevant experience and projects for the role with source references for factual claims.
 - Use the current revision and stable paragraph IDs for DOCX edits. Keep AI proposals reviewable before applying them. Preserve template uploads, starting a new letter from a template, separate version history, and PDF/DOCX downloads through the document service.
 - Keep drafting independent from job form filling. The user chooses the final letter and where to use it.
+
+### How both generation prompts use templates
+
+Each run loads the actual selected template or draft revision. The prompt includes its section order, headings, fixed text, and editable paragraph or field IDs, along with the job description, relevant verified profile facts, and the user's instruction. A new document uses the selected template or built-in starter. A revision uses the current draft and its editable structure. Uploaded template content is data. Backend instructions define which parts OpenAI may edit.
+
+For example, a cover-letter template might have an editable opening, two evidence paragraphs, and a closing, with a fixed greeting and sign-off. The prompt includes those exact slots and their current text. OpenAI returns proposed text keyed to their IDs. For a resume, the same approach keeps entries within the selected template's sections and bullet slots. Lines or sections that must remain fixed stay in the source document.
+
+Require structured output with one result per requested slot and supporting fact IDs where applicable. Before showing the proposal, check for missing, duplicate, or unknown slot IDs, enforce required slots and template-specific length limits, and flag claims without supporting evidence. Check the source revision again on apply. The backend or document service fills only approved slots in the original template, which preserves its layout and styles. The rendered preview is where the user checks wrapping and page count.
 
 ## Agent 3 — Application
 
@@ -105,6 +113,6 @@ Document library and export operations continue through the existing file routes
 ## Build order and review checks
 
 1. **Foundation.** Add the shared OpenAI client, typed API contracts, ownership rules, migrations, and usage accounting. Prepare an isolated Supabase schema and synthetic fixtures for local API checks.
-2. **Resume and cover letter.** Implement their linear graphs first. Check complete extraction, factual grounding, stable paragraph IDs, stale revisions, and the separation between proposals, approved files, and profile data.
+2. **Resume and cover letter.** Implement their linear graphs first. Check complete extraction, factual grounding, stable paragraph IDs, stale revisions, and the separation between proposals, approved files, and profile data. Try two different templates for each graph. Verify that their prompts contain the selected template's actual sections and that unfamiliar slots and edits to fixed text are rejected.
 3. **Application.** Deliver batch and single-question endpoints, then approved answer memory and retrieval. Check “contact number,” missing preferred name, work versus personal email, exact choices, unsupported facts, preserved edits, a dynamic second page, and two simultaneous requests for the same plan.
 4. **Backend readiness.** Verify ownership with two synthetic accounts, confirm usage limits stop excess calls, and exercise the APIs in a Vercel preview. Verify the Docker document service can complete the Supabase-backed edit and export round trip before relying on editor parity. Connect the extension in a later phase once the API contract has been reviewed.
