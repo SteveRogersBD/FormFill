@@ -39,16 +39,17 @@ def analyze():
     for item in questions:
         item["sensitive"] |= bool(SENSITIVE_LABEL.search(item["label"]))
     job = command.job.model_dump()
-    scope = sha256(
-        "\n".join(job[key] for key in ("company", "role", "url")).encode()
-    ).hexdigest()
+    scope = (
+        sha256("\n".join(job[key] for key in ("company", "role", "url")).encode()).hexdigest()
+        if job["company"] and (job["role"] or job["url"]) else ""
+    )
     preferences = applicant.get("preferences")
     preferences = preferences if isinstance(preferences, dict) else {}
     share = command.share_sensitive and preferences.get("eeoOptIn") is True
     allowed = {
         label_key(item["label"]) for item in questions if not item["sensitive"] or share
     }
-    memory = applications.remembered_answers(g.access_token, scope)
+    memory = applications.remembered_answers(g.access_token, scope) if scope else {}
     approved = {
         **memory,
         **{label_key(k): v for k, v in command.approved_answers.items()},
@@ -121,8 +122,9 @@ def edit_answer(identifier: str, field_id: str):
         raise APIError(400, "The value does not fit the scanned field.")
     if command.remember and (
         not command.approved or command.value is None or question["sensitive"]
+        or not session["context"]["job_scope"]
     ):
-        raise APIError(400, "Remember a non-sensitive, explicitly approved answer.")
+        raise APIError(400, "Remember an approved answer on an identified job without sensitive data.")
     status = "edited" if command.value is not None else "needs_input"
     edited = answer(question, status, command.value)
     edited["approved"] = command.approved and command.value is not None
