@@ -2,7 +2,7 @@ from langgraph.graph import END, START, StateGraph
 
 from ..errors import APIError
 from .document_io import render_latex
-from .documents import document_fields, draft_document
+from .documents import document_fields, draft_document, word_edits
 from .model import generate
 from .output import ResumeFacts
 from .state import State
@@ -66,6 +66,8 @@ def render(state: State) -> dict:
         result["latex"] = render_latex(
             context["render_template"], fields, context["contact"]
         )
+    else:
+        result["edits"] = word_edits(context, fields)
     return {"result": result}
 
 
