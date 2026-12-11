@@ -27,20 +27,22 @@ def public_session(session: dict) -> dict:
     }
 
 
+def unlocked() -> dict[str, str]:
+    now = datetime.now(UTC).isoformat()
+    return {"or": f"(active_request.is.null,lease_until.lte.{now})"}
+
+
 def claim(session: dict, request_id: str, expected: int) -> dict:
     if session["revision"] != expected:
         raise APIError(409, "A newer revision is available. Reopen the current draft.")
     now = datetime.now(UTC)
-    conditions = {
-        "or": f"(active_request.is.null,lease_until.lte.{now.isoformat()})",
-    }
     claimed = workflows.change_session(
         session,
         {
             "active_request": request_id,
             "lease_until": (now + timedelta(seconds=LEASE_SECONDS)).isoformat(),
         },
-        conditions=conditions,
+        conditions=unlocked(),
     )
     if claimed is None:
         raise APIError(409, "This draft is changing. Reopen it before trying again.")
