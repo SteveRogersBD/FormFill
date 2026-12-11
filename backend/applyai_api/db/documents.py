@@ -14,7 +14,7 @@ def list_versions(token: str, kind: str, offset: int) -> list[dict]:
             "order": "created_at.desc,id.desc",
             "offset": offset,
             "limit": 25,
-            "select": "id,name,kind,revision,job,is_default,pdf_file_id,docx_file_id,created_at",
+            "select": "id,name,kind,revision,job,is_default,pdf_file_id,docx_file_id,created_at,updated_at",
         },
     )
 
@@ -45,6 +45,17 @@ def set_default(owner: str, identifier: str) -> bool:
         )
         is True
     )
+
+
+def replace_version(owner: str, identifier: str, expected: int, entry: dict) -> dict | None:
+    rows = private_request(
+        "PATCH",
+        VERSIONS,
+        params={"user_id": f"eq.{owner}", "id": f"eq.{identifier}", "revision": f"eq.{expected}"},
+        headers={"Prefer": "return=representation"},
+        json={**entry, "revision": expected + 1},
+    )
+    return rows[0] if rows else None
 
 
 def delete_version(token: str, identifier: str) -> None:
