@@ -6,13 +6,17 @@ from ..graphs.contracts import EditTurn, Revision
 from ..graphs.sessions import public_session, run_turn, unlocked
 from .workflow_inputs import authenticate, session_id, validated
 
-controller = Blueprint("workflow_sessions", __name__, url_prefix="/api/workflow-sessions")
+controller = Blueprint(
+    "workflow_sessions", __name__, url_prefix="/api/workflow-sessions"
+)
 controller.before_request(authenticate)
 
 
 @controller.get("/<identifier>")
 def read(identifier: str):
-    return jsonify(public_session(workflows.get_session(session_id(identifier), g.access_token)))
+    return jsonify(
+        public_session(workflows.get_session(session_id(identifier), g.access_token))
+    )
 
 
 @controller.post("/<identifier>/messages")
@@ -30,7 +34,9 @@ def message(identifier: str):
         "field_id": command.field_id,
         "paragraph_id": command.paragraph_id,
     }
-    return jsonify(run_turn(session, str(command.request_id), command.expected_revision, options))
+    return jsonify(
+        run_turn(session, str(command.request_id), command.expected_revision, options)
+    )
 
 
 @controller.delete("/<identifier>")
