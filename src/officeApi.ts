@@ -1,8 +1,6 @@
 import { z } from 'zod';
 import { ApiError, serviceOrigin } from './api';
 import { withAccessToken } from './auth';
-import { resumeVersionSchema, type ResumeLibrary } from './resumeVersions';
-import { emptyProfile } from './profile';
 
 export const documentServiceUrl = serviceOrigin(import.meta.env.VITE_DOCUMENT_SERVICE_URL);
 export type OfficeDocumentKind = 'resume' | 'cover-letter';
@@ -28,10 +26,4 @@ export async function officeRequest(path: string, body?: unknown, binary = false
 
 export async function officeSession(path: string, body?: unknown): Promise<OfficeSession> {
   return sessionSchema.parse(await officeRequest(path, body)) as OfficeSession;
-}
-
-export async function loadCoverLetterLibrary(): Promise<ResumeLibrary> {
-  const schema = z.object({ versions: z.array(resumeVersionSchema.omit({ profile: true }).extend({ id: z.string().uuid() })) });
-  const { versions } = schema.parse(await officeRequest('cover-letters'));
-  return { versions: versions.map((version) => ({ ...version, profile: emptyProfile() })), defaultId: '' };
 }
