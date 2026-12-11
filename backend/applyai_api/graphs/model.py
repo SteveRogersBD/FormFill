@@ -38,7 +38,10 @@ def generation_input(rules: str, context: dict, turn: dict) -> list[dict]:
                 }
             )
     messages.append(
-        {"role": "user", "content": json.dumps(turn, ensure_ascii=False, sort_keys=True)}
+        {
+            "role": "user",
+            "content": json.dumps(turn, ensure_ascii=False, sort_keys=True),
+        }
     )
     return messages
 
