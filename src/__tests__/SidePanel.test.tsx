@@ -8,7 +8,7 @@ import { emptyProfile } from '../profile';
 import { emptyPreferences } from '../preferences';
 import { SidePanel } from '../SidePanel';
 
-const mocks = vi.hoisted(() => ({ profile: vi.fn(), preferences: vi.fn(), plan: vi.fn(), connection: vi.fn(), debug: vi.fn(), message: vi.fn(), chat: vi.fn(), session: new Map<string, unknown>() }));
+const mocks = vi.hoisted(() => ({ profile: vi.fn(), preferences: vi.fn(), plan: vi.fn(), connection: vi.fn(), message: vi.fn(), chat: vi.fn(), session: new Map<string, unknown>() }));
 vi.mock('../data', () => ({ loadProfile: mocks.profile, loadPreferences: mocks.preferences, listApplications: async () => [], getResumeAttachment: vi.fn(), saveApplication: vi.fn(), updateApplication: vi.fn() }));
 vi.mock('../api', () => ({ apiOrigin: 'https://api.example.com' }));
 vi.mock('../plannerModel', () => ({ planApplication: mocks.plan, checkAIConnection: mocks.connection }));
@@ -24,15 +24,14 @@ const button = (label: string) => [...host.querySelectorAll('button')].find((ite
 
 beforeEach(async () => {
   vi.clearAllMocks();
-  vi.stubEnv('VITE_FIREBASE_APPCHECK_DEBUG', 'true');
   mocks.session.clear();
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
   mocks.profile.mockResolvedValue({ ...emptyProfile(), updatedAt: 1 });
   mocks.preferences.mockResolvedValue({ ...emptyPreferences(), requiresSponsorship: 'no' });
   mocks.plan.mockResolvedValue({ entries: [
-    { fieldId: 'frame-0-a', value: 'Remote', status: 'ready', source: 'ON_DEVICE', evidence: ['preferences.remotePreference'], reason: 'Saved arrangement.', requiresConfirmation: false },
+    { fieldId: 'frame-0-a', value: 'Remote', status: 'ready', source: 'IN_CLOUD', evidence: ['preferences.remotePreference'], reason: 'Saved arrangement.', requiresConfirmation: false },
     { fieldId: 'frame-0-b', value: 'No', status: 'ready', source: 'saved', evidence: ['preferences.requiresSponsorship'], reason: 'Saved sponsorship answer.', requiresConfirmation: true },
-  ], attempts: ['ON_DEVICE'], warnings: [] });
+  ], attempts: ['IN_CLOUD'], warnings: [] });
   mocks.message.mockImplementation(async (_tab: number, message: { type: string }) => message.type === 'APPLYAI_SCAN_FIELDS' ? application : { filled: 1, failed: [] });
   vi.stubGlobal('chrome', {
     tabs: { query: async () => [{ id: 1, url: application.url }], get: async () => ({ url: application.url }), sendMessage: mocks.message },
