@@ -37,3 +37,28 @@ def message(identifier: str):
 def discard(identifier: str):
     workflows.discard_session(session_id(identifier), g.access_token)
     return "", 204
+
+
+@controller.post("/<identifier>/undo")
+def undo(identifier: str):
+    from ..graphs.contracts import Revision
+
+    command = validated(Revision)
+    session = workflows.get_session(session_id(identifier), g.access_token)
+    previous = session["previous_result"]
+    if previous is None or session["revision"] != command.expected_revision:
+        raise APIError(409, "There is no previous draft for this revision.")
+    updated = workflows.change_session(
+        session,
+        {
+            "result": previous,
+            "previous_result": None,
+            "messages": session["messages"][:-1],
+            "last_request": None,
+            "revision": session["revision"] + 1,
+        },
+        conditions={"active_request": "is.null"},
+    )
+    if not updated:
+        raise APIError(409, "This draft changed before undo could be saved.")
+    return jsonify(public_session(updated))
