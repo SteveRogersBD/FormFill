@@ -20,7 +20,9 @@ def validated[T: BaseModel](model: type[T]) -> T:
     except ValidationError as error:
         issue = error.errors(include_input=False)[0]
         location = ".".join(str(part) for part in issue["loc"])
-        raise APIError(400, f"Invalid {location or 'request'}: {issue['msg']}") from None
+        raise APIError(
+            400, f"Invalid {location or 'request'}: {issue['msg']}"
+        ) from None
 
 
 def session_id(value: str) -> str:
