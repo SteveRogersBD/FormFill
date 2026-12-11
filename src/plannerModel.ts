@@ -6,7 +6,6 @@ import { startWorkflow, workflowJob, type WorkflowSession } from './workflowApi'
 export interface BackendAnswer { field_id: string; status: string; value: string | string[] | null; fact_ids: string[]; reason: string; }
 export interface ApplicationResult { answers: BackendAnswer[]; notes: string[]; reply?: { text: string }; }
 export type ApplicationSession = WorkflowSession<ApplicationResult>;
-type EntryCallback = (entry: PlanEntry, field: DetectedField, meta: { conflict: boolean }) => void;
 
 function answerValue(field: DetectedField, value: BackendAnswer['value']) {
   return value === null ? '' : fitsControl(field, Array.isArray(value) ? JSON.stringify(value) : value);
@@ -30,7 +29,7 @@ export async function checkAIConnection(): Promise<string> {
   return 'Connected to the ApplyAI API.';
 }
 
-export async function planApplication(input: PlannerInput, progress?: (message: string) => void, onEntry?: EntryCallback): Promise<PlannerResult> {
+export async function planApplication(input: PlannerInput, progress?: (message: string) => void): Promise<PlannerResult> {
   const fallback = savedPlan(input, true);
   const fields = input.fields.filter(canPlan);
   if (!input.allowCloud || !fields.length) return { entries: fallback, warnings: [], attempts: [] };
@@ -61,7 +60,6 @@ export async function planApplication(input: PlannerInput, progress?: (message: 
         ...saved, status: 'needs_review', source: 'IN_CLOUD', value, evidence: answer!.fact_ids,
         reason: answer!.reason || 'Suggested using your saved details and the job context.',
       } : { ...saved, reason: saved.requiresConfirmation && !input.preferences.eeoOptIn ? 'Voluntary-answer sharing is off. Complete this question yourself.' : answer?.reason || saved.reason };
-      if (entry.value) onEntry?.(entry, field, { conflict: false });
       return entry;
     });
     return { entries, warnings: session.result.notes, attempts: ['IN_CLOUD'], session };
