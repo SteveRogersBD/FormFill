@@ -46,3 +46,18 @@ def paragraph_text(paragraph: etree._Element) -> str:
         else:
             pending.extend(reversed(item))
     return "".join(text)
+
+
+def editor_targets(data: bytes) -> list[dict]:
+    targets = []
+    total = 0
+    for index, node in enumerate(main_document(data).iter(WORD + "p")):
+        text = paragraph_text(node)
+        total += len(text)
+        if index >= 2000 or total > 200_000:
+            raise APIError(413, "The Word document contains too much text.")
+        if text.strip():
+            targets.append({"id": f"p{index}", "text": text, "editable": True})
+            if len(targets) > 250 or len(text) > 8_000:
+                raise APIError(413, "The document exceeds the editable paragraph limits.")
+    return targets
