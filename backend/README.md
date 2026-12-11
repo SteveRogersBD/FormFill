@@ -65,3 +65,76 @@ directly to the returned `upload_url` with the raw file as its body and the
 returned `content_type` as its `Content-Type`. The private bucket limits files
 to 10 MiB. After the upload succeeds, the file appears in the listing. For a
 download, request a fresh signed URL and fetch the file directly from Supabase.
+
+
+## AI workflows
+
+All routes below require a Supabase access token. The first generation returns
+`session_id`, `revision`, `result`, and recent `messages`. The first request
+can include client-generated UUIDs for `session_id` and `request_id`. Reuse
+both for a network retry. A completed request can be replayed while it is the
+session's most recent result. For a new generation, use a new request ID.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| POST | `/api/resumes/extract` | Extract verified candidates from an owned `file_id`. |
+| POST | `/api/resumes/tailor` | Tailor a resume for a `job` and optional `instruction`. Default format is `latex`. |
+| POST | `/api/cover-letters/draft` | Create or revise a cover letter for a `job`. |
+| POST | `/api/applications/analyze` | Analyze a scan with `job`, `questions`, and optional approved answers. |
+| GET, DELETE | `/api/workflow-sessions/<id>` | Reopen or discard the temporary session. |
+| POST | `/api/workflow-sessions/<id>/messages` | Send an instruction to the same workflow. |
+| POST | `/api/workflow-sessions/<id>/undo` | Restore the previous draft using `expected_revision`. |
+| GET, DELETE | `/api/applications/plans/<id>` | Reopen or discard the application plan. |
+| POST | `/api/applications/plans/<id>/questions/<field_id>/answer` | Revise an individual answer. |
+| PATCH | `/api/applications/plans/<id>/questions/<field_id>` | Save a manual edit, approval, and optional job-scoped answer memory. |
+| POST | `/api/applications/plans/<id>/chat` | Ask about the job using the session context. |
+| GET, POST | `/api/applications` | List or create application history. |
+| PATCH, DELETE | `/api/applications/<id>` | Update status or remove a history entry. |
+| GET, POST | `/api/document-versions` | List a library or save a named version from a draft session. |
+| GET, DELETE | `/api/document-versions/<id>` | Reopen or remove a saved version. |
+| POST | `/api/document-versions/<id>/default` | Choose the default for that document kind. |
+
+A job object contains `company`, `role`, `description`, and optional `url`.
+A document request can supply a text `template` as reference, an owned DOCX
+`file_id`, or explicitly editable `paragraphs` with `id`, `text`, and
+`editable`. Pass `draft_revision` when using an external editor snapshot.
+Generated LaTeX uses the trusted backend layout. DOCX generation returns
+paragraph edits and their source revision. The editor applies those edits
+and renders PDF or DOCX in the separate document integration.
+
+Each application question needs an `id`, `label`, and `kind`. Supported kinds
+are `text`, `email`, `phone`, `number`, `date`, `choice`, `multi_choice`,
+and `file`. Optional fields include `description`, `section`, `options`,
+`required`, `sensitive`, `current_value`, and `max_length`.
+
+A follow-up can send just the current revision and an instruction:
+
+```json
+{
+  "expected_revision": 1,
+  "instruction": "Make the opening more direct.",
+  "paragraph_id": "opening"
+}
+```
+
+Target a single form field with `field_id` on the session endpoint, or use
+the question route. Generation results are proposals. Saving a version
+requires its `session_id`, `expected_revision`, a `name`, and optionally
+owned `pdf_file_id` or `docx_file_id` attachments.
+
+### Prompt references and usage
+
+The repository includes generic writing rules and layouts. Put the complete
+personal source prompts in ignored `private-prompts/resume.txt` and
+`private-prompts/cover_letter.txt` next to this README, or configure the
+multiline `RESUME_REFERENCE_PROMPT` and `COVER_LETTER_REFERENCE_PROMPT` variables
+on Vercel. In the model request, these references follow the stable writing
+rules. Supabase owns the session, and OpenAI receives the current task context
+on each call. Review the result before use.
+
+The backend checks a per-user daily request and estimated token allowance
+before generation. It records input, output, cache hits, and cache writes
+when available. If a billable call times out, its usage reservation remains
+and the prior draft stays available. To try again after reviewing that
+outcome, use a fresh request ID. The request and token limits are app
+controls. OpenAI still bills the context and output processed by its API.
