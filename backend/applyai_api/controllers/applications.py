@@ -11,7 +11,7 @@ from ..graphs.contracts import (
     AnalyzeApplication, AnswerEdit, ApplicationChat, ApplicationRecord, ApplicationStatus,
     EditTurn,
 )
-from ..graphs.sessions import public_session, run_turn, start
+from ..graphs.sessions import public_session, run_turn, start, unlocked
 from .workflow_inputs import authenticate, profile, session_id, validated
 
 controller = Blueprint("applications", __name__, url_prefix="/api/applications")
@@ -110,7 +110,7 @@ def edit_answer(identifier: str, field_id: str):
         session,
         {"result": result, "previous_result": session["result"],
          "last_request": None, "revision": session["revision"] + 1},
-        conditions={"active_request": "is.null"},
+        conditions=unlocked(),
     )
     if updated is None:
         raise APIError(409, "This plan changed before the edit could be saved.")
