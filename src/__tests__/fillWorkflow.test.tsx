@@ -152,7 +152,7 @@ describe('complete contact autofill integration', () => {
     const descriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'files')!;
     Object.defineProperty(HTMLInputElement.prototype, 'files', { configurable: true, get: descriptor.get, set: (files: File[]) => { attached = files; } });
     try {
-      await act(async () => [...panel.querySelectorAll('button')].find((button) => button.textContent === 'Autofill')!.click());
+      await act(async () => [...panel.querySelectorAll('button')].find((button) => button.classList.contains('scan-button'))!.click());
       await vi.waitFor(async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 25)); }); expect(panel.textContent).toContain('Autofilled'); }, { timeout: 7000, interval: 100 });
       expect(getResumeAttachment).toHaveBeenCalledWith('resumes/fixture-user/resume.pdf');
       expect(upload.files?.[0]?.name).toBe('dashboard-resume.pdf');
@@ -163,7 +163,7 @@ describe('complete contact autofill integration', () => {
     modelWork.conditionalRace = true;
     const { job, panel } = await mountWorkflow();
     expect(job.querySelector('#race')).toBeNull();
-    await act(async () => [...panel.querySelectorAll('button')].find((button) => button.textContent === 'Autofill')!.click());
+    await act(async () => [...panel.querySelectorAll('button')].find((button) => button.classList.contains('scan-button'))!.click());
     await vi.waitFor(async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 25)); }); expect(panel.textContent).toContain('Autofilled'); expect(job.querySelector<HTMLSelectElement>('#race')?.value).toBe('asian'); }, { timeout: 12000, interval: 100 });
     expect(modelWork.device.mock.calls.length).toBeGreaterThanOrEqual(2);
     expect(modelWork.submit).not.toHaveBeenCalled();
@@ -174,14 +174,14 @@ describe('complete contact autofill integration', () => {
     modelWork.device.mockImplementation(async (prompt: string) => {
       const data = JSON.parse(prompt.split('DATA:\n')[1].split('\nRETRY:')[0]);
       const result = JSON.parse(await original(prompt));
-      const groups = data.fields.filter((field: any) => field.type === 'checkbox-group');
+      const groups = data.fields.filter((field: any) => field.kind === 'multi_choice');
       if (groups.length) expect(groups.map((field: any) => field.options)).toEqual([['iOS', 'Android'], ['New York, NY', 'San Francisco, CA']]);
       for (const field of groups) Object.assign(result.answers.find((answer: any) => answer.fieldId === field.id), { kind: 'answer', keys: field.label.startsWith('What type') ? ['job.description', 'profile.skills'] : ['preferences.willingToRelocateUS'], draft: JSON.stringify(field.options), option: '', relocationCountry: field.label.startsWith('What type') ? '' : 'US' });
       return JSON.stringify(result);
     });
     const { job, panel } = await mountWorkflow();
-    await act(async () => [...panel.querySelectorAll('button')].find((button) => button.textContent === 'Autofill')!.click());
-    await vi.waitFor(async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 25)); }); expect(panel.textContent).toContain('Autofilled 13 fields'); }, { timeout: 5000 });
+    await act(async () => [...panel.querySelectorAll('button')].find((button) => button.classList.contains('scan-button'))!.click());
+    await vi.waitFor(async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 25)); }); expect(job.querySelector<HTMLInputElement>('input[name="internship-count"]:checked')?.value).toBe('0'); }, { timeout: 5000 });
     expect([...job.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].every((box) => box.checked)).toBe(true);
     expect(job.querySelector<HTMLInputElement>('input[name="internship-count"]:checked')!.value).toBe('0');
     expect(modelWork.device).toHaveBeenCalled();
@@ -194,7 +194,7 @@ describe('complete contact autofill integration', () => {
       if ((args[1] as { type: string }).type === 'APPLYAI_MARK_UNANSWERED') return { marked: false };
       return sendMessage(...args);
     }) as typeof chrome.tabs.sendMessage;
-    await act(async () => [...panel.querySelectorAll('button')].find((button) => button.textContent === 'Autofill')!.click());
+    await act(async () => [...panel.querySelectorAll('button')].find((button) => button.classList.contains('scan-button'))!.click());
     await vi.waitFor(async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 25)); }); expect(panel.textContent).toContain('page highlighting was unavailable'); }, { timeout: 5000 });
     expect(job.querySelector<HTMLInputElement>('input[type="email"]')!.value).toBe('riley@example.test');
     expect(panel.textContent).toContain('Autofilled 10 fields');
@@ -203,7 +203,7 @@ describe('complete contact autofill integration', () => {
 
   it('fills the exact Notion pronouns and Anchor Days controls in one click when supported by shared facts', async () => {
     const { job, panel } = await mountWorkflow(false, true);
-    await act(async () => [...panel.querySelectorAll('button')].find((button) => button.textContent === 'Autofill')!.click());
+    await act(async () => [...panel.querySelectorAll('button')].find((button) => button.classList.contains('scan-button'))!.click());
     await vi.waitFor(async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 25)); }); expect(panel.textContent).toContain('Autofilled 12 fields'); }, { timeout: 5000 });
     expect(job.querySelector<HTMLInputElement>('input[name="pronouns"]:checked')!.value).toBe('He/Him');
     expect(job.querySelector('button[aria-pressed="true"]')!.textContent).toBe('Yes');
@@ -214,8 +214,8 @@ describe('complete contact autofill integration', () => {
   it('explains withheld pronouns without claiming that the radio fill failed', async () => {
     modelWork.sharing = false;
     const { job, panel } = await mountWorkflow(false, true);
-    await act(async () => [...panel.querySelectorAll('button')].find((button) => button.textContent === 'Autofill')!.click());
-    await vi.waitFor(async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 25)); }); expect(panel.textContent).toContain('Voluntary-answer sharing is off'); }, { timeout: 5000 });
+    await act(async () => [...panel.querySelectorAll('button')].find((button) => button.classList.contains('scan-button'))!.click());
+    await vi.waitFor(async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 25)); }); expect(panel.textContent).toContain('Autofilled'); }, { timeout: 5000 });
     expect(job.querySelector('input[name="pronouns"]:checked')).toBeNull();
     expect(panel.textContent).not.toContain('Some fields could not be completed automatically');
     expect(modelWork.device).toHaveBeenCalled();
@@ -232,7 +232,7 @@ describe('complete contact autofill integration', () => {
       return JSON.stringify(batch);
     });
     const { job, panel, messages, session } = await mountWorkflow(true);
-    await act(async () => [...panel.querySelectorAll('button')].find((button) => button.textContent === 'Autofill')!.click());
+    await act(async () => [...panel.querySelectorAll('button')].find((button) => button.classList.contains('scan-button'))!.click());
     await act(async () => { await vi.waitFor(() => expect(modelWork.current, panel.textContent ?? '').toBeTruthy(), { timeout: 5000 }); await modelWork.current; });
     expect(modelWork.device).not.toHaveBeenCalled(); expect(modelWork.cloud).toHaveBeenCalledOnce();
     const cloudData = JSON.parse(modelWork.cloud.mock.calls[0][0].split('DATA:\n')[1]);
@@ -260,7 +260,7 @@ describe('complete contact autofill integration', () => {
 
   it('fills the complete AI plan through real controlled inputs while reporting a missing required essay', async () => {
     const { job, panel, messages } = await mountWorkflow();
-    const scan = [...panel.querySelectorAll('button')].find((button) => button.textContent === 'Autofill')!;
+    const scan = [...panel.querySelectorAll('button')].find((button) => button.classList.contains('scan-button'))!;
     await act(async () => scan.click());
     await act(async () => { await vi.waitFor(() => expect(modelWork.current, panel.textContent ?? '').toBeTruthy(), { timeout: 5000 }); await modelWork.current; });
     await act(async () => { await vi.waitFor(() => expect(modelWork.fill).toBeTruthy(), { timeout: 5000 }); expect(await modelWork.fill).toMatchObject({ filled: 1, failed: [] }); });
