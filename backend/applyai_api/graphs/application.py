@@ -166,3 +166,26 @@ def chat(state: State) -> dict:
         **(state.get("current") or {}),
         "reply": {"text": reply.text, "fact_ids": references},
     }}
+
+
+def build_graph():
+    graph = StateGraph(State)
+    graph.add_node("prepare", prepare)
+    graph.add_node("draft", draft)
+    graph.add_node("finalize", finalize)
+    graph.add_node("chat", chat)
+    graph.add_conditional_edges(
+        START, lambda state: "chat" if state["turn"].get("chat") else "prepare",
+        ["chat", "prepare"],
+    )
+    graph.add_conditional_edges(
+        "prepare", lambda state: "draft" if state["pending"] else "finalize",
+        ["draft", "finalize"],
+    )
+    graph.add_edge("draft", "finalize")
+    graph.add_edge("finalize", END)
+    graph.add_edge("chat", END)
+    return graph.compile()
+
+
+graph = build_graph()
