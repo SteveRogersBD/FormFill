@@ -6,7 +6,9 @@ from ..graphs.contracts import SaveDocument
 from .files import user_path
 from .workflow_inputs import authenticate, session_id, validated
 
-controller = Blueprint("document_versions", __name__, url_prefix="/api/document-versions")
+controller = Blueprint(
+    "document_versions", __name__, url_prefix="/api/document-versions"
+)
 controller.before_request(authenticate)
 
 
@@ -22,10 +24,12 @@ def list_versions():
     if not 0 <= offset <= 2_147_483_647:
         raise APIError(400, "Offset must be a valid non-negative integer.")
     rows = documents.list_versions(g.access_token, kind, offset)
-    return jsonify({
-        "versions": rows,
-        "next_offset": offset + 25 if len(rows) == 25 else None,
-    })
+    return jsonify(
+        {
+            "versions": rows,
+            "next_offset": offset + 25 if len(rows) == 25 else None,
+        }
+    )
 
 
 @controller.post("")
@@ -37,11 +41,16 @@ def save_version():
         raise APIError(400, "Choose a generated resume or cover letter draft.")
     if session["revision"] != command.expected_revision:
         raise APIError(409, "A newer draft revision is available.")
-    for file_id, suffix in ((command.pdf_file_id, "pdf"), (command.docx_file_id, "docx")):
+    for file_id, suffix in (
+        (command.pdf_file_id, "pdf"),
+        (command.docx_file_id, "docx"),
+    ):
         if file_id:
             path = user_path(file_id)
             if not path.endswith(f".{suffix}"):
-                raise APIError(400, f"Choose a .{suffix} file for this document version.")
+                raise APIError(
+                    400, f"Choose a .{suffix} file for this document version."
+                )
             files.create_download_url(path, g.access_token)
 
     entry = {
