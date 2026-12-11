@@ -178,7 +178,11 @@ def finalize(state: State) -> dict:
             approved = context["approved_answers"].get(label)
             exact = approved if approved is not None else facts.get(key)
             value = exact if key or approved is not None else item.value
-            if key is None and approved is None and question["kind"] in {"phone", "email"}:
+            if (
+                key is None
+                and approved is None
+                and question["kind"] in {"phone", "email"}
+            ):
                 contact_key = question["kind"]
                 value = facts.get(contact_key) if references == [contact_key] else None
             if exact is not None:
