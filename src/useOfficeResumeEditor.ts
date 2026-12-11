@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { loadProfile } from './data';
 import { emptyProfile } from './profile';
 import { starterCoverLetterDocument } from './coverLetter';
-import { loadResumeLibrary, loadResumeDocument, preserveUploadedResume, setDefaultResume, type ResumeLibrary, type ResumeVersion } from './resumeVersions';
+import { loadResumeLibrary, loadResumeDocument, setDefaultResume, type ResumeLibrary, type ResumeVersion } from './resumeVersions';
 import { loadResumeContext, attachApplicationResume, type ResumeEditorContext } from './resumeWorkspace';
 import { documentFromProfile, documentFromText, type ResumeTextEdit } from './resumeDocument';
 import { tailorOfficeResume } from './resumeTailoring';
@@ -93,7 +93,6 @@ export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'r
       setContext(jobContext);
       if (!isLetter) {
         const profile = await loadProfile(uid) ?? emptyProfile();
-        await preserveUploadedResume(uid, profile);
       }
       const libraryTask = refreshLibrary();
       const [saved, restored] = await Promise.all([isLetter ? null : libraryTask, chrome.storage.session.get(storageKey)]);
