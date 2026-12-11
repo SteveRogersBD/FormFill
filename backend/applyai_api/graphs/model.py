@@ -24,11 +24,15 @@ class ModelRun:
 
 
 def generation_input(rules: str, context: dict, turn: dict) -> list[dict]:
-    return [
-        {"role": "developer", "content": rules},
-        {"role": "user", "content": json.dumps(context, ensure_ascii=False, sort_keys=True)},
-        {"role": "user", "content": json.dumps(turn, ensure_ascii=False, sort_keys=True)},
-    ]
+    references = {key: context[key] for key in ("template", "reference") if context.get(key)}
+    facts = {key: value for key, value in context.items() if key not in references}
+    messages = [{"role": "developer", "content": rules}]
+    for data in (references, facts, turn):
+        if data:
+            messages.append({
+                "role": "user", "content": json.dumps(data, ensure_ascii=False, sort_keys=True)
+            })
+    return messages
 
 
 def record_usage(run: ModelRun, response) -> None:
