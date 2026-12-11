@@ -1,6 +1,7 @@
 from datetime import UTC, datetime, timedelta
 
 from flask import current_app, g
+from langsmith import tracing_context
 
 from ..db import workflows
 from ..db.client import SupabaseError
@@ -78,15 +79,16 @@ def run_turn(session: dict, request_id: str, expected: int, options: dict) -> di
     condition = {"active_request": f"eq.{request_id}"}
     completed = False
     try:
-        state = GRAPHS[leased["workflow"]].invoke(
-            {
-                "context": leased["context"],
-                "turn": turn_context(leased, options),
-                "current": leased["result"],
-                "run": ModelRun(g.user_id, request_id, leased["workflow"]),
-            },
-            config={"recursion_limit": 12},
-        )
+        with tracing_context(enabled=False):
+            state = GRAPHS[leased["workflow"]].invoke(
+                {
+                    "context": leased["context"],
+                    "turn": turn_context(leased, options),
+                    "current": leased["result"],
+                    "run": ModelRun(g.user_id, request_id, leased["workflow"]),
+                },
+                config={"recursion_limit": 12},
+            )
         result = state["result"]
         entry = {
             "instruction": options.get("instruction", ""),
