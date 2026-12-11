@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Simulate } from 'react-dom/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { User } from 'firebase/auth';
+import type { User } from '../auth';
 import { Dashboard } from '../Dashboard';
 import { CUSTOM_PREFERENCE_OPTION, emptyPreferences, preferencesSchema } from '../preferences';
 import { emptyProfile, resumeProfileSchema, workExperienceSchema } from '../profile';
@@ -52,7 +52,7 @@ describe('dashboard profile editors', () => {
   it('reviews separate AI jobs and projects and saves their fields after PDF upload fails', async () => {
     mocks.parse.mockResolvedValue({ ...emptyProfile(), fullName: 'Riley Example', linkedin: 'https://linkedin.com/in/riley' });
     const parsed = { ...emptyProfile(), fullName: 'Riley Example', workExperience: ['First Studio', 'Second Lab', 'Third Company'].map((company, index) => workExperienceSchema.parse({ id: `role-${index}`, company, jobTitle: 'Engineer', description: [`Built tools at ${company}.`] })), projects: ['Alpha\nPlanning tool.', 'Beta\nTutor.', 'Gamma\nRecipe tool.'] };
-    mocks.extract.mockResolvedValue({ profile: parsed, source: 'ON_DEVICE' });
+    mocks.extract.mockResolvedValue(parsed);
     mocks.saveResume.mockRejectedValueOnce(new Error('Storage bucket is unavailable.'));
     const { host, root } = await renderDashboard();
     try {
@@ -62,15 +62,15 @@ describe('dashboard profile editors', () => {
       await act(async () => { await vi.waitFor(() => expect(mocks.parse).toHaveBeenCalledOnce()); });
       const button = (text: string) => [...host.querySelectorAll('button')].find((item) => item.textContent === text)!;
       await act(async () => button('Extract resume with AI').click());
-      expect(mocks.extract).toHaveBeenCalledWith('Full fixture resume with three jobs and projects.', false);
+      expect(mocks.extract).toHaveBeenCalledWith('Full fixture resume with three jobs and projects.');
       expect(host.querySelectorAll('#experience .timeline-entry')).toHaveLength(3);
-      expect(host.textContent).toContain('3 work experience entries and 3 projects');
+      expect(host.textContent).toContain('OpenAI extracted resume details');
       await act(async () => button('Save imported resume').click());
       expect(host.querySelector('[role="alert"]')!.textContent).toContain('Storage bucket is unavailable');
       expect(mocks.saveProfile).not.toHaveBeenCalled();
       await act(async () => button('Save profile only').click());
       expect(mocks.saveProfile).toHaveBeenCalledWith(expect.objectContaining({ workExperience: parsed.workExperience, projects: parsed.projects, linkedin: 'https://linkedin.com/in/riley', resumePath: '' }), 'test-user');
-      expect(host.textContent).toContain('saved to Firestore');
+      expect(host.textContent).toContain('reviewed profile is saved');
       expect(mocks.saveResume).toHaveBeenCalledOnce();
     } finally { await act(async () => root.unmount()); host.remove(); }
   });
