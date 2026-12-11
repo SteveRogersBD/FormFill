@@ -60,3 +60,26 @@ def change_session(
 
 def discard_session(session_id: str, token: str) -> None:
     api_request("DELETE", SESSIONS, token=token, params={"id": f"eq.{session_id}"})
+
+
+def reserve_usage(owner: str, run_id: str, kind: str, reserved_tokens: int) -> None:
+    settings = current_app.config
+    result = private_request(
+        "POST",
+        "/rest/v1/rpc/reserve_workflow_usage",
+        json={
+            "owner_id": owner,
+            "run_id": run_id,
+            "kind": kind,
+            "model_name": settings["OPENAI_MODEL"],
+            "token_reservation": reserved_tokens,
+            "request_limit": settings["OPENAI_DAILY_REQUEST_LIMIT"],
+            "token_limit": settings["OPENAI_DAILY_TOKEN_LIMIT"],
+        },
+    )
+    if result == "duplicate":
+        raise APIError(409, "That generation request was already used.")
+    if result == "limited":
+        raise APIError(429, "The daily workflow usage limit has been reached.")
+    if result != "reserved":
+        raise APIError(502, "Could not reserve usage for this generation.")
