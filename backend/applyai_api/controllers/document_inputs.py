@@ -5,7 +5,7 @@ from flask import g
 from ..db import files
 from ..errors import APIError
 from ..graphs.context import profile_facts, prompt, reference_prompt
-from ..graphs.document_io import docx_paragraphs
+from ..graphs.document_io import docx_paragraphs, extract_text
 from .files import user_path
 from .workflow_inputs import profile
 
@@ -40,8 +40,7 @@ def draft_context(kind: str, command, *, format: str) -> dict:
         paragraphs = docx_paragraphs(data)
         if not paragraphs:
             raise APIError(422, "The document has no editable paragraphs.")
-    elif command.file_id and not paragraphs:
-        raise APIError(400, "Supply the text template when drafting a LaTeX resume.")
+
 
     if not paragraphs:
         if kind == "resume" and format == "docx":
@@ -72,6 +71,11 @@ def draft_context(kind: str, command, *, format: str) -> dict:
         "paragraphs": paragraphs,
         "draft_revision": revision,
     }
+    source_id = command.resume_file_id or (command.file_id if format == "latex" else None)
+    if source_id:
+        data, suffix = uploaded_file(source_id)
+        context["source_text"] = extract_text(data, suffix)
+        context["facts"]["uploadedResume"] = context["source_text"]
     if format == "latex":
         context["render_template"] = original
         context["contact"] = {
