@@ -37,3 +37,22 @@ def get_session(session_id: str, token: str) -> dict:
     if not rows:
         raise APIError(404, "Workflow session not found or expired.")
     return rows[0]
+
+
+def change_session(
+    session: dict, changes: dict, *, conditions: dict[str, str]
+) -> dict | None:
+    rows = private_request(
+        "PATCH",
+        SESSIONS,
+        headers={"Prefer": "return=representation"},
+        params={
+            "id": f"eq.{session['id']}",
+            "user_id": f"eq.{session['user_id']}",
+            "revision": f"eq.{session['revision']}",
+            "expires_at": "gt.now",
+            **conditions,
+        },
+        json=changes,
+    )
+    return rows[0] if rows else None
