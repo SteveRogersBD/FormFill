@@ -4,7 +4,7 @@ import { type ResumeProfile } from './profile';
 import { preferenceAnswer, preferenceSelections, type AnswerKey, type Preferences } from './preferences';
 import { matchQuestion } from './questions';
 
-export type InferenceSource = 'ON_DEVICE' | 'IN_CLOUD';
+type InferenceSource = 'IN_CLOUD';
 export interface PlannerInput {
   fields: DetectedField[];
   profile: ResumeProfile;
@@ -29,7 +29,6 @@ export interface PlannerResult {
   session?: ApplicationSession;
   warnings: string[];
   attempts: InferenceSource[];
-  coverage?: { sent: number; returned: number };
 }
 
 const supportedTypes = new Set(['text', 'textarea', 'email', 'tel', 'url', 'number', 'date', 'month', 'select', 'select-one', 'select-multiple', 'radio', 'choice', 'checkbox', 'checkbox-group']);
