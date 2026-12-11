@@ -73,3 +73,13 @@ function currentSession(uid?: string, rejectedToken?: string): Promise<Session> 
     }
   });
 }
+
+export async function withAccessToken<T>(operation: (token: string) => Promise<T>, uid?: string): Promise<T> {
+  const session = await currentSession(uid);
+  try { return await operation(session.accessToken); }
+  catch (reason) {
+    if (!(reason instanceof ApiError) || reason.status !== 401) throw reason;
+    const refreshed = await currentSession(session.user.uid, session.accessToken);
+    return operation(refreshed.accessToken);
+  }
+}
