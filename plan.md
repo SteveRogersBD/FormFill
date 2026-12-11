@@ -33,7 +33,7 @@ flowchart LR
 | `backend/applyai_api/graphs/` | Add one graph module per workflow. Add shared evidence lookup, output validation, and OpenAI helpers where the graphs use the same logic. |
 | `backend/applyai_api/db/` and SQL migrations | Keep the current profile JSON and resume upload endpoints compatible. Add repositories and migrations for the records below. |
 | `backend/requirements.txt` and environment | Add Python LangGraph, OpenAI, Pydantic, and the PDF/DOCX text parsing dependencies needed by the resume graph. Document model and usage settings in `.env.example`. |
-| Existing behavior to port | Use the [profile schema](src/profile.ts), [application planner](src/plannerGraph.ts), [application extraction](src/applicationExtraction.ts), [question revision](src/questionChat.ts), and [editor guide](RESUME_EDITOR.md) as references. Reuse compatible deterministic rules from the [older Python resolver](server/app/resolve.py). |
+| Existing behavior to port | Use the [profile schema](src/profile.ts), [application planner](backend/applyai_api/graphs/application.py), [application extraction](src/applicationExtraction.ts), [question revision](src/questionChat.ts), and [editor guide](RESUME_EDITOR.md) as references. Use the [browser control validation](src/planner.ts) before filling. |
 
 ### Data to keep
 
