@@ -12,3 +12,12 @@ from .request_data import json_body
 def authenticate() -> None:
     if request.method != "OPTIONS":
         require_user()
+
+
+def validated[T: BaseModel](model: type[T]) -> T:
+    try:
+        return model.model_validate(json_body())
+    except ValidationError as error:
+        issue = error.errors(include_input=False)[0]
+        location = ".".join(str(part) for part in issue["loc"])
+        raise APIError(400, f"Invalid {location or 'request'}: {issue['msg']}") from None
