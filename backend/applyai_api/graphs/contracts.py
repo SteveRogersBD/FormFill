@@ -9,6 +9,7 @@ ShortText = Annotated[str, StringConstraints(strip_whitespace=True, max_length=5
 Instruction = Annotated[str, StringConstraints(strip_whitespace=True, max_length=4_000)]
 JobDescription = Annotated[str, StringConstraints(strip_whitespace=True, max_length=35_000)]
 DocumentText = Annotated[str, StringConstraints(max_length=45_000)]
+AnswerText = Annotated[str, StringConstraints(max_length=20_000)]
 Workflow = Literal["resume", "cover_letter", "application"]
 
 
@@ -62,7 +63,7 @@ class Question(Contract):
     options: list[ShortText] = Field(default_factory=list, max_length=200)
     required: bool = False
     sensitive: bool = False
-    current_value: ShortText | list[ShortText] | None = None
+    current_value: AnswerText | list[ShortText] | None = None
     max_length: int | None = Field(default=None, ge=1, le=20_000)
 
 
@@ -75,7 +76,7 @@ class AnalyzeApplication(Start):
 
 class AnswerEdit(Contract):
     expected_revision: int = Field(ge=1)
-    value: str | list[str] | None
+    value: AnswerText | list[ShortText] | None
     approved: bool = False
     remember: bool = False
 
