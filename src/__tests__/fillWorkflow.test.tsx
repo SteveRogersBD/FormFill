@@ -4,7 +4,7 @@ import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { createPortal, flushSync } from 'react-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { User } from 'firebase/auth';
+import type { User } from '../auth';
 import { emptyProfile, workExperienceSchema } from '../profile';
 import { emptyPreferences } from '../preferences';
 import { SidePanel } from '../SidePanel';
@@ -13,7 +13,7 @@ const modelWork = vi.hoisted(() => ({ current: null as Promise<unknown> | null, 
 const pronounsQuestion = 'What pronouns would you like our team to use when addressing you?';
 const anchorQuestion = 'We work from our offices on Mondays, Tuesdays, and Thursdays (Anchor Days). If you need an accommodation, we’ll partner with you and explore reasonable options consistent with applicable law. Are you able to commit to working from one of our offices on Anchor Days each week?';
 
-vi.mock('../firebase', () => ({ get firebaseAppCheckReady() { return modelWork.appCheck; } }));
+vi.mock('../api', () => ({ apiOrigin: 'https://api.example.com' }));
 vi.mock('../resumeVersions', () => ({ loadResumeLibrary: async () => ({ versions: [], defaultId: '' }) }));
 vi.mock('../data', () => ({
   loadProfile: async () => ({ ...emptyProfile(), resumePath: modelWork.resume ? 'resumes/fixture-user/resume.pdf' : '', updatedAt: 1, fullName: 'Riley Example', email: 'riley@example.test', phone: '+15550101234', postalCode: '60601', linkedin: 'https://linkedin.com/in/riley-example', skills: ['TypeScript'], workExperience: modelWork.notionQuestions ? [workExperienceSchema.parse({ id: 'founder', jobType: 'Full-time', jobTitle: 'Founder', current: true })] : [] }),
@@ -35,7 +35,7 @@ vi.mock('../plannerModel', async () => {
 vi.mock('../applicationExtraction', async (original) => {
   const actual = await original<typeof import('../applicationExtraction')>();
   return { ...actual, extractApplication: (scan: Parameters<typeof actual.extractApplication>[0], allow: boolean, progress: (text: string) => void) => actual.extractApplication(scan, allow, progress, async (prompt) => {
-    const data = JSON.parse(prompt.split('DATA:\n')[1].split('\nRETRY:')[0]);
+    const data = prompt as { text: string; candidates: { sourceId: string; label: string }[] };
     return { company: '', role: '', description: data.text.includes('fixture job context') ? 'Build test and automation tools using TypeScript. This is fixture job context.' : '', fields: data.candidates.map((candidate: any) => ({ sourceIds: [candidate.sourceId], label: candidate.label, required: candidate.required, description: '' })) };
   }) };
 });
