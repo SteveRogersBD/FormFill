@@ -17,3 +17,11 @@ def save_application(token: str, record: dict) -> dict:
         json=record,
     )
     return rows[0]
+
+
+def change_status(token: str, identifier: str, status: str) -> dict | None:
+    rows = api_request(
+        "PATCH", HISTORY, token=token, headers={"Prefer": "return=representation"},
+        params={"id": f"eq.{identifier}"}, json={"status": status},
+    )
+    return rows[0] if rows else None
