@@ -25,7 +25,7 @@ it('loads the LaTeX editor before reading the page and generates with the curren
     storage: { session: { get: vi.fn().mockResolvedValue({ [`applyAiResumeContext:${context.id}`]: context }), set: vi.fn().mockResolvedValue(undefined) } },
     tabs: { get: vi.fn().mockResolvedValue({ url }), sendMessage },
   });
-  mocks.generate.mockResolvedValue('Generated LaTeX');
+  mocks.generate.mockResolvedValue({ session: { result: { latex: 'Generated LaTeX' } } });
   const host = document.createElement('div');
   const root = createRoot(host);
   try {
@@ -45,7 +45,7 @@ it('loads the LaTeX editor before reading the page and generates with the curren
     expect(mocks.generate).not.toHaveBeenCalled();
     await act(async () => card.querySelector('button')!.click());
     expect(sendMessage).toHaveBeenCalledExactlyOnceWith(24, { type: 'APPLYAI_READ_JOB_PAGE' }, { frameId: 0 });
-    expect(mocks.generate).toHaveBeenCalledWith({ template: expect.any(String), profile: emptyProfile(), job, instruction: 'Emphasize reliability.' });
+    expect(mocks.generate).toHaveBeenCalledWith({ template: expect.any(String), resumeFileId: undefined, job, instruction: 'Emphasize reliability.' }, undefined, expect.any(String));
     expect(host.querySelector<HTMLTextAreaElement>('#resume-tex')?.value).toBe('Generated LaTeX');
   } finally {
     await act(async () => root.unmount());
