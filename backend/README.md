@@ -97,7 +97,7 @@ session's most recent result. For a new generation, use a new request ID.
 A job object contains `company`, `role`, `description`, and optional `url`.
 A document request can supply a text `template` as reference, an owned DOCX
 `file_id`, or explicitly editable `paragraphs` with `id`, `text`, and
-`editable`. Pass `draft_revision` when using an external editor snapshot.
+`editable`. Add an owned `resume_file_id` to include its full extracted text in either draft workflow. Pass `draft_revision` when using an external editor snapshot.
 Generated LaTeX uses the trusted backend layout. DOCX generation returns
 paragraph edits and their source revision. The editor applies those edits
 and renders PDF or DOCX in the separate document integration.
