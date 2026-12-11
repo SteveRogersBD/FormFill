@@ -26,3 +26,53 @@ def starter_fields(kind: str, applicant: dict) -> list[dict]:
         signature = "Sincerely,\n" + str(applicant.get("fullName") or "")
         fields.append({"id": "signature", "text": signature, "editable": False})
     return fields
+
+
+def draft_context(kind: str, command, *, format: str) -> dict:
+    applicant = profile()
+    paragraphs = [item.model_dump() for item in command.paragraphs]
+    if not paragraphs and command.file_id and format == "docx":
+        data, suffix = uploaded_file(command.file_id)
+        if suffix != "docx":
+            raise APIError(400, "Choose a DOCX file to edit its paragraphs.")
+        paragraphs = docx_paragraphs(data)
+        if not paragraphs:
+            raise APIError(422, "The document has no editable paragraphs.")
+    elif command.file_id and not paragraphs:
+        raise APIError(400, "Supply the text template when drafting a LaTeX resume.")
+
+    if not paragraphs:
+        if kind == "resume" and format == "docx":
+            raise APIError(400, "Supply an owned DOCX or editable paragraphs.")
+        paragraphs = starter_fields(kind, applicant)
+    if len({item["id"] for item in paragraphs}) != len(paragraphs):
+        raise APIError(400, "Paragraph IDs must be unique.")
+    if not any(item["editable"] for item in paragraphs):
+        raise APIError(400, "Provide at least one editable paragraph.")
+    if kind == "resume" and format == "latex" and (
+        tuple(item["id"] for item in paragraphs) != RESUME_SLOTS
+    ):
+        raise APIError(400, "LaTeX resumes must use the template's five section IDs.")
+
+    original = prompt("resume.tex" if kind == "resume" else "cover_letter.txt.template")
+    revision = command.draft_revision or sha256(repr(paragraphs).encode()).hexdigest()
+    context = {
+        "workflow": kind,
+        "mode": "tailor",
+        "format": format,
+        "job": command.job.model_dump(),
+        "facts": profile_facts(applicant, document=True),
+        "template": command.template or original,
+        "reference": reference_prompt(kind),
+        "rules": prompt(f"{kind}.txt"),
+        "paragraphs": paragraphs,
+        "draft_revision": revision,
+    }
+    if format == "latex":
+        context["render_template"] = original
+        context["contact"] = {
+            key: applicant[key]
+            for key in ("fullName", "city", "state", "email", "phone", "portfolio")
+            if applicant.get(key)
+        }
+    return context
