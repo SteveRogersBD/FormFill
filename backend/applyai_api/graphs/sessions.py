@@ -169,4 +169,6 @@ def start(kind: str, command, context: dict, **options) -> dict:
         return public_session(session)
     if session["workflow"] != kind or session["context"] != context:
         raise APIError(409, "This session ID belongs to a different workflow request.")
-    return run_turn(session, request_id, 0, {"instruction": command.instruction, **options})
+    return run_turn(
+        session, request_id, 0, {"instruction": command.instruction, **options}
+    )
