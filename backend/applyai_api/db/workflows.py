@@ -16,3 +16,15 @@ def private_request(method: str, path: str, **kwargs: Any) -> Any:
     headers = {"apikey": key, **kwargs.pop("headers", {})}
     token = key if key.count(".") == 2 else None
     return api_request(method, path, headers=headers, token=token, **kwargs)
+
+
+def create_session(owner: str, session_id: str, kind: str, context: dict) -> dict:
+    rows = private_request(
+        "POST",
+        SESSIONS,
+        headers={"Prefer": "resolution=ignore-duplicates,return=representation"},
+        json={"id": session_id, "user_id": owner, "workflow": kind, "context": context},
+    )
+    if not rows:
+        raise APIError(409, "That workflow session already exists.")
+    return rows[0]
