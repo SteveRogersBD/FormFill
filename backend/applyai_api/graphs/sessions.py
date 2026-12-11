@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta
 from flask import current_app, g
 
 from ..db import workflows
+from ..db.client import SupabaseError
 from ..errors import APIError
 from . import application, cover_letter, resume
 from .model import ModelRun
@@ -72,6 +73,7 @@ def run_turn(session: dict, request_id: str, expected: int, options: dict) -> di
         return public_session(session)
     leased = claim(session, request_id, expected)
     condition = {"active_request": f"eq.{request_id}"}
+    completed = False
     try:
         state = GRAPHS[leased["workflow"]].invoke(
             {
@@ -104,14 +106,16 @@ def run_turn(session: dict, request_id: str, expected: int, options: dict) -> di
         )
         if not updated:
             raise APIError(409, "The session changed before this result could be saved.")
+        completed = True
         return public_session(updated)
     finally:
-        try:
-            workflows.change_session(
-                leased, {"active_request": None, "lease_until": None}, conditions=condition
-            )
-        except Exception:
-            current_app.logger.warning("Workflow lease cleanup failed; the lease will expire.")
+        if not completed:
+            try:
+                workflows.change_session(
+                    leased, {"active_request": None, "lease_until": None}, conditions=condition
+                )
+            except (APIError, SupabaseError):
+                current_app.logger.warning("Workflow lease cleanup failed; the lease will expire.")
 
 
 def start(kind: str, command, context: dict) -> dict:
