@@ -5,8 +5,19 @@ from .contracts import Contract
 
 class ExtractedFact(Contract):
     field: Literal[
-        "fullName", "email", "phone", "location", "linkedin", "github", "portfolio",
-        "education", "skills", "experience", "projects", "achievements", "other",
+        "fullName",
+        "email",
+        "phone",
+        "location",
+        "linkedin",
+        "github",
+        "portfolio",
+        "education",
+        "skills",
+        "experience",
+        "projects",
+        "achievements",
+        "other",
     ]
     value: str
     quote: str
