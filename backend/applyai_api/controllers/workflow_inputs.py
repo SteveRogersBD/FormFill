@@ -21,3 +21,10 @@ def validated[T: BaseModel](model: type[T]) -> T:
         issue = error.errors(include_input=False)[0]
         location = ".".join(str(part) for part in issue["loc"])
         raise APIError(400, f"Invalid {location or 'request'}: {issue['msg']}") from None
+
+
+def session_id(value: str) -> str:
+    try:
+        return str(UUID(value))
+    except ValueError:
+        raise APIError(404, "Workflow session not found.") from None
