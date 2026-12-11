@@ -101,6 +101,7 @@ def run_turn(session: dict, request_id: str, expected: int, options: dict) -> di
             {
                 "result": result,
                 "previous_result": leased["result"],
+                "previous_messages": leased["messages"],
                 "messages": [*(leased["messages"] or []), entry][-RECENT_MESSAGES:],
                 "revision": expected + 1,
                 "last_request": request_id,
@@ -131,6 +132,9 @@ def start(kind: str, command, context: dict) -> dict:
         if error.code != 404:
             raise
         session = workflows.create_session(g.user_id, identifier, kind, context)
+    request_id = str(command.request_id)
+    if session["workflow"] == kind and session["last_request"] == request_id:
+        return public_session(session)
     if session["workflow"] != kind or session["context"] != context:
         raise APIError(409, "This session ID belongs to a different workflow request.")
-    return run_turn(session, str(command.request_id), 0, {"instruction": command.instruction})
+    return run_turn(session, request_id, 0, {"instruction": command.instruction})
