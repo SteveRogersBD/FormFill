@@ -234,7 +234,7 @@ def chat(state: State) -> dict:
         raise APIError(422, "The reply referenced unavailable profile evidence.")
     return {
         "result": {
-            **(state.get("current") or {}),
+            **(state.get("current") or {"kind": "application_plan", "answers": [], "notes": []}),
             "reply": {"text": reply.text, "fact_ids": references},
         }
     }
