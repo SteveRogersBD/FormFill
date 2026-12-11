@@ -10,7 +10,8 @@ PROFILE_FIELDS = (
     "skills", "workExperience", "projects", "achievements",
 )
 SENSITIVE_LABEL = re.compile(
-    r"race|ethnic|veteran|disabilit|gender|sexual orientation|hispanic|demographic",
+    r"\brace\b|raceEthnicity|ethnic|veteran|disabilit|gender|sexual\s*orientation|"
+    r"hispanic|demographic|pronouns|lgbtq|latino|nonbinary",
     re.IGNORECASE,
 )
 
