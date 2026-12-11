@@ -33,11 +33,13 @@ def starter_fields(kind: str, applicant: dict) -> list[dict]:
 def draft_context(kind: str, command, *, format: str) -> dict:
     applicant = profile()
     paragraphs = [item.model_dump() for item in command.paragraphs]
+    file_revision = None
     if not paragraphs and command.file_id and format == "docx":
         data, suffix = uploaded_file(command.file_id)
         if suffix != "docx":
             raise APIError(400, "Choose a DOCX file to edit its paragraphs.")
         paragraphs = docx_paragraphs(data)
+        file_revision = sha256(data).hexdigest()
         if not paragraphs:
             raise APIError(422, "The document has no editable paragraphs.")
 
@@ -57,7 +59,11 @@ def draft_context(kind: str, command, *, format: str) -> dict:
         raise APIError(400, "LaTeX resumes must use the template's five section IDs.")
 
     original = prompt("resume.tex" if kind == "resume" else "cover_letter.txt.template")
-    revision = command.draft_revision or sha256(repr(paragraphs).encode()).hexdigest()
+    revision = (
+        command.draft_revision
+        or file_revision
+        or sha256(repr(paragraphs).encode()).hexdigest()
+    )
     context = {
         "workflow": kind,
         "mode": "tailor",
