@@ -82,7 +82,7 @@ export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'r
         document: starterCoverLetterDocument(profile),
       });
     }
-    const profile = version?.profile ?? await loadProfile(uid) ?? emptyProfile();
+    const profile = version?.docxPath ? await loadProfile(uid) ?? emptyProfile() : version?.profile ?? await loadProfile(uid) ?? emptyProfile();
     const document = version?.docxPath ? undefined : version ? await loadResumeDocument(version) : documentFromProfile(profile);
     return officeSession('sessions', { name: version?.name ?? 'My resume', profile, ...(version ? { versionId: version.id } : {}), ...(document ? { document } : {}) });
   };
