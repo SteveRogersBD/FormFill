@@ -6,10 +6,9 @@ import type { User } from './auth';
 import { listApplications, loadPreferences, loadProfile, saveApplication, updateApplication, type ApplicationRecord } from './data';
 import { emptyProfile, type ResumeProfile } from './profile';
 import { emptyPreferences, type Preferences } from './preferences';
-import { firebaseAppCheckReady } from './firebase';
+import { apiOrigin } from './api';
 import { completeJobContext, hostPermissionPattern, readApplicationJob, scanActivePage, scanFrame, type ApplicationScan } from './applicationPage';
 import { applicationFingerprint, clearWorkspace, loadWorkspace, prepareFill, saveWorkspace } from './applicationWorkspace';
-import type { AppCheckDebugDetails } from './appCheckDebug';
 import { matchQuestion } from './questions';
 import { beginDiagnosticRun, diagnostic, readDiagnosticLog } from './diagnostics';
 import { JobChat, type JobChatContext } from './JobChat';
@@ -94,10 +93,10 @@ async function understandApplication(tabId: number, application: ApplicationScan
     const { extractApplication } = await import('./applicationExtraction');
     extracted = await extractApplication(application, allowCloud, progress);
   } catch (reason) {
-    diagnostic('application_extraction_fallback', { errorType: reason instanceof Error ? reason.name : 'UnknownError', cloudConfigured: firebaseAppCheckReady });
-    const warning = !firebaseAppCheckReady
+    diagnostic('application_extraction_fallback', { errorType: reason instanceof Error ? reason.name : 'UnknownError', cloudConfigured: Boolean(apiOrigin) });
+    const warning = !Boolean(apiOrigin)
       ? 'Cloud AI is not configured in this extension build. Autofill used saved answers for fields it could identify.'
-      : 'AI could not read the application. Autofill used saved answers for fields it could identify.';
+      : 'AI could not refine the form scan. Autofill will use the fields detected by the browser.';
     return { application: browserScan, warning };
   }
   diagnostic('application_extracted', { fields: extracted.fields.map((field) => ({ fieldId: field.id, sourceIds: field.sourceIds, label: field.label, type: field.type, required: field.required, optionCount: field.options.length })), hasJobDescription: Boolean(extracted.description?.trim()) });
@@ -150,10 +149,8 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
   const [outcomes, setOutcomes] = useState<Record<string, 'verified' | 'failed' | 'skipped'>>({});
   const [restored, setRestored] = useState(false);
   const [stale, setStale] = useState(false);
-  const [debugSetup, setDebugSetup] = useState<Omit<AppCheckDebugDetails, 'token'> | null>(null);
   const [diagnosticStatus, setDiagnosticStatus] = useState('');
   const [diagnosticFallback, setDiagnosticFallback] = useState('');
-  const [debugTokenFallback, setDebugTokenFallback] = useState('');
   const editedFields = useRef(new Set<string>());
   const operation = useRef(0);
   const owner = useRef(user.uid);
@@ -220,7 +217,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
           job: { company: rawScan.company, role: rawScan.role, description: rawScan.description },
           fixedAnswers,
           previousAnswers: { ...rememberedAnswers, ...shared.filledValues },
-          allowCloud: firebaseAppCheckReady,
+          allowCloud: Boolean(apiOrigin),
         }, true)
       : [];
     const instantTargets = rawSaved.flatMap((entry) => {
@@ -252,7 +249,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     ]);
     const contextWork = (async () => {
       const enriched = await completeJobContext(rawScan);
-      return understandApplication(tabId, enriched, firebaseAppCheckReady, setNotice, previousExtractionWarning);
+      return understandApplication(tabId, enriched, Boolean(apiOrigin), setNotice, previousExtractionWarning);
     })();
 
     const extracted = await contextWork;
@@ -290,18 +287,16 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
       fields: application.fields,
       profile: currentProfile,
       preferences: currentPreferences,
-      job: { company: application.company, role: application.role, description: application.description },
+      job: { company: application.company, role: application.role, description: application.description, url: application.url },
       draftsAllowed: true,
       fixedAnswers,
       previousAnswers: { ...rememberedAnswers, ...instantKnown, ...shared.filledValues },
       filledValues: { ...instantKnown, ...shared.filledValues },
-      allowCloud: firebaseAppCheckReady,
+      allowCloud: Boolean(apiOrigin),
     };
 
     let applicationPlan: PlannerResult;
-    if (extracted.warning) {
-      applicationPlan = { entries: savedPlan(plannerInput, true), attempts: [], warnings: [extracted.warning] };
-    } else {
+    {
       const { planApplication } = await import('./plannerModel');
       if (token !== operation.current || owner.current !== uid) return;
       applicationPlan = await planApplication(
@@ -320,12 +315,13 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
         },
       );
     }
+    if (extracted.warning) applicationPlan.warnings.unshift(extracted.warning);
     if (token !== operation.current || owner.current !== uid) return;
     diagnostic('writing_context', { hasJobDescription: Boolean(application.description?.trim()), profileWritingAllowed: true });
     setPlan(applicationPlan);
-    if (application.tabId !== undefined && !extracted.warning) {
+    if (application.tabId !== undefined) {
       const { seedQuestionChat } = await import('./questionChat');
-      await seedQuestionChat(uid, application.tabId, application.url, plannerInput, applicationPlan).catch(() => setError('Question chat could not save its context. Autofill can continue; retry Autofill to enable chat.'));
+      await seedQuestionChat(uid, application.tabId, application.url, applicationPlan.session).catch(() => setError('Question chat could not save its context. Autofill can continue; retry Autofill to enable chat.'));
     }
     setValues((current) => ({ ...current, ...Object.fromEntries(applicationPlan.entries.filter((entry) => !editedFields.current.has(entry.fieldId) && !shared.conflictNotes.has(entry.fieldId)).map((entry) => [entry.fieldId, entry.value])) }));
     setConfirmed({});
@@ -527,7 +523,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
   };
 
   const checkConnection = async () => {
-    setBusy(true); setError(''); setNotice('Checking Firebase App Check and cloud AI with a test prompt…');
+    setBusy(true); setError(''); setNotice('Checking the ApplyAI API…');
     try {
       const { checkAIConnection } = await import('./plannerModel');
       setNotice(await checkAIConnection());
@@ -545,23 +541,6 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
       setDiagnosticFallback(log);
       setDiagnosticStatus('Select and copy the diagnostic log below.');
     }
-  };
-
-  const copyDebugToken = async () => {
-    setBusy(true); setError(''); setDebugTokenFallback('');
-    try {
-      const { getAppCheckDebugDetails } = await import('./appCheckDebug');
-      const { token, ...details } = await getAppCheckDebugDetails();
-      setDebugSetup(details);
-      try {
-        await navigator.clipboard.writeText(token);
-        setNotice('Debug token copied. In Firebase, choose Add debug token, enter a name such as “ApplyAI Chrome”, and paste the copied value into the token field. Save it, then retry Check AI connection.');
-      } catch {
-        setDebugTokenFallback(token);
-        setNotice('Clipboard access was unavailable. Copy the debug token shown below into Firebase’s Add debug token dialog, save, then retry Check AI connection.');
-      }
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not retrieve the extension debug token.'); }
-    finally { setBusy(false); }
   };
 
   const confirmSubmitted = async () => {
@@ -602,7 +581,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
         if (!target || target.label !== field.label || target.type !== field.type) throw new Error('This question changed. Press Autofill again.');
         let value: string; let reply = 'Previous answer restored.';
         if (message.type === 'APPLYAI_QUESTION_CHAT') {
-          if (!firebaseAppCheckReady) throw new Error('Question chat requires cloud AI to be available.');
+          if (!Boolean(apiOrigin)) throw new Error('Question chat requires cloud AI to be available.');
           if (typeof message.instruction !== 'string' || !message.instruction.trim() || message.instruction.length > 4000) throw new Error('Enter an instruction up to 4,000 characters.');
           const { changeQuestion } = await import('./questionChat');
           const answer = await changeQuestion(user.uid, scan.tabId, scan.url, target, message.instruction);
@@ -614,7 +593,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
         if (liveTab.url !== scan.url) throw new Error('The application tab changed. Return to the original application.');
         const result = await chrome.tabs.sendMessage(scan.tabId, message.type === 'APPLYAI_QUESTION_UNDO' ? { type: 'APPLYAI_UNDO_FIELD', fieldId: target.frameFieldId ?? target.id, value } : { type: 'APPLYAI_FILL_FIELDS', values: { [target.frameFieldId ?? target.id]: value }, showSteps }, { frameId: target.frameId ?? 0 });
         if (!result?.filled || result.failed?.length) throw new Error('The page did not accept this update. Review this question on the page.');
-        if (message.type === 'APPLYAI_QUESTION_UNDO') { const { recordQuestionUndo } = await import('./questionChat'); await recordQuestionUndo(user.uid, scan.tabId, scan.url, field.id, value); }
+        if (message.type === 'APPLYAI_QUESTION_UNDO') { const { recordQuestionUndo } = await import('./questionChat'); await recordQuestionUndo(user.uid, scan.tabId, scan.url, field, value); }
         editedFields.current.add(field.id); setValues((old) => ({ ...old, [field.id]: value })); setFilled(false);
         setUnanswered((current) => current.filter((item) => item.id !== field.id && item.id !== field.frameFieldId));
         setOptionalUnanswered((current) => current.filter((item) => item.id !== field.id && item.id !== field.frameFieldId));
@@ -649,15 +628,13 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     <header className="panel-header"><a className="brand" href="dashboard.html" target="_blank"><span className="brand-mark small">A</span><span>apply<span className="brand-accent">ai</span></span></a><a className="button quiet compact" href="dashboard.html" target="_blank">{profile.updatedAt ? 'Edit profile' : 'Set up profile'}</a><button className="button quiet compact" onClick={async () => { await discard(); await onLogout(); }}>Sign out</button></header>
     <section className="panel-intro"><p className="eyebrow">APPLICATION ASSISTANT</p><h1>Let’s fill this out.</h1><p className="muted">Your profile stays yours. You choose what gets filled.</p></section>
     <ProfileLinkShortcuts key={`links:${user.uid}`} profile={profile} />
-    <JobChat key={`chat:${user.uid}`} profile={profile} loadJob={loadChatJob} available={firebaseAppCheckReady} />
+    <JobChat key={`chat:${user.uid}`} loadJob={loadChatJob} available={Boolean(apiOrigin)} />
     {error && <div className="notice error compact-notice" role="alert">{error}</div>}{notice && <div className="notice success compact-notice" role="status">{notice}</div>}
     {unanswered.length > 0 && <details className="notice info compact-notice" aria-label="Questions needing attention"><summary>{unanswered.length} unresolved question{unanswered.length === 1 ? '' : 's'}</summary><ul>{unanswered.map((field) => <li key={`${field.frameId ?? 0}-${field.id}`}><strong>{field.label}</strong><p className="field-hint">{field.reason}</p></li>)}</ul></details>}
     {optionalUnanswered.length > 0 && <details className="compact-notice" aria-label="Optional questions left blank"><summary>{optionalUnanswered.length} optional question{optionalUnanswered.length === 1 ? '' : 's'} left blank</summary><ul>{optionalUnanswered.map((field) => <li key={`${field.frameId ?? 0}-${field.id}`}><strong>{field.label}</strong><p className="field-hint">{field.reason}</p></li>)}</ul></details>}
     {!loading && !profile.updatedAt && <div className="notice info compact-notice">You can scan questions without a resume or saved profile. Add or enter your details to answer missing questions. After saving a profile, <button className="text-button" onClick={refreshProfile}>refresh the profile here</button>.</div>}
     <div className="ai-settings" hidden>
       <p className="field-hint">AI first extracts the application questions and job description. Answers use your saved information, on-device AI, and approved cloud AI. Filling is verified and unresolved questions are marked on the application page.</p>
-      {import.meta.env.VITE_FIREBASE_APPCHECK_DEBUG === 'true' && <button className="button secondary wide" disabled={busy} onClick={copyDebugToken}>Copy App Check debug token</button>}
-      {debugSetup && <div className="notice info compact-notice"><p className="field-hint">Register this token under project <strong>{debugSetup.projectId}</strong>, web app <strong>{debugSetup.appId}</strong>.</p><a href={debugSetup.consoleUrl} target="_blank" rel="noreferrer">Open this app’s App Check settings</a>{debugTokenFallback && <label className="form-field"><span>Extension debug token — paste into Firebase</span><input readOnly value={debugTokenFallback} onFocus={(event) => event.target.select()} /></label>}</div>}
       <button className="button secondary wide" disabled={busy} onClick={checkConnection}>Check AI Connection</button>
       <button className="button secondary wide" disabled={busy} onClick={copyDiagnostics}>Copy diagnostic logs</button>
       <p className="field-hint">Logs contain question labels and processing events, without saved answer values, resume contents or credentials.</p>
@@ -667,7 +644,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     <label className="show-steps"><input type="checkbox" checked={showSteps} disabled={busy} onChange={(event) => setShowSteps(event.target.checked)} /> Show Steps</label>
     {busy && showSteps && scan && <div><button className="button secondary" onClick={() => { void controlSteps(paused ? 'resume' : 'pause'); }}>{paused ? 'Resume' : 'Pause'}</button><button className="button secondary" onClick={() => { void controlSteps('stop'); }}>Stop</button></div>}
     <button className="button primary wide scan-button" onClick={() => { void autofill(); }} disabled={loading || !restored || busy}>{busy ? 'Autofilling…' : 'Autofill'}</button>
-    {firebaseAppCheckReady && <p className="field-hint autofill-cloud-hint">Autofill can send job details, profile facts, and saved answers to Gemini.</p>}
+    {Boolean(apiOrigin) && <p className="field-hint autofill-cloud-hint">Autofill can send job details, profile facts, and saved answers to OpenAI.</p>}
     <button className="button secondary wide" disabled={loading || busy} onClick={() => { void openDocumentEditor('resume'); }}>Edit Resume</button>
     {import.meta.env.VITE_DOCUMENT_SERVICE_URL && <button className="button secondary wide" disabled={loading || busy} onClick={() => { void openDocumentEditor('cover-letter'); }}>Edit Cover Letter</button>}
     <p className="field-hint">Opens a floating editor on the job page. Start with your default resume or choose another saved version.</p>
