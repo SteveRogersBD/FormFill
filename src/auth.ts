@@ -1,0 +1,39 @@
+import { ApiError, apiOrigin, jsonRequest, requestJson } from './api';
+
+export interface User { uid: string; email: string | null; }
+
+interface LoginResponse {
+  user: { id: string; email: string | null };
+  session: { access_token: string; refresh_token: string; expires_in: number };
+}
+
+interface Session {
+  user: User;
+  accessToken: string;
+  refreshToken: string;
+  expiresAt: number;
+}
+
+const sessionKey = 'applyai.session';
+
+function readSession(): Session | null {
+  try { return JSON.parse(localStorage.getItem(sessionKey) ?? 'null') as Session | null; }
+  catch { return null; }
+}
+
+function writeSession(session: Session | null): void {
+  if (session) localStorage.setItem(sessionKey, JSON.stringify(session));
+  else localStorage.removeItem(sessionKey);
+  window.dispatchEvent(new Event(sessionKey));
+}
+
+function saveSession(response: LoginResponse): Session {
+  const session = {
+    user: { uid: response.user.id, email: response.user.email },
+    accessToken: response.session.access_token,
+    refreshToken: response.session.refresh_token,
+    expiresAt: Date.now() + response.session.expires_in * 1000,
+  };
+  writeSession(session);
+  return session;
+}
