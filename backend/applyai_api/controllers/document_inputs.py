@@ -41,7 +41,6 @@ def draft_context(kind: str, command, *, format: str) -> dict:
         if not paragraphs:
             raise APIError(422, "The document has no editable paragraphs.")
 
-
     if not paragraphs:
         if kind == "resume" and format == "docx":
             raise APIError(400, "Supply an owned DOCX or editable paragraphs.")
@@ -71,7 +70,9 @@ def draft_context(kind: str, command, *, format: str) -> dict:
         "paragraphs": paragraphs,
         "draft_revision": revision,
     }
-    source_id = command.resume_file_id or (command.file_id if format == "latex" else None)
+    source_id = command.resume_file_id or (
+        command.file_id if format == "latex" else None
+    )
     if source_id:
         data, suffix = uploaded_file(source_id)
         context["source_text"] = extract_text(data, suffix)
