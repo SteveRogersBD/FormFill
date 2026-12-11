@@ -51,7 +51,8 @@ def undo(identifier: str):
         {
             "result": previous,
             "previous_result": None,
-            "messages": session["messages"][:-1],
+            "previous_messages": None,
+            "messages": session["previous_messages"] or [],
             "last_request": None,
             "revision": session["revision"] + 1,
         },
