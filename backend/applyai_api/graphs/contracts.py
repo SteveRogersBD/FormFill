@@ -10,8 +10,12 @@ Instruction = Annotated[str, StringConstraints(strip_whitespace=True, max_length
 JobDescription = Annotated[
     str, StringConstraints(strip_whitespace=True, max_length=35_000)
 ]
-DocumentText = Annotated[str, StringConstraints(strip_whitespace=False, max_length=45_000)]
-ParagraphText = Annotated[str, StringConstraints(strip_whitespace=False, max_length=8_000)]
+DocumentText = Annotated[
+    str, StringConstraints(strip_whitespace=False, max_length=45_000)
+]
+ParagraphText = Annotated[
+    str, StringConstraints(strip_whitespace=False, max_length=8_000)
+]
 AnswerText = Annotated[str, StringConstraints(max_length=20_000)]
 Workflow = Literal["resume", "cover_letter", "application"]
 
