@@ -41,6 +41,7 @@ def fits(question: dict, value: str | list[str] | None) -> bool:
         return (
             isinstance(value, list)
             and bool(value)
+            and all(isinstance(item, str) for item in value)
             and len(set(value)) == len(value)
             and all(item in options for item in value)
         )
