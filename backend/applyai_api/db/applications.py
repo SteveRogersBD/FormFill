@@ -25,3 +25,7 @@ def change_status(token: str, identifier: str, status: str) -> dict | None:
         params={"id": f"eq.{identifier}"}, json={"status": status},
     )
     return rows[0] if rows else None
+
+
+def delete_application(token: str, identifier: str) -> None:
+    api_request("DELETE", HISTORY, token=token, params={"id": f"eq.{identifier}"})
