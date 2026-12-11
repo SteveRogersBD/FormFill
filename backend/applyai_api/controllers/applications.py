@@ -68,3 +68,14 @@ def discard_plan(identifier: str):
     session = plan(identifier)
     workflows.discard_session(session["id"], g.access_token)
     return "", 204
+
+
+@controller.post("/plans/<identifier>/questions/<field_id>/answer")
+def revise_answer(identifier: str, field_id: str):
+    command = validated(EditTurn)
+    if command.paragraph_id or command.field_id not in {None, field_id}:
+        raise APIError(400, "Send the target question in the request URL.")
+    return jsonify(run_turn(
+        plan(identifier), str(command.request_id), command.expected_revision,
+        {"instruction": command.instruction, "field_id": field_id},
+    ))
