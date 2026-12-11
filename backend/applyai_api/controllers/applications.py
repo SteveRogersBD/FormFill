@@ -8,7 +8,11 @@ from ..errors import APIError
 from ..graphs.application import answer, fits, label_key
 from ..graphs.context import SENSITIVE_LABEL, profile_facts, prompt
 from ..graphs.contracts import (
-    AnalyzeApplication, AnswerEdit, ApplicationChat, ApplicationRecord, ApplicationStatus,
+    AnalyzeApplication,
+    AnswerEdit,
+    ApplicationChat,
+    ApplicationRecord,
+    ApplicationStatus,
     EditTurn,
 )
 from ..graphs.sessions import public_session, run_turn, start, unlocked
@@ -35,26 +39,40 @@ def analyze():
     for item in questions:
         item["sensitive"] |= bool(SENSITIVE_LABEL.search(item["label"]))
     job = command.job.model_dump()
-    scope = sha256("\n".join(job[key] for key in ("company", "role", "url")).encode()).hexdigest()
+    scope = sha256(
+        "\n".join(job[key] for key in ("company", "role", "url")).encode()
+    ).hexdigest()
     preferences = applicant.get("preferences")
     preferences = preferences if isinstance(preferences, dict) else {}
     share = command.share_sensitive and preferences.get("eeoOptIn") is True
     allowed = {
-        label_key(item["label"]) for item in questions
-        if not item["sensitive"] or share
+        label_key(item["label"]) for item in questions if not item["sensitive"] or share
     }
     memory = applications.remembered_answers(g.access_token, scope)
-    approved = {**memory, **{label_key(k): v for k, v in command.approved_answers.items()}}
+    approved = {
+        **memory,
+        **{label_key(k): v for k, v in command.approved_answers.items()},
+    }
     facts = profile_facts(applicant)
-    facts.update({
-        f"preference.{key}": value for key, value in preferences.items()
-        if key not in {"eeoOptIn", "updatedAt"} and (share or not SENSITIVE_LABEL.search(key))
-        and value not in (None, "", [], {})
-    })
+    facts.update(
+        {
+            f"preference.{key}": value
+            for key, value in preferences.items()
+            if key not in {"eeoOptIn", "updatedAt"}
+            and (share or not SENSITIVE_LABEL.search(key))
+            and value not in (None, "", [], {})
+        }
+    )
     context = {
-        "job": job, "job_scope": scope, "questions": questions, "facts": facts,
-        "approved_answers": {key: value for key, value in approved.items() if key in allowed},
-        "share_sensitive": share, "rules": prompt("application.txt"),
+        "job": job,
+        "job_scope": scope,
+        "questions": questions,
+        "facts": facts,
+        "approved_answers": {
+            key: value for key, value in approved.items() if key in allowed
+        },
+        "share_sensitive": share,
+        "rules": prompt("application.txt"),
     }
     return jsonify(start("application", command, context)), 201
 
@@ -76,10 +94,14 @@ def revise_answer(identifier: str, field_id: str):
     command = validated(EditTurn)
     if command.paragraph_id or command.field_id not in {None, field_id}:
         raise APIError(400, "Send the target question in the request URL.")
-    return jsonify(run_turn(
-        plan(identifier), str(command.request_id), command.expected_revision,
-        {"instruction": command.instruction, "field_id": field_id},
-    ))
+    return jsonify(
+        run_turn(
+            plan(identifier),
+            str(command.request_id),
+            command.expected_revision,
+            {"instruction": command.instruction, "field_id": field_id},
+        )
+    )
 
 
 @controller.patch("/plans/<identifier>/questions/<field_id>")
@@ -88,7 +110,9 @@ def edit_answer(identifier: str, field_id: str):
     session = plan(identifier)
     if session["revision"] != command.expected_revision or session["result"] is None:
         raise APIError(409, "A newer plan revision is available.")
-    question = next((q for q in session["context"]["questions"] if q["id"] == field_id), None)
+    question = next(
+        (q for q in session["context"]["questions"] if q["id"] == field_id), None
+    )
     if question is None:
         raise APIError(404, "Question not found.")
     if question["kind"] == "file":
@@ -108,9 +132,13 @@ def edit_answer(identifier: str, field_id: str):
     ]
     updated = workflows.change_session(
         session,
-        {"result": result, "previous_result": session["result"],
-         "previous_messages": session["messages"],
-         "last_request": None, "revision": session["revision"] + 1},
+        {
+            "result": result,
+            "previous_result": session["result"],
+            "previous_messages": session["messages"],
+            "last_request": None,
+            "revision": session["revision"] + 1,
+        },
         conditions=unlocked(),
     )
     if updated is None:
@@ -118,8 +146,10 @@ def edit_answer(identifier: str, field_id: str):
     if command.remember:
         try:
             applications.remember_answer(
-                g.access_token, session["context"]["job_scope"],
-                label_key(question["label"]), command.value,
+                g.access_token,
+                session["context"]["job_scope"],
+                label_key(question["label"]),
+                command.value,
             )
         except (APIError, SupabaseError):
             return jsonify({**public_session(updated), "remembered": False})
@@ -129,10 +159,14 @@ def edit_answer(identifier: str, field_id: str):
 @controller.post("/plans/<identifier>/chat")
 def chat(identifier: str):
     command = validated(ApplicationChat)
-    return jsonify(run_turn(
-        plan(identifier), str(command.request_id), command.expected_revision,
-        {"instruction": command.instruction, "chat": True},
-    ))
+    return jsonify(
+        run_turn(
+            plan(identifier),
+            str(command.request_id),
+            command.expected_revision,
+            {"instruction": command.instruction, "chat": True},
+        )
+    )
 
 
 @controller.get("")
@@ -145,19 +179,28 @@ def history():
     if not 1 <= limit <= 100 or not 0 <= offset <= 2_147_483_647:
         raise APIError(400, "Limit must be 1 to 100 and offset non-negative.")
     rows = applications.list_history(g.access_token, limit, offset)
-    return jsonify({"applications": rows, "next_offset": offset + limit if len(rows) == limit else None})
+    return jsonify(
+        {
+            "applications": rows,
+            "next_offset": offset + limit if len(rows) == limit else None,
+        }
+    )
 
 
 @controller.post("")
 def create_history():
     command = validated(ApplicationRecord)
-    return jsonify(applications.save_application(g.access_token, command.model_dump())), 201
+    return jsonify(
+        applications.save_application(g.access_token, command.model_dump())
+    ), 201
 
 
 @controller.patch("/<identifier>")
 def update_history(identifier: str):
     command = validated(ApplicationStatus)
-    result = applications.change_status(g.access_token, session_id(identifier), command.status)
+    result = applications.change_status(
+        g.access_token, session_id(identifier), command.status
+    )
     if result is None:
         raise APIError(404, "Application not found.")
     return jsonify(result)
