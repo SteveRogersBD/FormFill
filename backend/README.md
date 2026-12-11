@@ -79,9 +79,11 @@ session's most recent result. For a new generation, use a new request ID.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| POST | `/api/resumes/extract` | Extract verified candidates from an owned `file_id`. |
+| POST | `/api/resumes/extract` | Extract verified candidates from an owned `file_id` or pasted `text`. |
 | POST | `/api/resumes/tailor` | Tailor a resume for a `job` and optional `instruction`. Default format is `latex`. |
 | POST | `/api/cover-letters/draft` | Create or revise a cover letter for a `job`. |
+| POST | `/api/applications/extract` | Interpret job text and labels for captured form controls. |
+| POST | `/api/applications/chat` | Start a chat about a job before scanning the application. |
 | POST | `/api/applications/analyze` | Analyze a scan with `job`, `questions`, and optional approved answers. |
 | GET, DELETE | `/api/workflow-sessions/<id>` | Reopen or discard the temporary session. |
 | POST | `/api/workflow-sessions/<id>/messages` | Send an instruction to the same workflow. |
@@ -93,6 +95,7 @@ session's most recent result. For a new generation, use a new request ID.
 | GET, POST | `/api/applications` | List or create application history. |
 | PATCH, DELETE | `/api/applications/<id>` | Update status or remove a history entry. |
 | GET, POST | `/api/document-versions` | List a library or save a named version from a draft session. |
+| POST, PATCH | `/api/document-versions/resume-files[/<id>]` | Save or replace a reviewed PDF resume version. |
 | GET, DELETE | `/api/document-versions/<id>` | Reopen or remove a saved version. |
 | POST | `/api/document-versions/<id>/default` | Choose the default for that document kind. |
 
