@@ -160,6 +160,12 @@ function allowedDownload(value) {
   if (!trusted.has(url.origin) || url.username || url.password || !/^\/(?:[\w.-]+\/)?cache\/files\//.test(url.pathname)) {
     throw error(400, 'Unexpected document export address.');
   }
+  // Browser exports use the public origin. Inside Docker, localhost is this container.
+  if (url.origin === origin) {
+    const internal = new URL(editorUrl);
+    url.protocol = internal.protocol;
+    url.host = internal.host;
+  }
   return url;
 }
 
