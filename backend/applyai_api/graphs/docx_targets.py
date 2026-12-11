@@ -59,5 +59,7 @@ def editor_targets(data: bytes) -> list[dict]:
         if text.strip():
             targets.append({"id": f"p{index}", "text": text, "editable": True})
             if len(targets) > 250 or len(text) > 8_000:
-                raise APIError(413, "The document exceeds the editable paragraph limits.")
+                raise APIError(
+                    413, "The document exceeds the editable paragraph limits."
+                )
     return targets
