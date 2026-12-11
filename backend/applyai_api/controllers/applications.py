@@ -6,7 +6,7 @@ from ..db import applications, workflows
 from ..db.client import SupabaseError
 from ..errors import APIError
 from ..graphs.application import answer, fits, label_key
-from ..graphs.context import SENSITIVE_LABEL, profile_facts, prompt
+from ..graphs.context import SENSITIVE_LABEL, prompt
 from ..graphs.contracts import (
     AnalyzeApplication,
     AnswerEdit,
@@ -16,7 +16,7 @@ from ..graphs.contracts import (
     EditTurn,
 )
 from ..graphs.sessions import public_session, run_turn, start, unlocked
-from .workflow_inputs import authenticate, profile, session_id, validated
+from .workflow_inputs import authenticate, session_id, validated
 
 controller = Blueprint("applications", __name__, url_prefix="/api/applications")
 controller.before_request(authenticate)
@@ -32,7 +32,6 @@ def plan(identifier: str) -> dict:
 @controller.post("/analyze")
 def analyze():
     command = validated(AnalyzeApplication)
-    applicant = profile()
     questions = [item.model_dump() for item in command.questions]
     if len({item["id"] for item in questions}) != len(questions):
         raise APIError(400, "Question IDs must be unique.")
@@ -46,36 +45,14 @@ def analyze():
         if job["company"] and (job["role"] or job["url"])
         else ""
     )
-    preferences = applicant.get("preferences")
-    preferences = preferences if isinstance(preferences, dict) else {}
-    share = command.share_sensitive and preferences.get("eeoOptIn") is True
-    allowed = {
-        label_key(item["label"]) for item in questions if not item["sensitive"] or share
-    }
-    memory = applications.remembered_answers(g.access_token, scope) if scope else {}
-    approved = {
-        **memory,
-        **{label_key(k): v for k, v in command.approved_answers.items()},
-    }
-    facts = profile_facts(applicant)
-    facts.update(
-        {
-            f"preference.{key}": value
-            for key, value in preferences.items()
-            if key not in {"eeoOptIn", "updatedAt"}
-            and (share or not SENSITIVE_LABEL.search(key))
-            and value not in (None, "", [], {})
-        }
-    )
     context = {
         "job": job,
         "job_scope": scope,
         "questions": questions,
-        "facts": facts,
-        "approved_answers": {
-            key: value for key, value in approved.items() if key in allowed
+        "provided_answers": {
+            label_key(key): value for key, value in command.approved_answers.items()
         },
-        "share_sensitive": share,
+        "sensitive_requested": command.share_sensitive,
         "rules": prompt("application.txt"),
     }
     return jsonify(start("application", command, context)), 201
