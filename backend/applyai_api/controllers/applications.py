@@ -159,3 +159,9 @@ def update_history(identifier: str):
     if result is None:
         raise APIError(404, "Application not found.")
     return jsonify(result)
+
+
+@controller.delete("/<identifier>")
+def delete_history(identifier: str):
+    applications.delete_application(g.access_token, session_id(identifier))
+    return "", 204
