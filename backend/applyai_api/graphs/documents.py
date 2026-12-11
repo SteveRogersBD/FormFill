@@ -1,3 +1,5 @@
+import re
+
 from ..errors import APIError
 from .context import cited_facts
 from .model import generate
@@ -69,6 +71,10 @@ def document_fields(state: State) -> list[dict]:
             raise APIError(422, "The draft included an invalid edit or fact reference.")
         if len(field.text) > 8_000:
             raise APIError(422, "A generated section exceeded the allowed length.")
+        if source.get("word_snapshot"):
+            before = baseline[field.id]["text"]
+            if re.findall(r"[\t\n]", before) != re.findall(r"[\t\n]", field.text):
+                raise APIError(422, "A generated edit changed the Word paragraph layout.")
         if field.text and not references and source["workflow"] == "resume":
             raise APIError(
                 422, "A resume section was returned without supporting evidence."
