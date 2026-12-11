@@ -39,6 +39,7 @@ class ExtractResume(Start):
 class DraftDocument(Start):
     job: Job
     file_id: str | None = Field(default=None, max_length=220)
+    resume_file_id: str | None = Field(default=None, max_length=220)
     template: DocumentText = ""
     paragraphs: list[Paragraph] = Field(default_factory=list, max_length=250)
     draft_revision: ShortText = ""
