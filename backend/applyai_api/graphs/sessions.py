@@ -24,6 +24,7 @@ def public_session(session: dict) -> dict:
         "revision": session["revision"],
         "result": session["result"],
         "expires_at": session["expires_at"],
+        "messages": session["messages"],
     }
 
 
