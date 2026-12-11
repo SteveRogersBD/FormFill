@@ -80,7 +80,7 @@ class Question(Contract):
 
 class AnalyzeApplication(Start):
     job: Job
-    questions: list[Question] = Field(min_length=1, max_length=100)
+    questions: list[Question] = Field(min_length=1, max_length=200)
     approved_answers: dict[ShortText, AnswerText | list[ShortText]] = Field(
         default_factory=dict, max_length=100
     )
