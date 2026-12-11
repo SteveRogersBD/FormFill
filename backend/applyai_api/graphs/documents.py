@@ -15,7 +15,6 @@ def draft_document(state: State) -> dict:
             "template",
             "reference",
             "paragraphs",
-            "source_text",
         )
         if key in source
     }
