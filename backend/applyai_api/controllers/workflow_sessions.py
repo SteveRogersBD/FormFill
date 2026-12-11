@@ -31,3 +31,9 @@ def message(identifier: str):
         "paragraph_id": command.paragraph_id,
     }
     return jsonify(run_turn(session, str(command.request_id), command.expected_revision, options))
+
+
+@controller.delete("/<identifier>")
+def discard(identifier: str):
+    workflows.discard_session(session_id(identifier), g.access_token)
+    return "", 204
