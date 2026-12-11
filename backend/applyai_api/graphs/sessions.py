@@ -112,3 +112,16 @@ def run_turn(session: dict, request_id: str, expected: int, options: dict) -> di
             )
         except Exception:
             current_app.logger.warning("Workflow lease cleanup failed; the lease will expire.")
+
+
+def start(kind: str, command, context: dict) -> dict:
+    identifier = str(command.session_id)
+    try:
+        session = workflows.get_session(identifier, g.access_token)
+    except APIError as error:
+        if error.code != 404:
+            raise
+        session = workflows.create_session(g.user_id, identifier, kind, context)
+    if session["workflow"] != kind or session["context"] != context:
+        raise APIError(409, "This session ID belongs to a different workflow request.")
+    return run_turn(session, str(command.request_id), 0, {"instruction": command.instruction})
