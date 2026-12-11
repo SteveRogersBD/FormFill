@@ -23,7 +23,7 @@ class Job(Contract):
     company: ShortText = ""
     role: ShortText = ""
     description: JobDescription = ""
-    url: ShortText = ""
+    url: str = Field(default="", max_length=3000)
 
 
 class Start(Contract):
@@ -113,7 +113,7 @@ class Revision(Contract):
 class ApplicationRecord(Contract):
     company: ShortText = Field(min_length=1)
     role: ShortText = Field(min_length=1)
-    url: ShortText
+    url: str = Field(max_length=3000)
     status: Literal["in_progress", "submitted", "interview", "rejected", "offer"] = (
         "in_progress"
     )
