@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { ApplicationSession } from './plannerModel';
 import { findProfileValue, isCoverLetterField, isSensitiveField, isWeakFieldLabel, type DetectedField } from './fields';
 import { PROFILE_FIELDS, profileFieldValue, type ProfileField, type ResumeProfile } from './profile';
 import { PREFERENCE_FIELDS, preferenceAnswer, preferenceSelections, type AnswerKey, type Preferences } from './preferences';
@@ -10,7 +11,7 @@ export interface PlannerInput {
   fields: DetectedField[];
   profile: ResumeProfile;
   preferences: Preferences;
-  job: { company: string; role: string; description?: string };
+  job: { company: string; role: string; description?: string; url?: string };
   allowCloud: boolean;
   fixedAnswers?: Record<string, string>;
   previousAnswers?: Record<string, string>;
@@ -29,6 +30,7 @@ export interface PlanEntry {
 }
 export interface PlannerResult {
   entries: PlanEntry[];
+  session?: ApplicationSession;
   warnings: string[];
   attempts: InferenceSource[];
   coverage?: { sent: number; returned: number };
