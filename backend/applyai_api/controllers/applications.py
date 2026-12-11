@@ -40,8 +40,11 @@ def analyze():
         item["sensitive"] |= bool(SENSITIVE_LABEL.search(item["label"]))
     job = command.job.model_dump()
     scope = (
-        sha256("\n".join(job[key] for key in ("company", "role", "url")).encode()).hexdigest()
-        if job["company"] and (job["role"] or job["url"]) else ""
+        sha256(
+            "\n".join(job[key] for key in ("company", "role", "url")).encode()
+        ).hexdigest()
+        if job["company"] and (job["role"] or job["url"])
+        else ""
     )
     preferences = applicant.get("preferences")
     preferences = preferences if isinstance(preferences, dict) else {}
@@ -121,10 +124,15 @@ def edit_answer(identifier: str, field_id: str):
     if command.value is not None and not fits(question, command.value):
         raise APIError(400, "The value does not fit the scanned field.")
     if command.remember and (
-        not command.approved or command.value is None or question["sensitive"]
+        not command.approved
+        or command.value is None
+        or question["sensitive"]
         or not session["context"]["job_scope"]
     ):
-        raise APIError(400, "Remember an approved answer on an identified job without sensitive data.")
+        raise APIError(
+            400,
+            "Remember an approved answer on an identified job without sensitive data.",
+        )
     status = "edited" if command.value is not None else "needs_input"
     edited = answer(question, status, command.value)
     edited["approved"] = command.approved and command.value is not None
