@@ -9,7 +9,8 @@ import { emptyProfile } from '../profile';
 const mocks = vi.hoisted(() => ({
   library: vi.fn(), session: vi.fn(), request: vi.fn(), profile: vi.fn(), tailor: vi.fn(),
 }));
-vi.mock('../officeApi', () => ({ loadCoverLetterLibrary: mocks.library, officeSession: mocks.session, officeRequest: mocks.request }));
+vi.mock('../officeApi', () => ({ officeSession: mocks.session, officeRequest: mocks.request }));
+vi.mock('../resumeVersions', () => ({ loadResumeLibrary: mocks.library }));
 vi.mock('../data', () => ({ loadProfile: mocks.profile }));
 vi.mock('../resumeTailoring', () => ({ tailorOfficeResume: mocks.tailor }));
 vi.mock('../diagnostics', () => ({ diagnostic: vi.fn() }));
