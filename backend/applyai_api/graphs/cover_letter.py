@@ -16,7 +16,9 @@ def render(state: State) -> dict:
             "kind": "cover_letter_draft",
             "source_revision": context["draft_revision"],
             "fields": fields,
-            "edits": word_edits(context, fields) if context.get("word_snapshot") else [],
+            "edits": word_edits(context, fields)
+            if context.get("word_snapshot")
+            else [],
             "text": "\n\n".join(field["text"] for field in fields if field["text"]),
         }
     }
