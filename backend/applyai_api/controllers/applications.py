@@ -56,3 +56,8 @@ def analyze():
         "share_sensitive": share, "rules": prompt("application.txt"),
     }
     return jsonify(start("application", command, context)), 201
+
+
+@controller.get("/plans/<identifier>")
+def read_plan(identifier: str):
+    return jsonify(public_session(plan(identifier)))
