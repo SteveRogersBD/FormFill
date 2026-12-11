@@ -1,5 +1,7 @@
 import { z } from 'zod';
-import { getFirebaseServices } from './firebase';
+import { apiRequest } from './auth';
+import { resumeFileId, uploadResumePdf } from './data';
+import { emptyProfile } from './profile';
 import { resumeProfileSchema, type ResumeProfile } from './profile';
 import { documentFromText, resumeDocumentSchema, type ResumeDocument } from './resumeDocument';
 
@@ -15,7 +17,7 @@ export const resumeVersionSchema = z.object({
   job: z.object({ company: z.string().max(300), role: z.string().max(500), url: z.string().max(3000) }).optional(),
 });
 
-export type ResumeVersion = z.infer<typeof resumeVersionSchema> & { id: string };
+export type ResumeVersion = z.infer<typeof resumeVersionSchema> & { id: string; revision?: number };
 export interface ResumeLibrary { versions: ResumeVersion[]; defaultId: string; }
 
 export async function loadResumeDocument(version: ResumeVersion): Promise<ResumeDocument> {
@@ -25,77 +27,60 @@ export async function loadResumeDocument(version: ResumeVersion): Promise<Resume
   return documentFromText(await extractResumeText(base64ToBytes(attachment.data).buffer));
 }
 
-export async function loadResumeLibrary(uid: string): Promise<ResumeLibrary> {
-  const { db } = await getFirebaseServices();
-  const { collection, doc, getDocs, getDoc } = await import('firebase/firestore');
-  const [records, settings] = await Promise.all([
-    getDocs(collection(db, 'users', uid, 'resumes')),
-    getDoc(doc(db, 'users', uid, 'resumeSettings', 'current')),
-  ]);
-  const versions = records.docs.map((record) => ({ id: record.id, ...resumeVersionSchema.parse(record.data()) })).sort((a, b) => b.updatedAt - a.updatedAt);
-  return { versions, defaultId: typeof settings.data()?.defaultId === 'string' ? settings.data()!.defaultId : '' };
+type VersionRow = {
+  id: string; name: string; revision: number; is_default: boolean;
+  created_at: string; updated_at: string; pdf_file_id: string | null; docx_file_id: string | null;
+  document?: Record<string, unknown>; job: ResumeVersion['job'] | Record<string, never>;
+};
+
+function versionFromRow(row: VersionRow): ResumeVersion {
+  const pdfPath = row.pdf_file_id!;
+  return { ...resumeVersionSchema.parse({
+    name: row.name, profile: { ...emptyProfile(), ...row.document?.profile as object, resumePath: pdfPath },
+    document: row.document?.editorDocument, latexSource: row.document?.latexSource ?? row.document?.latex,
+    pdfPath, docxPath: row.docx_file_id ?? undefined,
+    createdAt: Date.parse(row.created_at), updatedAt: Date.parse(row.updated_at),
+    job: row.job?.url ? row.job : undefined,
+  }), id: row.id, revision: row.revision };
 }
 
-export async function preserveUploadedResume(uid: string, profile: ResumeProfile, options: { updateProfile?: boolean; makeDefault?: boolean } = {}): Promise<void> {
-  if (!profile.resumePath) return;
-  const { db } = await getFirebaseServices();
-  const { collection, doc, getDocs, query, where, runTransaction } = await import('firebase/firestore');
-  const existing = await getDocs(query(collection(db, 'users', uid, 'resumes'), where('pdfPath', '==', profile.resumePath)));
-  if (!existing.empty) return;
-  const id = `import-${encodeURIComponent(profile.resumePath.split('/').pop()!).slice(0, 300)}`;
-  const record = doc(db, 'users', uid, 'resumes', id);
-  const settings = doc(db, 'users', uid, 'resumeSettings', 'current');
-  await runTransaction(db, async (transaction) => {
-    const [saved, config] = await Promise.all([transaction.get(record), transaction.get(settings)]);
-    if (saved.exists()) return;
-    const time = profile.updatedAt ?? Date.now();
-    transaction.set(record, resumeVersionSchema.parse({ name: 'Uploaded resume', profile, pdfPath: profile.resumePath, createdAt: time, updatedAt: time }));
-    if (options.updateProfile) transaction.set(doc(db, 'users', uid, 'profile', 'current'), profile);
-    if (options.makeDefault || !config.exists()) transaction.set(settings, { defaultId: id });
-  });
+export async function loadResumeLibrary(uid: string, kind = 'resume'): Promise<ResumeLibrary> {
+  const versions: ResumeVersion[] = [];
+  let defaultId = '';
+  let offset: number | null = 0;
+  while (offset !== null) {
+    const page: { versions: VersionRow[]; next_offset: number | null } = await apiRequest(`document-versions?kind=${kind}&offset=${offset}`, 'GET', undefined, uid);
+    const rows = await Promise.all(page.versions.filter((row) => row.pdf_file_id).map((row) => row.docx_file_id ? row : apiRequest<VersionRow>(`document-versions/${row.id}`, 'GET', undefined, uid)));
+    for (const row of rows) {
+      versions.push(versionFromRow(row));
+      if (row.is_default) defaultId = row.id;
+    }
+    offset = page.next_offset;
+  }
+  return { versions: versions.sort((a, b) => b.updatedAt - a.updatedAt), defaultId };
 }
 
 export async function saveResumeVersion(uid: string, input: { name: string; profile: ResumeProfile; document?: ResumeDocument; latexSource?: string; file: File; job?: ResumeVersion['job']; replace?: ResumeVersion; makeDefault?: boolean }): Promise<ResumeVersion> {
-  const { uploadResumePdf } = await import('./data');
-  const { db, storage } = await getFirebaseServices();
-  const { doc, runTransaction } = await import('firebase/firestore');
-  const id = input.replace?.id ?? crypto.randomUUID();
-  // Validate before uploading so invalid drafts cannot leave unused files behind.
   const draft = resumeVersionSchema.parse({
-    name: input.name,
-    profile: input.profile,
-    ...(input.document ? { document: input.document } : {}),
-    ...(input.latexSource !== undefined ? { latexSource: input.latexSource } : {}),
-    pdfPath: 'pending',
-    createdAt: input.replace?.createdAt ?? Date.now(),
-    updatedAt: Math.max(Date.now(), (input.replace?.updatedAt ?? 0) + 1),
-    ...(input.job ? { job: input.job } : {}),
+    ...input, pdfPath: 'pending', createdAt: Date.now(), updatedAt: Date.now(),
   });
-  if (new TextEncoder().encode(JSON.stringify(draft)).length > 900_000) throw new Error('This resume has too much text to save as one version. Shorten its content and retry.');
-  const pdfPath = await uploadResumePdf(input.file, uid);
-  const version = { ...draft, profile: { ...draft.profile, resumePath: pdfPath }, pdfPath };
+  if (input.replace && (input.replace.docxPath || !input.replace.revision)) throw new Error('Save this resume as a new version.');
+  const pdfId = await uploadResumePdf(input.file, uid);
+  const content = { profile: { ...draft.profile, resumePath: pdfId }, editorDocument: draft.document, latexSource: draft.latexSource };
+  let row: VersionRow;
   try {
-    const record = doc(db, 'users', uid, 'resumes', id);
-    const settings = doc(db, 'users', uid, 'resumeSettings', 'current');
-    await runTransaction(db, async (transaction) => {
-      const [saved, config] = await Promise.all([transaction.get(record), transaction.get(settings)]);
-      if (input.replace && (!saved.exists() || saved.data().updatedAt !== input.replace.updatedAt)) throw new Error('This version changed in another editor. Reopen it before replacing it, or save a new version.');
-      transaction.set(record, version);
-      if (input.makeDefault || !config.exists()) transaction.set(settings, { defaultId: id });
-    });
+    row = await apiRequest<VersionRow>(input.replace ? `document-versions/resume-files/${input.replace.id}` : 'document-versions/resume-files', input.replace ? 'PATCH' : 'POST', {
+      name: draft.name, pdf_file_id: pdfId, content, job: draft.job ?? {}, expected_revision: input.replace?.revision,
+    }, uid);
   } catch (reason) {
-    const { ref, deleteObject } = await import('firebase/storage');
-    await deleteObject(ref(storage, pdfPath)).catch(() => undefined);
+    // An ambiguous network failure might have happened after the version was saved.
+    if (reason instanceof ApiError && reason.status < 500) await apiRequest(`files/${resumeFileId(pdfId)}`, 'DELETE', undefined, uid).catch(() => undefined);
     throw reason;
   }
-  return { id, ...version };
+  if (input.makeDefault) await setDefaultResume(uid, row.id);
+  return versionFromRow(row);
 }
 
-export async function setDefaultResume(uid: string, id: string): Promise<void> {
-  const { db } = await getFirebaseServices();
-  const { doc, runTransaction } = await import('firebase/firestore');
-  await runTransaction(db, async (transaction) => {
-    if (!(await transaction.get(doc(db, 'users', uid, 'resumes', id))).exists()) throw new Error('This saved resume no longer exists. Reload the library.');
-    transaction.set(doc(db, 'users', uid, 'resumeSettings', 'current'), { defaultId: id });
-  });
+export function setDefaultResume(uid: string, id: string): Promise<void> {
+  return apiRequest(`document-versions/${encodeURIComponent(id)}/default`, 'POST', undefined, uid);
 }
