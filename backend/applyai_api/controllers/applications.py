@@ -61,3 +61,10 @@ def analyze():
 @controller.get("/plans/<identifier>")
 def read_plan(identifier: str):
     return jsonify(public_session(plan(identifier)))
+
+
+@controller.delete("/plans/<identifier>")
+def discard_plan(identifier: str):
+    session = plan(identifier)
+    workflows.discard_session(session["id"], g.access_token)
+    return "", 204
