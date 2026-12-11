@@ -1,11 +1,11 @@
 from datetime import UTC, datetime
 
 from flask import Blueprint, g, jsonify, request
+from pydantic import Field
 
 from ..db import documents, files, workflows
 from ..errors import APIError
-from ..graphs.contracts import Contract, SaveDocument, ShortText
-from pydantic import Field
+from ..graphs.contracts import Contract, Job, SaveDocument, ShortText
 from .files import user_path
 from .workflow_inputs import authenticate, session_id, validated
 
@@ -73,7 +73,7 @@ class SaveResumeFile(Contract):
     name: ShortText = Field(min_length=1, max_length=120)
     pdf_file_id: ShortText
     content: dict = Field(default_factory=dict)
-    job: dict = Field(default_factory=dict)
+    job: Job = Field(default_factory=Job)
     expected_revision: int | None = Field(default=None, ge=1)
 
 
@@ -87,7 +87,7 @@ def save_resume_file(identifier=None):
     files.create_download_url(path, g.access_token)
     entry = {
         "name": command.name,
-        "job": command.job,
+        "job": command.job.model_dump(),
         "document": command.content,
         "pdf_file_id": path,
     }
