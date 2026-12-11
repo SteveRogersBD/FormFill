@@ -33,7 +33,8 @@ class Start(Contract):
 
 
 class ExtractResume(Start):
-    file_id: str = Field(min_length=1, max_length=220)
+    file_id: str | None = Field(default=None, min_length=1, max_length=220)
+    text: str = Field(default="", max_length=100_000)
 
 
 class DraftDocument(Start):
@@ -97,6 +98,11 @@ class Paragraph(Contract):
 class ApplicationChat(Contract):
     request_id: UUID = Field(default_factory=uuid4)
     expected_revision: int = Field(ge=1)
+    instruction: Instruction = Field(min_length=1)
+
+
+class StartApplicationChat(Start):
+    job: Job
     instruction: Instruction = Field(min_length=1)
 
 
