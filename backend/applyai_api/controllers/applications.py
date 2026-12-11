@@ -15,3 +15,10 @@ from .workflow_inputs import authenticate, profile, session_id, validated
 
 controller = Blueprint("applications", __name__, url_prefix="/api/applications")
 controller.before_request(authenticate)
+
+
+def plan(identifier: str) -> dict:
+    session = workflows.get_session(session_id(identifier), g.access_token)
+    if session["workflow"] != "application":
+        raise APIError(404, "Application plan not found.")
+    return session
