@@ -30,3 +30,10 @@ def save_version(owner: str, entry: dict) -> dict:
         json={**entry, "user_id": owner},
     )
     return rows[0]
+
+
+def set_default(owner: str, identifier: str) -> bool:
+    return private_request(
+        "POST", "/rest/v1/rpc/set_default_document_version",
+        json={"owner_id": owner, "version_id": identifier},
+    ) is True
