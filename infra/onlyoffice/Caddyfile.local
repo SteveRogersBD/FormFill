@@ -17,8 +17,6 @@
     }
 
     handle {
-        reverse_proxy documentserver:80 {
-            header_up X-Forwarded-Host {host}
-        }
+        reverse_proxy documentserver:80
     }
 }
