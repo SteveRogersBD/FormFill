@@ -97,6 +97,8 @@ def prepare(state: State) -> dict:
         if question["kind"] == "file" or (
             question["sensitive"] and not context["share_sensitive"]
         ):
+            if field_id in answers:
+                continue
             answers[field_id] = answer(
                 question, "manual", reason="Complete this field yourself."
             )
