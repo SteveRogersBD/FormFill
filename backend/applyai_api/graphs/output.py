@@ -1,0 +1,45 @@
+from typing import Literal
+
+from .contracts import Contract
+
+
+class ExtractedFact(Contract):
+    field: Literal[
+        "fullName", "email", "phone", "location", "linkedin", "github", "portfolio",
+        "education", "skills", "experience", "projects", "achievements", "other",
+    ]
+    value: str
+    quote: str
+
+
+class ResumeFacts(Contract):
+    facts: list[ExtractedFact]
+    missing_fields: list[str]
+
+
+class DraftField(Contract):
+    id: str
+    text: str
+    fact_ids: list[str]
+
+
+class DocumentDraft(Contract):
+    fields: list[DraftField]
+    notes: list[str]
+
+
+class ProposedAnswer(Contract):
+    field_id: str
+    status: Literal["proposed", "needs_input", "manual"]
+    value: str | list[str] | None
+    fact_ids: list[str]
+    reason: str
+
+
+class ApplicationAnswers(Contract):
+    answers: list[ProposedAnswer]
+
+
+class JobReply(Contract):
+    text: str
+    fact_ids: list[str]
