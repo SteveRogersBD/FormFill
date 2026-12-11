@@ -171,7 +171,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => Prom
     setWorking(true); setError(''); setMessage('');
     try {
       const saved = file && includePdf ? await saveResume(file, profile, user.uid) : await saveProfile({ ...profile, resumePath: file ? '' : profile.resumePath }, user.uid);
-      setProfile(saved); setFile(null); setMessage(includePdf ? 'Your reviewed profile is saved to Firebase.' : 'Your reviewed profile is saved to Firestore. The PDF was not uploaded; resume attachment needs a saved PDF. You can refresh the side panel and scan now.');
+      setProfile(saved); setFile(null); setMessage(includePdf ? 'Your reviewed profile and PDF are saved.' : 'Your reviewed profile is saved. The PDF was not uploaded; resume attachment needs a saved PDF. You can refresh the side panel and scan now.');
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not save your profile. Check the API connection and retry.'); }
     finally { setWorking(false); }
   };
@@ -222,7 +222,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => Prom
       <a className="brand" href="dashboard.html"><span className="brand-mark small">A</span><span>apply<span className="brand-accent">ai</span></span></a>
       <p className="sidebar-label">YOUR WORKSPACE</p>
       <nav aria-label="Dashboard navigation"><a className="sidebar-link selected" href="#personal" onClick={() => setActiveSection('personal')}><span aria-hidden="true">◉</span> My profile</a><a className="sidebar-link" href="#applications"><span aria-hidden="true">▤</span> Applications <span className="sidebar-count">{applications.length}</span></a><a className="sidebar-link" href="#resume"><span aria-hidden="true">▧</span> My resume</a></nav>
-      <div className="sidebar-bottom"><div className="sidebar-account"><div className="avatar">{(user.email || 'U').slice(0, 1).toUpperCase()}</div><div><strong>{'Your account'}</strong><span>{user.email}</span></div></div><button className="button quiet" onClick={onLogout}>Sign out</button></div>
+      <div className="sidebar-bottom"><div className="sidebar-account"><div className="avatar">{(user.email || 'U').slice(0, 1).toUpperCase()}</div><div><strong>Your account</strong><span>{user.email}</span></div></div><button className="button quiet" onClick={onLogout}>Sign out</button></div>
     </aside>
     <div className="dashboard-workspace">
       <header className="topbar"><div><p className="eyebrow">YOUR APPLICATION HOME</p><h1>Profile</h1></div><div className="profile-status"><span className={`status-dot ${profile.updatedAt && !file ? 'complete' : ''}`}></span>{file ? 'Resume ready for review' : profile.updatedAt ? 'Profile saved' : 'Make yourself at home'}</div></header>
