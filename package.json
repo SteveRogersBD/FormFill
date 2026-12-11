@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:local": "tsc -b && vite build --mode localdev",
     "typecheck": "tsc -b --pretty",
     "preview": "vite preview",
     "test": "vitest run"
