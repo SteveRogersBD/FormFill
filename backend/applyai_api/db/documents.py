@@ -15,3 +15,10 @@ def list_versions(token: str, kind: str, offset: int) -> list[dict]:
             "select": "id,name,kind,revision,job,is_default,pdf_file_id,docx_file_id,created_at",
         },
     )
+
+
+def get_version(token: str, identifier: str) -> dict | None:
+    rows = api_request(
+        "GET", VERSIONS, token=token, params={"id": f"eq.{identifier}", "limit": 1}
+    )
+    return rows[0] if rows else None
