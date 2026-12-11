@@ -61,6 +61,7 @@ describe('dashboard profile editors', () => {
       await act(async () => Simulate.change(host.querySelector('input[type="file"]')!, { target: { files: [file] } } as any));
       await act(async () => { await vi.waitFor(() => expect(mocks.parse).toHaveBeenCalledOnce()); });
       const button = (text: string) => [...host.querySelectorAll('button')].find((item) => item.textContent === text)!;
+      await act(async () => host.querySelector<HTMLInputElement>('.cloud-consent input')!.click());
       await act(async () => button('Extract resume with AI').click());
       expect(mocks.extract).toHaveBeenCalledWith('Full fixture resume with three jobs and projects.');
       expect(host.querySelectorAll('#experience .timeline-entry')).toHaveLength(3);
