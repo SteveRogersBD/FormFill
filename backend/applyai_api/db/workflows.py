@@ -83,3 +83,12 @@ def reserve_usage(owner: str, run_id: str, kind: str, reserved_tokens: int) -> N
         raise APIError(429, "The daily workflow usage limit has been reached.")
     if result != "reserved":
         raise APIError(502, "Could not reserve usage for this generation.")
+
+
+def record_usage(owner: str, run_id: str, tokens: dict[str, int]) -> None:
+    private_request(
+        "PATCH",
+        USAGE,
+        params={"user_id": f"eq.{owner}", "request_id": f"eq.{run_id}"},
+        json=tokens,
+    )
