@@ -70,3 +70,9 @@ def make_default(identifier: str):
     if not documents.set_default(g.user_id, session_id(identifier)):
         raise APIError(404, "Document version not found.")
     return "", 204
+
+
+@controller.delete("/<identifier>")
+def delete_version(identifier: str):
+    documents.delete_version(g.access_token, session_id(identifier))
+    return "", 204
