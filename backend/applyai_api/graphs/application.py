@@ -116,7 +116,7 @@ def prepare(state: State) -> dict:
             answers[field_id] = answer(question, "existing", value)
             continue
         label = label_key(question["label"])
-        key = ALIASES.get(label)
+        key = "preferredName" if "preferred name" in label else ALIASES.get(label)
         value = context["approved_answers"].get(label, context["facts"].get(key))
         if (
             isinstance(value, (str, list))
@@ -129,6 +129,10 @@ def prepare(state: State) -> dict:
                 else []
             )
             answers[field_id] = answer(question, "proposed", value, fact_ids=fact_ids)
+        elif key == "preferredName":
+            answers[field_id] = answer(
+                question, "needs_input", reason="Save or confirm your preferred name."
+            )
         else:
             pending.append(question)
     return {"pending": pending, "answers": answers}
