@@ -58,14 +58,20 @@ def turn_context(session: dict, options: dict) -> dict:
         if session["workflow"] == "application":
             target = options.get("field_id")
             turn["current_answers"] = [
-                item for item in current["answers"] if not target or item["field_id"] == target
+                item
+                for item in current["answers"]
+                if not target or item["field_id"] == target
             ]
             if not session["context"]["share_sensitive"]:
                 sensitive = {
-                    item["id"] for item in session["context"]["questions"] if item["sensitive"]
+                    item["id"]
+                    for item in session["context"]["questions"]
+                    if item["sensitive"]
                 }
                 turn["current_answers"] = [
-                    item for item in turn["current_answers"] if item["field_id"] not in sensitive
+                    item
+                    for item in turn["current_answers"]
+                    if item["field_id"] not in sensitive
                 ]
         else:
             turn["current_draft"] = current.get("fields", current.get("facts"))
@@ -111,17 +117,23 @@ def run_turn(session: dict, request_id: str, expected: int, options: dict) -> di
             conditions=condition,
         )
         if not updated:
-            raise APIError(409, "The session changed before this result could be saved.")
+            raise APIError(
+                409, "The session changed before this result could be saved."
+            )
         completed = True
         return public_session(updated)
     finally:
         if not completed:
             try:
                 workflows.change_session(
-                    leased, {"active_request": None, "lease_until": None}, conditions=condition
+                    leased,
+                    {"active_request": None, "lease_until": None},
+                    conditions=condition,
                 )
             except (APIError, SupabaseError):
-                current_app.logger.warning("Workflow lease cleanup failed; the lease will expire.")
+                current_app.logger.warning(
+                    "Workflow lease cleanup failed; the lease will expire."
+                )
 
 
 def start(kind: str, command, context: dict) -> dict:
