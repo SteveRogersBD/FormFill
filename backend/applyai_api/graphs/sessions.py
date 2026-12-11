@@ -14,3 +14,13 @@ GRAPHS = {
 }
 LEASE_SECONDS = 130
 RECENT_MESSAGES = 8
+
+
+def public_session(session: dict) -> dict:
+    return {
+        "session_id": session["id"],
+        "workflow": session["workflow"],
+        "revision": session["revision"],
+        "result": session["result"],
+        "expires_at": session["expires_at"],
+    }
