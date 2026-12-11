@@ -18,6 +18,12 @@ def private_request(method: str, path: str, **kwargs: Any) -> Any:
     return api_request(method, path, headers=headers, token=token, **kwargs)
 
 
+def clear_expired_sessions(owner: str) -> None:
+    private_request(
+        "DELETE", SESSIONS, params={"user_id": f"eq.{owner}", "expires_at": "lte.now"}
+    )
+
+
 def create_session(owner: str, session_id: str, kind: str, context: dict) -> dict:
     rows = private_request(
         "POST",
