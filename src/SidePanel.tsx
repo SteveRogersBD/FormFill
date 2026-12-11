@@ -349,8 +349,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
       return !(field.type === 'checkbox' && shared.outcomeMap[field.id] === 'verified');
     }).map((field) => {
       const entry = applicationPlan.entries.find((item) => item.fieldId === field.id);
-      const reason = shared.conflictNotes.get(field.id)
-        || (shared.outcomeMap[field.id] === 'failed'
+      const reason = (shared.outcomeMap[field.id] === 'failed'
           ? 'An answer was prepared, but the page did not accept or confirm it. Please complete this control on the page.'
           : shared.outcomeMap[field.id] === 'skipped' && shared.skippedReasons.get(field.id) === 'user_edited'
             ? 'Skipped because you edited this field on the page.'
