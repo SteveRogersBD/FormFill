@@ -13,7 +13,7 @@ from .state import State
 ALIASES = {
     "full name": "fullName", "legal name": "fullName", "preferred name": "preferredName",
     "phone": "phone", "phone number": "phone", "mobile number": "phone",
-    "contact number": "phone", "email": "email", "email address": "email",
+    "contact number": "phone", "contact phone": "phone", "email": "email", "email address": "email",
     "personal email": "email", "linkedin": "linkedin", "github": "github",
     "portfolio": "portfolio", "postal code": "postalCode", "zip code": "postalCode",
 }
@@ -92,7 +92,7 @@ def prepare(state: State) -> dict:
         if isinstance(value, (str, list)) and all(isinstance(x, str) for x in value) and (
             fits(question, value)
         ):
-            fact_ids = [key] if key in context["facts"] else []
+            fact_ids = [key] if key in context["facts"] and label not in context["approved_answers"] else []
             answers[field_id] = answer(question, "proposed", value, fact_ids=fact_ids)
         else:
             pending.append(question)
@@ -127,14 +127,24 @@ def finalize(state: State) -> dict:
         item = choices.get(field_id)
         reason = "The model did not provide a usable answer."
         if item and field_id not in duplicates:
-            references = cited_facts(item.fact_ids, context["facts"])
-            key = ALIASES.get(label_key(question["label"]))
-            value = context["facts"].get(key) if key else item.value
-            if key in context["facts"]:
-                references = [key]
-            missing_preferred = key == "preferredName" and not context["facts"].get(key)
-            if item.status == "proposed" and references and not missing_preferred and fits(
-                question, value
+            facts = context["facts"]
+            references = cited_facts(item.fact_ids, facts)
+            label = label_key(question["label"])
+            key = "preferredName" if "preferred name" in label else ALIASES.get(label)
+            approved = context["approved_answers"].get(label)
+            exact = approved if approved is not None else facts.get(key)
+            value = exact if key or approved is not None else item.value
+            if exact is not None:
+                references = [key] if approved is None else []
+            unsupported_work_contact = (
+                any(word in label.split() for word in ("work", "business", "office"))
+                and any(word in label.split() for word in ("email", "phone", "number"))
+                and approved is None
+                and not (references and "preference.workContact" in references)
+            )
+            if (
+                item.status == "proposed" and (references or exact is not None)
+                and not unsupported_work_contact and fits(question, value)
             ):
                 answers[field_id] = answer(question, "proposed", value, fact_ids=references)
                 continue
