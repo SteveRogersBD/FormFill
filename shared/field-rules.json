@@ -28,7 +28,8 @@
     { "pattern": "\\b(state|province|region)\\b", "key": "state" },
     { "pattern": "\\b(zip|zipcode|postal code|postalcode|postcode)\\b", "key": "postalCode" },
     { "pattern": "\\bcountry\\b", "key": "country" },
-    { "pattern": "\\b(full|preferred|legal|your) name\\b", "key": "fullName" },
+    { "pattern": "\\bpreferred name\\b", "key": "preferredName" },
+    { "pattern": "\\b(full|legal|your) name\\b", "key": "fullName" },
     { "pattern": "\\bname\\b", "key": "fullName", "guard": "notAnApplicantName" }
   ],
   "sensitivePattern": "salary|compensation|sponsor|visa|work authorization|authorized to work|citizenship|citizen|background check|security clearance|relocat|criminal|disability|medical|health|veteran|military|gender|pronoun|race|ethnicity|sexual orientation|lgbtq?|consent|certify|attest|acknowledge|arbitration|terms and conditions",
