@@ -54,3 +54,17 @@ class ApplicationAnswers(Contract):
 class JobReply(Contract):
     text: str
     fact_ids: list[str]
+
+
+class ExtractedQuestion(Contract):
+    sourceIds: list[str]
+    label: str
+    description: str
+    required: bool
+
+
+class ExtractedApplication(Contract):
+    company: str
+    role: str
+    description: str
+    fields: list[ExtractedQuestion]
