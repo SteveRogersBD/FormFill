@@ -8,7 +8,7 @@
     { "pattern": "\\b(first|given|forename) name\\b", "key": "firstName" },
     { "pattern": "\\b(last|family|sur) ?name\\b", "key": "lastName" },
     { "pattern": "\\b(e mail|email)\\b", "key": "email" },
-    { "pattern": "\\b(phone|mobile|telephone|cell)\\b", "key": "phone" },
+    { "pattern": "\\b(phone|mobile|telephone|cell|contact number)\\b", "key": "phone" },
     { "pattern": "\\b(street address|address line 1|mailing address|residential address)\\b", "key": "streetAddress" },
     { "pattern": "\\b(linkedin|linked in)\\b", "key": "linkedin" },
     { "pattern": "\\b(github|gitlab|portfolio|personal website|website|url)\\b", "key": "portfolio" },
