@@ -36,6 +36,10 @@ const socket = '/run/latex/compiler.sock';
 await rm(socket, { force: true });
 let active = 0;
 createServer(async (req, res) => {
+  if (req.method === 'GET' && req.url === '/health') {
+    res.writeHead(204).end();
+    return;
+  }
   if (req.method !== 'POST' || req.url !== '/compile') {
     res.writeHead(404).end();
     return;
