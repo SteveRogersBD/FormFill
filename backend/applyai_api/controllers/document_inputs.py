@@ -77,9 +77,13 @@ def draft_context(kind: str, command, *, format: str) -> dict:
         data, suffix = uploaded_file(source_id)
         context["facts"]["uploadedResume"] = extract_text(data, suffix)
     if format == "docx" and kind == "resume":
-        context["facts"].update({
-            f"document.{item['id']}": item["text"] for item in paragraphs if item["text"]
-        })
+        context["facts"].update(
+            {
+                f"document.{item['id']}": item["text"]
+                for item in paragraphs
+                if item["text"]
+            }
+        )
     if format == "latex":
         context["render_template"] = original
         context["contact"] = {
