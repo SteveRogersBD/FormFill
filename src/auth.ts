@@ -39,7 +39,13 @@ function saveSession(response: LoginResponse): Session {
 }
 
 export function watchUser(listener: (user: User | null) => void): () => void {
-  const notify = () => listener(readSession()?.user ?? null);
+  let last: User | null | undefined;
+  const notify = () => {
+    const user = readSession()?.user ?? null;
+    if (last !== undefined && last?.uid === user?.uid && last?.email === user?.email) return;
+    last = user;
+    listener(user);
+  };
   const onStorage = (event: StorageEvent) => { if (event.key === sessionKey || event.key === null) notify(); };
   window.addEventListener(sessionKey, notify);
   window.addEventListener('storage', onStorage);
