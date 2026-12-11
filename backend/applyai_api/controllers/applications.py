@@ -51,7 +51,11 @@ def extract():
         ModelRun(g.user_id, str(uuid4()), "application"),
         rules,
         capture.model_dump(exclude={"repair"}),
-        {"instruction": "Recover human question labels from nearby text." if capture.repair else ""},
+        {
+            "instruction": "Recover human question labels from nearby text."
+            if capture.repair
+            else ""
+        },
         ExtractedApplication,
     )
     return jsonify(result.model_dump())
