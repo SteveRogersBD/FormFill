@@ -147,7 +147,7 @@ export function savedPlan(input: PlannerInput, includeContactDetails = false): P
     const previous = fitsControl(field, input.previousAnswers?.[field.id] ?? '');
     const label = field.label.trim().replace(/\s*[:*]+$/, '').trim();
     const contact = includeContactDetails && !needsConfirmation(field) && !field.options.length
-      && /^(?:full name|first name|last name|given name|family name|email(?: address)?|(?:mobile |cell )?phone(?: number)?|linkedin(?: (?:profile|url|link))?|portfolio(?: (?:url|link))?)$/i.test(label)
+      && /^(?:full name|preferred name|first name|last name|given name|family name|email(?: address)?|(?:mobile |cell )?phone(?: number)?|contact number|linkedin(?: (?:profile|url|link))?|portfolio(?: (?:url|link))?)$/i.test(label)
       ? fitsControl(field, findProfileValue(label, input.profile) ?? '') : '';
     const value = canPlan(field) ? fitsControl(field, fixed ?? (existing || standing?.value || derived || previous || contact)) : '';
     const fromStanding = value && !existing && fixed === undefined && standing;
@@ -163,5 +163,3 @@ export function savedPlan(input: PlannerInput, includeContactDetails = false): P
   });
 }
 
-// Models select fact keys. Values for contact details, locations and standing answers
-// are assembled here from the reviewed profile, never copied from model prose.
