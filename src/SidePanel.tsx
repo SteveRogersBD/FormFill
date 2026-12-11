@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { canPlan, fitsControl, savedPlan, type PlanEntry, type PlannerInput, type PlannerResult } from './planner';
+import { canPlan, fitsControl, savedPlan, type PlannerInput, type PlannerResult } from './planner';
 import type { DetectedField } from './fields';
-import { needsExtraction } from './applicationExtraction';
+import { extractApplication, needsExtraction } from './applicationExtraction';
 import type { User } from './auth';
 import { listApplications, loadPreferences, loadProfile, saveApplication, updateApplication, type ApplicationRecord } from './data';
 import { emptyProfile, type ResumeProfile } from './profile';
@@ -90,11 +90,10 @@ async function understandApplication(tabId: number, application: ApplicationScan
   diagnostic('application_capture_ready', { fieldCount: application.fields.length, frames: application.captures?.map((capture) => ({ frameId: capture.frameId, fields: capture.fields.length, textLength: capture.text.length })) });
   let extracted: ApplicationScan;
   try {
-    const { extractApplication } = await import('./applicationExtraction');
     extracted = await extractApplication(application, allowCloud, progress);
   } catch (reason) {
     diagnostic('application_extraction_fallback', { errorType: reason instanceof Error ? reason.name : 'UnknownError', cloudConfigured: Boolean(apiOrigin) });
-    const warning = !Boolean(apiOrigin)
+    const warning = !apiOrigin
       ? 'Cloud AI is not configured in this extension build. Autofill used saved answers for fields it could identify.'
       : 'AI could not refine the form scan. Autofill will use the fields detected by the browser.';
     return { application: browserScan, warning };
@@ -169,7 +168,6 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
       skippedReasons: Map<string, string>;
       filledValues: Record<string, string>;
       dispatchedIds: Set<string>;
-      conflictNotes: Map<string, string>;
       transportErrors: string[];
       resumeAttachedId: string;
       resumeError: string;
@@ -288,33 +286,16 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
       profile: currentProfile,
       preferences: currentPreferences,
       job: { company: application.company, role: application.role, description: application.description, url: application.url },
-      draftsAllowed: true,
       fixedAnswers,
       previousAnswers: { ...rememberedAnswers, ...instantKnown, ...shared.filledValues },
-      filledValues: { ...instantKnown, ...shared.filledValues },
       allowCloud: Boolean(apiOrigin),
     };
 
-    let applicationPlan: PlannerResult;
-    {
-      const { planApplication } = await import('./plannerModel');
-      if (token !== operation.current || owner.current !== uid) return;
-      applicationPlan = await planApplication(
-        plannerInput,
-        (message) => { if (token === operation.current && owner.current === uid) setNotice(message); },
-        (entry: PlanEntry, field: DetectedField, meta) => {
-          if (token !== operation.current || owner.current !== uid) return;
-          if (meta.conflict) {
-            shared.conflictNotes.set(field.id, entry.reason);
-            return;
-          }
-          if (!entry.value || editedFields.current.has(field.id) || shared.dispatchedIds.has(field.id)) return;
-          setValues((current) => ({ ...current, [field.id]: entry.value }));
-          setNotice(`Filling ${field.label}…`);
-          void queueFieldFill(field, entry.value);
-        },
-      );
-    }
+    const { planApplication } = await import('./plannerModel');
+    if (token !== operation.current || owner.current !== uid) return;
+    const applicationPlan = await planApplication(plannerInput, (message) => {
+      if (token === operation.current && owner.current === uid) setNotice(message);
+    });
     if (extracted.warning) applicationPlan.warnings.unshift(extracted.warning);
     if (token !== operation.current || owner.current !== uid) return;
     diagnostic('writing_context', { hasJobDescription: Boolean(application.description?.trim()), profileWritingAllowed: true });
@@ -323,11 +304,11 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
       const { seedQuestionChat } = await import('./questionChat');
       await seedQuestionChat(uid, application.tabId, application.url, applicationPlan.session).catch(() => setError('Question chat could not save its context. Autofill can continue; retry Autofill to enable chat.'));
     }
-    setValues((current) => ({ ...current, ...Object.fromEntries(applicationPlan.entries.filter((entry) => !editedFields.current.has(entry.fieldId) && !shared.conflictNotes.has(entry.fieldId)).map((entry) => [entry.fieldId, entry.value])) }));
+    setValues((current) => ({ ...current, ...Object.fromEntries(applicationPlan.entries.filter((entry) => !editedFields.current.has(entry.fieldId)).map((entry) => [entry.fieldId, entry.value])) }));
     setConfirmed({});
 
     for (const entry of applicationPlan.entries) {
-      if (!entry.value || editedFields.current.has(entry.fieldId) || shared.dispatchedIds.has(entry.fieldId) || shared.conflictNotes.has(entry.fieldId)) continue;
+      if (!entry.value || editedFields.current.has(entry.fieldId) || shared.dispatchedIds.has(entry.fieldId)) continue;
       const field = application.fields.find((item) => item.id === entry.fieldId);
       if (field && canPlan(field) && fitsControl(field, entry.value)) void queueFieldFill(field, entry.value);
     }
@@ -362,7 +343,6 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     await Promise.all([...new Set(after.fields.map((field) => field.frameId ?? 0))].map((frameId) => chrome.tabs.sendMessage(tabId, { type: 'APPLYAI_ENABLE_BOTS', fields: after.fields.filter((field) => (field.frameId ?? 0) === frameId).map((field) => ({ ...field, id: field.frameFieldId ?? field.id })) }, { frameId }).catch(() => undefined)));
 
     const unresolved = after.fields.filter((field) => {
-      if (shared.conflictNotes.has(field.id)) return true;
       if (shared.outcomeMap[field.id] === 'failed') return true;
       if (shared.outcomeMap[field.id] === 'skipped' && shared.skippedReasons.get(field.id) !== 'user_edited') return true;
       if (field.currentValue?.trim()) return false;
@@ -379,7 +359,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
       return { ...field, reason };
     });
 
-    const needsAttention = unresolved.filter((field) => field.required || shared.conflictNotes.has(field.id) || shared.outcomeMap[field.id] === 'failed' || (shared.outcomeMap[field.id] === 'skipped' && shared.skippedReasons.get(field.id) !== 'user_edited'));
+    const needsAttention = unresolved.filter((field) => field.required || shared.outcomeMap[field.id] === 'failed' || (shared.outcomeMap[field.id] === 'skipped' && shared.skippedReasons.get(field.id) !== 'user_edited'));
     const optionalBlank = unresolved.filter((field) => !needsAttention.includes(field));
     setOptionalUnanswered(optionalBlank);
     const markings = await markUnansweredOnPage(tabId, after.fields, needsAttention);
@@ -389,7 +369,6 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     setStale(changed);
     const details = [shared.resumeError, ...shared.transportErrors, ...applicationPlan.warnings];
     if (failedIds.length) details.push(`${failedIds.length} control(s) rejected an answer or could not be verified.`);
-    if (shared.conflictNotes.size) details.push(`${shared.conflictNotes.size} field(s) had conflicting retry answers flagged for review.`);
     if (!markings.marked) details.push('Answers were filled, but page highlighting was unavailable. Refresh the application page after reloading the extension.');
     if (details.length) setError([...new Set(details)].join(' '));
     const resultText = filledCount ? `Autofilled ${filledCount} field${filledCount === 1 ? '' : 's'}.` : 'No fields could be filled automatically.';
@@ -485,7 +464,6 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
         skippedReasons: new Map(),
         filledValues: {},
         dispatchedIds: new Set(),
-        conflictNotes: new Map(),
         transportErrors: [],
         resumeAttachedId: '',
         resumeError: '',
