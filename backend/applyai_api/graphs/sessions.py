@@ -154,6 +154,10 @@ def start(kind: str, command, context: dict) -> dict:
     except APIError as error:
         if error.code != 404:
             raise
+        try:
+            workflows.clear_expired_sessions(g.user_id)
+        except (APIError, SupabaseError):
+            current_app.logger.warning("Expired workflow drafts could not be cleared.")
         session = workflows.create_session(g.user_id, identifier, kind, context)
     request_id = str(command.request_id)
     if session["workflow"] == kind and session["last_request"] == request_id:
