@@ -53,7 +53,10 @@ def claim(session: dict, request_id: str, expected: int) -> dict:
 
 
 def turn_context(session: dict, options: dict) -> dict:
-    turn = {**options, "prior_messages": (session["messages"] or [])[-RECENT_MESSAGES:]}
+    messages = (session["messages"] or [])[-RECENT_MESSAGES:]
+    if session["workflow"] == "application" and not session["context"]["share_sensitive"]:
+        messages = [entry for entry in messages if entry.get("sensitive_context") is False]
+    turn = {**options, "prior_messages": messages}
     current = session["result"]
     if current:
         if session["workflow"] == "application":
@@ -108,6 +111,7 @@ def run_turn(session: dict, request_id: str, expected: int, options: dict) -> di
             "field_id": options.get("field_id"),
             "paragraph_id": options.get("paragraph_id"),
             "reply": result.get("reply") if options.get("chat") else None,
+            "sensitive_context": context.get("share_sensitive", False),
         }
         updated = workflows.change_session(
             leased,
