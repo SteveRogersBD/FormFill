@@ -12,9 +12,19 @@ def draft_document(state: State) -> dict:
             "job", "facts", "template", "reference", "paragraphs", "source_text"
         ) if key in source
     }
-    draft = generate(
-        state["run"], source["rules"], model_context, state["turn"], DocumentDraft
-    )
+    target = state["turn"].get("paragraph_id")
+    if target and not any(
+        item["id"] == target and item["editable"] for item in source["paragraphs"]
+    ):
+        raise APIError(400, "That paragraph is not editable.")
+    turn = {
+        **state["turn"],
+        "required_field_ids": [
+            item["id"] for item in source["paragraphs"]
+            if item["editable"] and (target is None or item["id"] == target)
+        ],
+    }
+    draft = generate(state["run"], source["rules"], model_context, turn, DocumentDraft)
     return {"generated": draft.fields, "result": {"notes": draft.notes[:10]}}
 
 
@@ -22,7 +32,10 @@ def document_fields(state: State) -> list[dict]:
     source = state["context"]
     originals = source["paragraphs"]
     previous = (state.get("current") or {}).get("fields", originals)
-    baseline = {field["id"]: field for field in previous}
+    baseline = {
+        field["id"]: {"id": field["id"], "text": field["text"], "fact_ids": field.get("fact_ids", [])}
+        for field in previous
+    }
     target = state["turn"].get("paragraph_id")
     editable = {
         field["id"] for field in originals
@@ -44,4 +57,7 @@ def document_fields(state: State) -> list[dict]:
 
     if editable.difference(updates):
         raise APIError(422, "The model omitted an editable section. The draft was preserved.")
-    return [updates.get(field["id"], baseline[field["id"]]) for field in originals]
+    return [
+        {**updates.get(field["id"], baseline[field["id"]]), "editable": field["editable"]}
+        for field in originals
+    ]
