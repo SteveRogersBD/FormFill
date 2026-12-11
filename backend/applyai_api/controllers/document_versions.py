@@ -1,8 +1,11 @@
+from datetime import UTC, datetime
+
 from flask import Blueprint, g, jsonify, request
 
 from ..db import documents, files, workflows
 from ..errors import APIError
-from ..graphs.contracts import SaveDocument
+from ..graphs.contracts import Contract, SaveDocument, ShortText
+from pydantic import Field
 from .files import user_path
 from .workflow_inputs import authenticate, session_id, validated
 
@@ -64,6 +67,44 @@ def save_version():
         "docx_file_id": command.docx_file_id,
     }
     return jsonify(documents.save_version(g.user_id, entry)), 201
+
+
+class SaveResumeFile(Contract):
+    name: ShortText = Field(min_length=1, max_length=120)
+    pdf_file_id: ShortText
+    content: dict = Field(default_factory=dict)
+    job: dict = Field(default_factory=dict)
+    expected_revision: int | None = Field(default=None, ge=1)
+
+
+@controller.route("/resume-files", methods=["POST"])
+@controller.route("/resume-files/<identifier>", methods=["PATCH"])
+def save_resume_file(identifier=None):
+    command = validated(SaveResumeFile)
+    path = user_path(command.pdf_file_id)
+    if not path.endswith(".pdf"):
+        raise APIError(400, "Choose a PDF for the resume version.")
+    files.create_download_url(path, g.access_token)
+    entry = {
+        "name": command.name,
+        "job": command.job,
+        "document": command.content,
+        "pdf_file_id": path,
+    }
+    if identifier is None:
+        return jsonify(documents.save_version(g.user_id, {**entry, "kind": "resume", "revision": 1})), 201
+    version = documents.get_version(g.access_token, session_id(identifier))
+    if version is None or version["kind"] != "resume" or version.get("docx_file_id"):
+        raise APIError(404, "Editable PDF version not found.")
+    if command.expected_revision is None:
+        raise APIError(400, "Provide the revision that was opened.")
+    updated = documents.replace_version(
+        g.user_id, version["id"], command.expected_revision,
+        {**entry, "updated_at": datetime.now(UTC).isoformat()},
+    )
+    if updated is None:
+        raise APIError(409, "This version changed. Reopen it before saving.")
+    return jsonify(updated)
 
 
 @controller.get("/<identifier>")
