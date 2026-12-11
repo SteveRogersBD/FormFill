@@ -1,146 +1,72 @@
-import { getGenerativeModel, InferenceMode, Schema } from 'firebase/ai';
-import { z } from 'zod';
-import { firebaseAppCheckReady, getFirebaseAI, getFirebaseServices, verifyAppCheck } from './firebase';
-import { runPlanner, type EntryCallback } from './plannerGraph';
-import { APPLICATION_SYSTEM_PROMPT, proposalSchema, type PlannerInput } from './planner';
+import { apiRequest } from './auth';
+import { canPlan, fitsControl, needsConfirmation, savedPlan, type PlanEntry, type PlannerInput, type PlannerResult } from './planner';
+import type { DetectedField } from './fields';
+import { startWorkflow, workflowJob, type WorkflowSession } from './workflowApi';
 
-interface StreamableModel {
-  generateContent: (prompt: string, options?: { signal?: AbortSignal }) => Promise<{ response: { text: () => string } }>;
-  generateContentStream?: (prompt: string, options?: { signal?: AbortSignal }) => Promise<{ stream: AsyncIterable<{ text: () => string }> }>;
+export interface BackendAnswer { field_id: string; status: string; value: string | string[] | null; fact_ids: string[]; reason: string; }
+export interface ApplicationResult { answers: BackendAnswer[]; notes: string[]; reply?: { text: string }; }
+export type ApplicationSession = WorkflowSession<ApplicationResult>;
+type EntryCallback = (entry: PlanEntry, field: DetectedField, meta: { conflict: boolean }) => void;
+
+function answerValue(field: DetectedField, value: BackendAnswer['value']) {
+  return value === null ? '' : fitsControl(field, Array.isArray(value) ? JSON.stringify(value) : value);
 }
 
-async function consumeModel(model: StreamableModel, prompt: string, onChunk: ((chunk: string) => void) | undefined, timeoutMs: number, signal?: AbortSignal): Promise<string> {
-  if (onChunk && typeof model.generateContentStream === 'function') {
-    return deadline((async () => {
-      const streamResult = await model.generateContentStream!(prompt, signal ? { signal } : undefined);
-      let fullText = '';
-      for await (const chunk of streamResult.stream) {
-        const text = chunk.text();
-        if (text) {
-          fullText += text;
-          onChunk(text);
-        }
-      }
-      return fullText;
-    })(), timeoutMs);
-  }
-  const result = await deadline(model.generateContent(prompt, signal ? { signal } : undefined), timeoutMs);
-  return result.response.text();
+export function questionValue(field: DetectedField, value: string) {
+  if (!value) return null;
+  if (['checkbox-group', 'select-multiple'].includes(field.type)) return JSON.parse(value) as string[];
+  return value;
 }
 
-export const responseSchema = Schema.object({ properties: {
-  answers: Schema.array({ items: Schema.object({ properties: {
-    fieldId: Schema.string(), kind: Schema.enumString({ enum: ['answer', 'unknown'] }),
-    keys: Schema.array({ items: Schema.string() }), draft: Schema.string(), option: Schema.string(), reason: Schema.string(), relocationCountry: Schema.string(),
-  }, optionalProperties: ['relocationCountry'] }) }),
-} });
-
-function deadline<T>(work: Promise<T>, ms: number): Promise<T> {
-  let timer: ReturnType<typeof setTimeout>;
-  return Promise.race([work, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('AI request timed out.')), ms); })]).finally(() => clearTimeout(timer));
-}
-
-export function aiSetupError(reason: unknown, phase?: 'appcheck'): Error {
-  const code = reason && typeof reason === 'object' && 'code' in reason ? String(reason.code) : '';
-  const message = reason instanceof Error ? reason.message : String(reason);
-  const text = `${code} ${message}`;
-  const provider = import.meta.env.VITE_FIREBASE_AI_BACKEND === 'agent-platform' ? 'Agent Platform Gemini API (Cloud Billing)' : 'Gemini Developer API';
-  let guidance = 'Cloud AI could not connect. Check Firebase Console > AI Logic and App Check, then use Check AI connection.';
-  if (/timed out|fetch-network-error|network|failed to fetch/i.test(text)) guidance = phase === 'appcheck' ? 'The App Check connection failed or timed out. This does not confirm a token-registration problem. Check network access, then retry Check AI connection.' : 'The AI connection failed or timed out. Check network access and retry Check AI connection.';
-  else if (/appCheck\/storage-/i.test(text)) guidance = 'App Check could not access local browser storage. Its debug token may not persist. Check the extension’s Console for the SDK error before registering another token.';
-  else if (phase === 'appcheck' || /app.?check|attestation|recaptcha|initial-throttle|throttled/i.test(text)) {
-    const detail = /^appCheck\/[a-z-]+$/.test(code) ? ` Error: ${code}.` : '';
-    const status = reason && typeof reason === 'object' && 'customData' in reason ? (reason.customData as { httpStatus?: unknown })?.httpStatus : undefined;
-    const http = typeof status === 'number' ? ` HTTP ${status}.` : '';
-    guidance = `App Check could not verify this extension.${detail}${http} In the debug build, use “Copy App Check debug token”, then register that value in Firebase Console > App Check > Apps > Manage debug tokens under the project and web app shown in the panel. The console list does not populate automatically.`;
-  }
-  else if (/not enabled|has not been used|service_disabled|api_key_service_blocked|permission.denied|403/i.test(text)) guidance = `Firebase rejected the AI request. In Firebase Console > AI Logic, complete setup for ${provider}; check API restrictions and App Check registration.`;
-  else if (/api.?key.*(invalid|missing)|api_key_invalid/i.test(text)) guidance = 'The Firebase web API key is missing or invalid. Check VITE_FIREBASE_API_KEY in .env.local and rebuild the extension. The service-account JSON does not replace the web key.';
-  else if (/prepayment|prepay|credits are depleted/i.test(text)) guidance = 'The Gemini Developer API prepayment balance is depleted. Its billing is separate from Google Cloud credits. Fund that provider or configure the Cloud-billed Agent Platform backend.';
-  else if (/quota|resource.exhausted|429/i.test(text)) guidance = 'The AI project quota was exceeded. Check Firebase AI Logic quota and billing, then retry later.';
-  else if (/model|not.found|404/i.test(text)) guidance = 'The configured AI model is unavailable. Check VITE_FIREBASE_AI_MODEL against models enabled in Firebase AI Logic, then rebuild.';
-  else if (/timed out|network|fetch/i.test(text)) guidance = 'The AI connection failed or timed out. Check network access and retry Check AI connection.';
-  const error = new Error(guidance);
-  error.name = 'AISetupError';
-  return error;
+function questionKind(field: DetectedField) {
+  if (['checkbox-group', 'select-multiple'].includes(field.type)) return 'multi_choice';
+  if (field.options.length) return 'choice';
+  if (field.type === 'tel') return 'phone';
+  return ['number', 'date', 'email', 'file'].includes(field.type) ? field.type : 'text';
 }
 
 export async function checkAIConnection(): Promise<string> {
-  if (!firebaseAppCheckReady) throw aiSetupError(new Error('App Check is not configured.'));
-  await getFirebaseServices();
-  try { await deadline(verifyAppCheck(true), 15_000); }
-  catch (reason) { throw aiSetupError(reason, 'appcheck'); }
+  await apiRequest('auth/me');
+  return 'Connected to the ApplyAI API.';
+}
+
+export async function planApplication(input: PlannerInput, progress?: (message: string) => void, onEntry?: EntryCallback): Promise<PlannerResult> {
+  const fallback = savedPlan(input, true);
+  const fields = input.fields.filter(canPlan);
+  if (!input.allowCloud || !fields.length) return { entries: fallback, warnings: [], attempts: [] };
+  if (fields.length > 100) return { entries: fallback, warnings: ['This page has more than 100 questions. Review the remaining fields on the page.'], attempts: [] };
+
+  progress?.('Preparing the application plan…');
+  const byId = new Map(fallback.map((entry) => [entry.fieldId, entry]));
+  const questions = fields.map((field) => {
+    const sensitive = needsConfirmation(field);
+    return {
+      id: field.id, label: field.label.slice(0, 500), kind: questionKind(field),
+      description: field.description?.slice(0, 4000), section: field.section?.slice(0, 500),
+      options: field.options.filter((option) => option.length <= 500).slice(0, 200),
+      required: field.required, sensitive,
+      current_value: sensitive && !input.preferences.eeoOptIn ? null : questionValue(field, byId.get(field.id)?.value ?? ''),
+      max_length: field.maxLength && field.maxLength <= 20_000 ? field.maxLength : undefined,
+    };
+  });
   try {
-    const model = getGenerativeModel(await getFirebaseAI(), {
-      mode: InferenceMode.ONLY_IN_CLOUD,
-      inCloudParams: { model: import.meta.env.VITE_FIREBASE_AI_MODEL || 'gemini-3.5-flash-lite', generationConfig: { responseMimeType: 'application/json', responseSchema: Schema.object({ properties: { status: Schema.string() } }), maxOutputTokens: 64 } },
+    const session = await startWorkflow<ApplicationResult>('applications/analyze', { job: workflowJob(input.job), questions, share_sensitive: input.preferences.eeoOptIn });
+    const answers = new Map(session.result.answers.map((answer) => [answer.field_id, answer]));
+    const entries = input.fields.map((field) => {
+      const saved = byId.get(field.id)!;
+      if (saved.value || saved.status === 'manual') return saved;
+      const answer = answers.get(field.id);
+      const value = answer ? answerValue(field, answer.value) : '';
+      const entry: PlanEntry = value ? {
+        ...saved, status: 'needs_review', source: 'IN_CLOUD', value, evidence: answer!.fact_ids,
+        reason: answer!.reason || 'Suggested using your saved details and the job context.',
+      } : { ...saved, reason: answer?.reason || saved.reason };
+      if (entry.value) onEntry?.(entry, field, { conflict: false });
+      return entry;
     });
-    const result = await deadline(model.generateContent('Connection test. Return only {"status":"ready"}.'), 25_000);
-    if (JSON.parse(result.response.text()).status !== 'ready') throw new Error('The AI connection test returned an unexpected response.');
-    return 'Cloud AI connected and answered successfully. No Python server is required.';
-  } catch (reason) { throw aiSetupError(reason); }
-}
-
-interface DeviceSession {
-  contextWindow?: number;
-  inputQuota?: number;
-  measureContextUsage?: (prompt: string, options: object) => Promise<number>;
-  measureInputUsage?: (prompt: string, options: object) => Promise<number>;
-  destroy: () => void;
-}
-interface DeviceProvider {
-  availability: (options?: object) => Promise<string>;
-  create: (options?: object) => Promise<DeviceSession>;
-}
-
-export async function planApplication(input: PlannerInput, progress?: (message: string) => void, onEntry?: EntryCallback) {
-  let session: DeviceSession | undefined;
-  const constraint = z.toJSONSchema(proposalSchema.extend({
-    answers: z.array(proposalSchema.shape.answers.element.extend({ kind: z.enum(['answer', 'unknown']) })).max(200),
-  }));
-  const options = { expectedInputs: [{ type: 'text' as const, languages: ['en'] }], expectedOutputs: [{ type: 'text' as const, languages: ['en'] }], initialPrompts: [{ role: 'system' as const, content: [{ type: 'text' as const, value: APPLICATION_SYSTEM_PROMPT }] }] };
-  try { return await runPlanner(input, {
-    prepareDevice: async (prompt) => {
-      const provider = (globalThis as typeof globalThis & { LanguageModel?: DeviceProvider }).LanguageModel;
-      if (!provider || await deadline(provider.availability(options), 5_000) !== 'available') return false;
-      // This preflight measures the full request plus output schema without generating.
-      // Never silently shorten the JD, dashboard profile or questions to fit a smaller model.
-      const controller = new AbortController();
-      try { session = await deadline(provider.create({ ...options, signal: controller.signal }), 25_000); }
-      catch (error) { controller.abort(); throw error; }
-      const measure = session.measureContextUsage ?? session.measureInputUsage;
-      const quota = session.contextWindow ?? session.inputQuota;
-      if (!measure || !quota) return false;
-      const usage = await deadline(measure.call(session, prompt, { responseConstraint: constraint }), 10_000);
-      const reserve = Math.max(2048, input.fields.length * 160);
-      return usage + reserve <= quota;
-    },
-    device: async (prompt, onChunk) => {
-      if (!session) throw new Error('The on-device model was not prepared.');
-      // Release the measurement session before Firebase creates its generation session.
-      session.destroy(); session = undefined;
-      const controller = new AbortController();
-      try {
-        await getFirebaseServices();
-        const model = getGenerativeModel(await getFirebaseAI(), {
-          mode: InferenceMode.ONLY_ON_DEVICE,
-          onDeviceParams: { createOptions: { ...options, signal: controller.signal }, promptOptions: { responseConstraint: constraint } },
-        });
-        await deadline(model.initializeDeviceModel(), 25_000);
-        return await consumeModel(model as unknown as StreamableModel, prompt, onChunk, 60_000, controller.signal);
-      }
-      finally { controller.abort(); }
-    },
-    cloud: async (prompt, onChunk) => {
-      if (!input.allowCloud || !firebaseAppCheckReady) throw new Error('Cloud inference needs consent and Firebase App Check.');
-      try {
-      await getFirebaseServices();
-      const model = getGenerativeModel(await getFirebaseAI(), {
-        mode: InferenceMode.ONLY_IN_CLOUD,
-        inCloudParams: { model: import.meta.env.VITE_FIREBASE_AI_MODEL || 'gemini-3.5-flash-lite', systemInstruction: APPLICATION_SYSTEM_PROMPT, generationConfig: { responseMimeType: 'application/json', responseSchema, maxOutputTokens: 32768 } },
-      });
-      return await consumeModel(model as unknown as StreamableModel, prompt, onChunk, 60_000);
-      } catch (reason) { throw aiSetupError(reason); }
-    },
-  }, progress, onEntry); } finally { session?.destroy(); }
+    return { entries, warnings: session.result.notes, attempts: ['IN_CLOUD'], session };
+  } catch (reason) {
+    const warning = reason instanceof Error ? reason.message : 'The API could not prepare the plan.';
+    return { entries: fallback, warnings: [warning], attempts: ['IN_CLOUD'] };
+  }
 }
