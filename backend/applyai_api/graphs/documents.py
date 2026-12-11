@@ -83,7 +83,9 @@ def document_fields(state: State) -> list[dict]:
         if source.get("word_snapshot"):
             before = baseline[field.id]["text"]
             if re.findall(r"[\t\n]", before) != re.findall(r"[\t\n]", field.text):
-                raise APIError(422, "A generated edit changed the Word paragraph layout.")
+                raise APIError(
+                    422, "A generated edit changed the Word paragraph layout."
+                )
         if field.text and not references and source["workflow"] == "resume":
             raise APIError(
                 422, "A resume section was returned without supporting evidence."
