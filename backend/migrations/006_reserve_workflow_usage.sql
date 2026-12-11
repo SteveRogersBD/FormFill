@@ -1,4 +1,6 @@
 revoke insert, update on public.workflow_usage from authenticated;
+revoke update (input_tokens, output_tokens, cached_tokens, cache_write_tokens)
+    on public.workflow_usage from authenticated;
 drop policy "Add own usage" on public.workflow_usage;
 drop policy "Update own usage" on public.workflow_usage;
 grant select, insert, update on public.workflow_usage to service_role;
