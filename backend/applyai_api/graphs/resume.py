@@ -60,3 +60,7 @@ def render(state: State) -> dict:
     if context["format"] == "latex":
         result["latex"] = render_latex(context["render_template"], fields, context["contact"])
     return {"result": result}
+
+
+def mode(state: State) -> str:
+    return state["context"]["mode"]
