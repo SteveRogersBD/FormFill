@@ -44,3 +44,24 @@ def claim(session: dict, request_id: str, expected: int) -> dict:
     if claimed is None:
         raise APIError(409, "This draft is changing. Reopen it before trying again.")
     return claimed
+
+
+def turn_context(session: dict, options: dict) -> dict:
+    turn = {**options, "prior_messages": (session["messages"] or [])[-RECENT_MESSAGES:]}
+    current = session["result"]
+    if current:
+        if session["workflow"] == "application":
+            target = options.get("field_id")
+            turn["current_answers"] = [
+                item for item in current["answers"] if not target or item["field_id"] == target
+            ]
+            if not session["context"]["share_sensitive"]:
+                sensitive = {
+                    item["id"] for item in session["context"]["questions"] if item["sensitive"]
+                }
+                turn["current_answers"] = [
+                    item for item in turn["current_answers"] if item["field_id"] not in sensitive
+                ]
+        else:
+            turn["current_draft"] = current.get("fields", current.get("facts"))
+    return turn
