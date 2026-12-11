@@ -109,6 +109,7 @@ def edit_answer(identifier: str, field_id: str):
     updated = workflows.change_session(
         session,
         {"result": result, "previous_result": session["result"],
+         "previous_messages": session["messages"],
          "last_request": None, "revision": session["revision"] + 1},
         conditions=unlocked(),
     )
