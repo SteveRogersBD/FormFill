@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { canPlan, fitsControl, savedPlan, type PlanEntry, type PlannerInput, type PlannerResult } from './planner';
 import type { DetectedField } from './fields';
 import { needsExtraction } from './applicationExtraction';
-import type { User } from 'firebase/auth';
+import type { User } from './auth';
 import { listApplications, loadPreferences, loadProfile, saveApplication, updateApplication, type ApplicationRecord } from './data';
 import { emptyProfile, type ResumeProfile } from './profile';
 import { emptyPreferences, type Preferences } from './preferences';
