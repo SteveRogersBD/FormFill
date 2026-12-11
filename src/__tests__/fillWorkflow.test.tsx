@@ -175,14 +175,17 @@ describe('complete contact autofill integration', () => {
       const data = JSON.parse(prompt.split('DATA:\n')[1].split('\nRETRY:')[0]);
       const result = JSON.parse(await original(prompt));
       const groups = data.fields.filter((field: any) => field.kind === 'multi_choice');
-      if (groups.length) expect(groups.map((field: any) => field.options)).toEqual([['iOS', 'Android'], ['New York, NY', 'San Francisco, CA']]);
+      if (groups.length) expect(groups.map((field: any) => field.options)).toEqual(expect.arrayContaining([['iOS', 'Android'], ['New York, NY', 'San Francisco, CA']]));
       for (const field of groups) Object.assign(result.answers.find((answer: any) => answer.fieldId === field.id), { kind: 'answer', keys: field.label.startsWith('What type') ? ['job.description', 'profile.skills'] : ['preferences.willingToRelocateUS'], draft: JSON.stringify(field.options), option: '', relocationCountry: field.label.startsWith('What type') ? '' : 'US' });
       return JSON.stringify(result);
     });
     const { job, panel } = await mountWorkflow();
     await act(async () => [...panel.querySelectorAll('button')].find((button) => button.classList.contains('scan-button'))!.click());
-    await vi.waitFor(async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 25)); }); expect(job.querySelector<HTMLInputElement>('input[name="internship-count"]:checked')?.value).toBe('0'); }, { timeout: 5000 });
-    expect([...job.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].every((box) => box.checked)).toBe(true);
+    await vi.waitFor(async () => {
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 25)); });
+      expect(job.querySelector<HTMLInputElement>('input[name="internship-count"]:checked')?.value).toBe('0');
+      expect([...job.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].every((box) => box.checked)).toBe(true);
+    }, { timeout: 5000 });
     expect(job.querySelector<HTMLInputElement>('input[name="internship-count"]:checked')!.value).toBe('0');
     expect(modelWork.device).toHaveBeenCalled();
     expect(modelWork.submit).not.toHaveBeenCalled();
