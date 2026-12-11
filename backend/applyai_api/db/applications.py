@@ -9,3 +9,11 @@ def list_history(token: str, limit: int, offset: int) -> list[dict]:
         "GET", HISTORY, token=token,
         params={"order": "created_at.desc,id.desc", "limit": limit, "offset": offset},
     )
+
+
+def save_application(token: str, record: dict) -> dict:
+    rows = api_request(
+        "POST", HISTORY, token=token, headers={"Prefer": "return=representation"},
+        json=record,
+    )
+    return rows[0]
