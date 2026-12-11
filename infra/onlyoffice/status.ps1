@@ -17,6 +17,10 @@ $api = Invoke-WebRequest -Uri "$Url/web-apps/apps/api/documents/api.js" -UseBasi
 if ($api.StatusCode -ne 200 -or $api.Content -notmatch 'DocsAPI') { throw 'Editor browser API did not load.' }
 Write-Host '[applyai-docs] Editor browser API: OK'
 
+$word = Invoke-WebRequest -Uri "$Url/web-apps/apps/documenteditor/main/index.html" -UseBasicParsing -TimeoutSec 30
+if ($word.StatusCode -ne 200 -or $word.Content -notmatch '<html\b') { throw 'The Word editor page did not load.' }
+Write-Host '[applyai-docs] Word editor page: OK'
+
 # A public example only, with deliberately no JWT. A running but unprotected
 # converter must not be reported as a successful deployment.
 $payload = @{
