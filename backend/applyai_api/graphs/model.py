@@ -29,7 +29,7 @@ def generation_input(rules: str, context: dict, turn: dict) -> list[dict]:
     }
     facts = {key: value for key, value in context.items() if key not in references}
     messages = [{"role": "developer", "content": rules}]
-    for data in (references, facts, turn):
+    for data in (references, facts):
         if data:
             messages.append(
                 {
@@ -37,6 +37,9 @@ def generation_input(rules: str, context: dict, turn: dict) -> list[dict]:
                     "content": json.dumps(data, ensure_ascii=False, sort_keys=True),
                 }
             )
+    messages.append(
+        {"role": "user", "content": json.dumps(turn, ensure_ascii=False, sort_keys=True)}
+    )
     return messages
 
 
@@ -44,7 +47,7 @@ def prepare_cache(model: str, messages: list[dict]) -> dict:
     if model not in {"gpt-6.2-sol", "gpt-6.2-astra"}:
         return {}
     # Mark the stable context and leave the changing revision and instruction uncached.
-    stable = messages[-2] if len(messages) > 1 else messages[0]
+    stable = messages[-2]
     stable["content"] = [
         {
             "type": "input_text",
