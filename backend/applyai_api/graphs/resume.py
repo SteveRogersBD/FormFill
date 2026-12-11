@@ -64,3 +64,20 @@ def render(state: State) -> dict:
 
 def mode(state: State) -> str:
     return state["context"]["mode"]
+
+
+def build_graph():
+    graph = StateGraph(State)
+    graph.add_node("extract", extract)
+    graph.add_node("validate_extraction", validate_extraction)
+    graph.add_node("tailor", draft_document)
+    graph.add_node("render", render)
+    graph.add_conditional_edges(START, mode, {"extract": "extract", "tailor": "tailor"})
+    graph.add_edge("extract", "validate_extraction")
+    graph.add_edge("tailor", "render")
+    graph.add_edge("validate_extraction", END)
+    graph.add_edge("render", END)
+    return graph.compile()
+
+
+graph = build_graph()
