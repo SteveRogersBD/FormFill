@@ -29,3 +29,11 @@ def change_status(token: str, identifier: str, status: str) -> dict | None:
 
 def delete_application(token: str, identifier: str) -> None:
     api_request("DELETE", HISTORY, token=token, params={"id": f"eq.{identifier}"})
+
+
+def remembered_answers(token: str, scope: str) -> dict:
+    rows = api_request(
+        "GET", MEMORY, token=token,
+        params={"scope": f"eq.{scope}", "select": "question,value", "limit": 100},
+    )
+    return {row["question"]: row["value"] for row in rows}
