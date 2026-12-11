@@ -57,3 +57,43 @@ def answer(question: dict, status: str, value=None, *, fact_ids=(), reason="") -
         "field_id": question["id"], "status": status, "value": value,
         "fact_ids": list(fact_ids), "reason": reason, "approved": False,
     }
+
+
+def prepare(state: State) -> dict:
+    context = state["context"]
+    target = state["turn"].get("field_id")
+    questions = context["questions"]
+    if target and not any(q["id"] == target for q in questions):
+        raise APIError(404, "Question not found.")
+    previous = (state.get("current") or {}).get("answers", [])
+    answers = {item["field_id"]: item for item in previous}
+    pending = []
+    for question in questions:
+        field_id = question["id"]
+        if target and field_id != target:
+            continue
+        if question["kind"] == "file" or (question["sensitive"] and not context["share_sensitive"]):
+            answers[field_id] = answer(question, "manual", reason="Complete this field yourself.")
+            continue
+        if target:
+            pending.append(question)
+            continue
+        if field_id in answers and answers[field_id]["status"] in {"existing", "edited"}:
+            continue
+        if field_id in answers and answers[field_id]["approved"]:
+            continue
+        value = question["current_value"]
+        if value not in (None, "", []):
+            answers[field_id] = answer(question, "existing", value)
+            continue
+        label = label_key(question["label"])
+        key = ALIASES.get(label)
+        value = context["approved_answers"].get(label, context["facts"].get(key))
+        if isinstance(value, (str, list)) and all(isinstance(x, str) for x in value) and (
+            fits(question, value)
+        ):
+            fact_ids = [key] if key in context["facts"] else []
+            answers[field_id] = answer(question, "proposed", value, fact_ids=fact_ids)
+        else:
+            pending.append(question)
+    return {"pending": pending, "answers": answers}
