@@ -92,3 +92,10 @@ class ApplicationChat(Contract):
 
 class Revision(Contract):
     expected_revision: int = Field(ge=1)
+
+
+class ApplicationRecord(Contract):
+    company: ShortText = Field(min_length=1)
+    role: ShortText = Field(min_length=1)
+    url: ShortText
+    status: Literal["in_progress", "submitted", "interview", "rejected", "offer"] = "in_progress"
