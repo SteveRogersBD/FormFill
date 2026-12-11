@@ -172,19 +172,22 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => Prom
     try {
       const saved = file && includePdf ? await saveResume(file, profile, user.uid) : await saveProfile({ ...profile, resumePath: file ? '' : profile.resumePath }, user.uid);
       setProfile(saved); setFile(null); setMessage(includePdf ? 'Your reviewed profile is saved to Firebase.' : 'Your reviewed profile is saved to Firestore. The PDF was not uploaded; resume attachment needs a saved PDF. You can refresh the side panel and scan now.');
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not save your profile. Check your Firebase configuration and rules.'); }
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not save your profile. Check the API connection and retry.'); }
     finally { setWorking(false); }
   };
 
   const extractWithAI = async () => {
-    if (!file || working) return;
+    if (!file || working || !resumeCloudConsent) return;
     setWorking(true); setError(''); setMessage('Extracting separate jobs and projects with AI…');
     try {
       const [{ extractResumeText }, { extractResumeWithAI }] = await Promise.all([import('./resumeParser'), import('./ai')]);
       const text = await extractResumeText(await file.arrayBuffer());
-      const result = await extractResumeWithAI(text, resumeCloudConsent);
-      setProfile((current) => ({ ...result.profile, linkedin: result.profile.linkedin || current.linkedin, github: current.github, portfolio: result.profile.portfolio || current.portfolio, resumePath: current.resumePath }));
-      setMessage(`AI extracted ${result.profile.workExperience.length} work experience entries and ${result.profile.projects.length} projects ${result.source === 'ON_DEVICE' ? 'on your device' : 'in the approved cloud model'}. Review all details before saving.`);
+      const extracted = await extractResumeWithAI(text);
+      setProfile((current) => ({
+        ...current,
+        ...Object.fromEntries(Object.entries(extracted).filter(([key, value]) => key !== 'resumePath' && (Array.isArray(value) ? value.length : value))),
+      }));
+      setMessage('OpenAI extracted resume details. Review them before saving.');
     } catch (reason) { setMessage(''); setError(reason instanceof Error ? reason.message : 'AI extraction failed. Your imported details are still available.'); }
     finally { setWorking(false); }
   };
@@ -265,7 +268,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => Prom
             {import.meta.env.VITE_DOCUMENT_SERVICE_URL && <a className="button secondary wide" href="resume-editor.html?editor=cover-letter" target="_blank">Cover letter library ↗</a>}
             <label className="upload-zone"><input type="file" accept="application/pdf,.pdf" disabled={!loaded || working} onChange={chooseResume} /><span className="upload-icon" aria-hidden="true">↑</span><strong>{working ? 'Working…' : file ? file.name : 'Upload a PDF resume'}</strong><span className="muted small-text">Click to browse · up to 10 MB</span></label>
             {profile.resumePath && !file && <button className="text-button" onClick={openResume}>Open current resume ↗</button>}
-            {file && <><p className="field-note">Review the imported details before saving. AI extraction separates jobs and projects into individual entries.</p><label className="cloud-consent"><input type="checkbox" checked={resumeCloudConsent} disabled={working} onChange={(event) => setResumeCloudConsent(event.target.checked)} /> Allow cloud resume extraction. This sends the complete resume text, including contact details, to Firebase AI Logic if local AI is unavailable or fails.</label><button className="button secondary wide" onClick={extractWithAI} disabled={working || !loaded}>{working ? 'Working…' : 'Extract resume with AI'}</button><button className="button primary wide" onClick={() => { void save(); }} disabled={working || !loaded}>{working ? 'Working…' : 'Save imported resume'}</button><button className="button secondary wide" onClick={() => { void save(false); }} disabled={working || !loaded}>Save profile only</button><p className="field-note">Profile-only saving uses Firestore and skips the PDF upload. You can scan using saved fields; attaching the PDF requires Storage.</p>{error && <p className="field-note">{error}</p>}{message && <p className="field-note">{message}</p>}</>}
+            {file && <><p className="field-note">Review the imported details before saving. AI extraction separates jobs and projects into individual entries.</p><label className="cloud-consent"><input type="checkbox" checked={resumeCloudConsent} disabled={working} onChange={(event) => setResumeCloudConsent(event.target.checked)} /> Allow OpenAI to extract facts from my resume text, including contact details.</label><button className="button secondary wide" onClick={extractWithAI} disabled={working || !loaded || !resumeCloudConsent}>{working ? 'Working…' : 'Extract resume with AI'}</button><button className="button primary wide" onClick={() => { void save(); }} disabled={working || !loaded}>{working ? 'Working…' : 'Save imported resume'}</button><button className="button secondary wide" onClick={() => { void save(false); }} disabled={working || !loaded}>Save profile only</button><p className="field-note">Profile-only saving skips the PDF upload. You can scan using saved fields; attaching the PDF requires Storage.</p>{error && <p className="field-note">{error}</p>}{message && <p className="field-note">{message}</p>}</>}
             <p className="privacy-note">Text extraction happens in your browser. Your PDF is uploaded only when you save.</p>
           </section>
           <section className="card profile-shortcuts"><button onClick={() => document.getElementById('resume')?.scrollIntoView({ block: 'center' })}>Manage my resume <span aria-hidden="true">›</span></button><button disabled={!loaded || working} onClick={() => openEditor('personal')}>Update profile links <span aria-hidden="true">›</span></button><p>Your saved details are the source for future autofill answers.</p></section>
