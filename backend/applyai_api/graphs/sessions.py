@@ -152,7 +152,7 @@ def run_turn(session: dict, request_id: str, expected: int, options: dict) -> di
                 )
 
 
-def start(kind: str, command, context: dict) -> dict:
+def start(kind: str, command, context: dict, **options) -> dict:
     identifier = str(command.session_id)
     try:
         session = workflows.get_session(identifier, g.access_token)
@@ -169,4 +169,4 @@ def start(kind: str, command, context: dict) -> dict:
         return public_session(session)
     if session["workflow"] != kind or session["context"] != context:
         raise APIError(409, "This session ID belongs to a different workflow request.")
-    return run_turn(session, request_id, 0, {"instruction": command.instruction})
+    return run_turn(session, request_id, 0, {"instruction": command.instruction, **options})
