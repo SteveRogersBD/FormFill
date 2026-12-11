@@ -17,6 +17,7 @@ from applyai_api.controllers.workflow_sessions import (
 from applyai_api.db.client import SupabaseError, close_supabase
 
 AUTH_MESSAGES = {
+    "bad_jwt": (401, "Credentials or session token are invalid."),
     "email_not_confirmed": (403, "Confirm your email before signing in."),
     "invalid_credentials": (401, "Email or password is incorrect."),
     "invalid_grant": (401, "Credentials or session token are invalid."),

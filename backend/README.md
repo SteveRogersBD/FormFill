@@ -15,7 +15,9 @@ in `applyai_api/controllers` and call the Supabase data access code in
    The legacy `anon` API key also works in the publishable key field.
    For AI workflows, also set `SUPABASE_SECRET_KEY` and `OPENAI_API_KEY`.
    Keep both keys on the backend. Existing installations should apply
-   migrations `004` through `011` in order after the original migrations.
+   migrations `004` through `012` in order after the original migrations.
+   Migration `012` adds the private editor drafts for the Docker document
+   service. Apply it before you start that service.
    `ALLOWED_ORIGINS` is optional. Set it to a comma-separated list of exact
    client origins when connecting a browser client.
 4. Run from the repository root in PowerShell:

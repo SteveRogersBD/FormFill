@@ -1,0 +1,99 @@
+# Local stack for a laptop. It runs ONLYOFFICE, the document service and a
+# plain HTTP proxy on http://localhost:8080. Use it to test the studio before a
+# hosted deploy. Apply backend/migrations/012_office_sessions.sql first.
+#
+# From the repository root:
+#   docker compose -f infra/onlyoffice/compose.local.yaml up --build
+#
+# The Supabase values come from backend/.env.local, the same file the Flask API
+# uses. The signing secret below is only for this laptop stack.
+name: applyai-docs-local
+
+services:
+  documentserver:
+    image: onlyoffice/documentserver@sha256:ca17889f10b11141cc6441836aebdd2835cf3e1b49681b2fd6e155c94b7850b3
+    restart: unless-stopped
+    environment:
+      JWT_ENABLED: "true"
+      JWT_HEADER: Authorization
+      JWT_IN_BODY: "true"
+      JWT_SECRET: local-development-signing-secret-change-me
+      ALLOW_PRIVATE_IP_ADDRESS: "true"
+      ALLOW_META_IP_ADDRESS: "false"
+    shm_size: 256mb
+    mem_limit: 6g
+    volumes:
+      - docs_data:/var/www/onlyoffice/Data
+      - docs_lib:/var/lib/onlyoffice
+      - docs_db:/var/lib/postgresql
+      - docs_logs:/var/log/onlyoffice
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://localhost/healthcheck"]
+      interval: 30s
+      timeout: 10s
+      retries: 20
+      start_period: 180s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  document-service:
+    build:
+      context: ../..
+      dockerfile: document-service/Dockerfile
+    restart: unless-stopped
+    env_file:
+      - ../../backend/.env.local
+    environment:
+      PUBLIC_ORIGIN: http://localhost:8080
+      ONLYOFFICE_URL: http://proxy:8080
+      SELF_URL: http://proxy:8080
+      STORAGE_BUCKET: resumes
+      JWT_SECRET: local-development-signing-secret-change-me
+      PORT: "8080"
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:8080/api/health').then(r=>r.json()).then(b=>{if(!b.ready)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 20s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+    depends_on:
+      documentserver:
+        condition: service_healthy
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  proxy:
+    image: caddy@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./Caddyfile.local:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      documentserver:
+        condition: service_healthy
+      document-service:
+        condition: service_started
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  docs_data:
+  docs_lib:
+  docs_db:
+  docs_logs:
+  caddy_data:
+  caddy_config:

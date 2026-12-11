@@ -1,75 +1,131 @@
-# Self-hosted ONLYOFFICE on Google Cloud
+# Self-hosted ONLYOFFICE and the document service
 
-This deploys ONLYOFFICE Docs Community Edition and ApplyAI's authenticated document backend on one Compute Engine VM. The extension's DOCX studio uses private Firebase document access, signed callbacks, version saving and PDF export. See [the feature guide](../../RESUME_EDITOR.md).
+This runs ONLYOFFICE Docs Community Edition and ApplyAI's authenticated
+document service in Docker. The service edits DOCX drafts, saves versions,
+exports PDF and DOCX, and compiles LaTeX. It reads and writes Supabase Auth,
+Postgres, and the private `resumes` storage bucket.
 
-## Current deployment
+The earlier Google Cloud project (`apply-ai-34486`) is deleted. Its VM, the
+hostname `docs-35-208-66-163.sslip.io`, and the Firebase service account in
+`sa_creds.json` no longer work. The service now uses Supabase, like the Flask
+API. The old PowerShell deployment scripts stay for a new Google Cloud project;
+they are not needed for the Docker steps below.
 
-Deployed on 2026-11-30: [document service](https://docs-35-208-66-163.sslip.io), [health check](https://docs-35-208-66-163.sslip.io/healthcheck), [application health](https://docs-35-208-66-163.sslip.io/api/health). Private sessions, DOCX/PDF saving, source authorization, typing, PDF preview, and one live Gemini edit/review/Undo were checked using synthetic data. Live external application uploads remain a manual check.
+## 1. Prepare Supabase
 
-## Resources
+1. Apply `backend/migrations/012_office_sessions.sql` in the Supabase SQL
+   Editor. It adds the private draft table.
+2. Keep `SUPABASE_URL` and `SUPABASE_SECRET_KEY` in `backend/.env.local`.
+   The document service reads the same values as the Flask API.
 
-- Project: `apply-ai-34486`; region/zone: `us-central1` / `us-central1-a`.
-- VM: `applyai-docs`, Ubuntu 24.04, `e2-standard-2` (2 vCPUs, 8 GB RAM).
-- Persistent boot disk: 60 GB balanced disk. Docker database/cache and HTTPS certificates are stored in named volumes on this disk. The disk is retained if the VM is explicitly deleted; no automatic backup is configured yet.
-- Reserved regional Standard Tier external IPv4 address, a dedicated VPC/subnet, public TCP 80/443, and SSH restricted to Google's IAP range.
-- Caddy terminates HTTPS and proxies WebSockets to ONLYOFFICE. The editor container has no directly published ports.
-- The signing key is stored in Secret Manager. The VM identity can read this secret and has roles/datastore.user on the project and roles/storage.objectAdmin on this Firebase bucket for the authenticated backend. No service-account JSON key is installed. The backend verifies Firebase ID tokens and restricts access to per-user document paths.
-- ONLYOFFICE Community 10.0 and Caddy 2 images are pinned by digest in `deploy.ps1`; updates require a deliberate digest change. Repeated deployment retains an existing VM and refuses incompatible settings. It does not silently upgrade or rewrite a running service.
+## 2. Run the stack on a laptop
 
-The software is available under AGPLv3. Review its requirements for the integrated application before distributing it. The VM, storage, IP address and network traffic are billable even though the Community software has no subscription. This configuration is not within Google Cloud's small free VM allowance.
+Use Docker Desktop with Linux containers and at least 8 GB of memory for the
+Docker engine. From the repository root:
 
-## Deploy from PowerShell
-
-```powershell
-gcloud auth login cd43641@truman.edu
-.\infra\onlyoffice\deploy.ps1
-.\infra\onlyoffice\deploy-application.ps1
-.\infra\onlyoffice\configure-draft-cleanup.ps1 -StorageBucket apply-ai-34486.firebasestorage.app
+```bash
+docker compose -f infra/onlyoffice/compose.local.yaml up --build
 ```
 
-Without `-Hostname`, the script creates `docs-<reserved-ip-with-hyphens>.sslip.io`. This public DNS service supplies a demo hostname without a domain purchase; Caddy obtains a trusted certificate for it. Availability depends on that DNS provider and certificate issuance limits. Use an owned domain for a permanent service. To use one on a fresh deployment, pass `-Hostname docs.example.com` and point its DNS A record to the reserved IP. Do not delete/recreate a live server just to change its hostname; plan that migration separately.
+The first start downloads the ONLYOFFICE image (about 2 GB) and takes several
+minutes. Then check:
 
-The first boot installs Docker and downloads the pinned image, so allow several minutes. Nonsecret deployment details are written to ignored `deployment.local.json`. The JWT is never written there or printed. The startup script retrieves it using the VM's identity and writes a root-only local environment file. Do not run commands that print `onlyoffice.env`, Docker environment variables or the expanded Compose configuration into shared logs.
-
-## Check and diagnose
-
-```powershell
-.\infra\onlyoffice\status.ps1
-gcloud compute ssh applyai-docs --project=apply-ai-34486 --zone=us-central1-a --tunnel-through-iap --command="sudo tail -n 60 /var/log/applyai-onlyoffice-startup.log"
-gcloud compute ssh applyai-docs --project=apply-ai-34486 --zone=us-central1-a --tunnel-through-iap --command="sudo docker compose --project-directory /opt/applyai-onlyoffice ps"
+```bash
+curl http://localhost:8080/api/health
+docker compose -f infra/onlyoffice/compose.local.yaml exec -T document-service node document-service/scripts/check-store.mjs
 ```
 
-The status command checks trusted HTTPS, `/healthcheck` returning `true`, the editor JavaScript endpoint, and rejection of unsigned conversion requests. It uses a public sample URL, not an applicant's resume. Public `/example`, `/internal`, `/metrics` and `/info` routes are blocked by the proxy. Private-address and cloud-metadata downloads are disabled in ONLYOFFICE. The server does not expose a public sample file manager.
+`{"ready":true,"service":"applyai-documents"}` means the editor stack and the
+Supabase store are both ready. The studio page only runs inside the extension
+frame, which needs an `https` origin and a `chrome-extension://` parent. A
+local stack is for the API checks above, not for the editor page. Stop it with:
 
-For a real conversion check without any applicant data, copy `check_conversion.py` onto the VM and run it with `sudo python3`. It reads the root-only signing key locally, converts ONLYOFFICE's public sample DOCX into PDF, checks the download origin and PDF header, and logs only the outcome and byte count. It never prints keys, tokens or signed download URLs.
-
-If boot failed after a transient package/network/IAM issue, inspect the startup log first. To rerun the installed startup script:
-
-```powershell
-gcloud compute ssh applyai-docs --project=apply-ai-34486 --zone=us-central1-a --tunnel-through-iap --command="sudo google_metadata_script_runner startup"
+```bash
+docker compose -f infra/onlyoffice/compose.local.yaml down
 ```
 
-Stop the VM when the demo is not needed:
+The local stack uses plain HTTP on `127.0.0.1` only. It keeps one fixed
+development signing secret. Do not use it on a public network.
 
-```powershell
-gcloud compute instances stop applyai-docs --project=apply-ai-34486 --zone=us-central1-a
-gcloud compute instances start applyai-docs --project=apply-ai-34486 --zone=us-central1-a
+## 3. Deploy on a Linux host with Docker
+
+Use a host with 2 vCPU, 8 GB RAM and 60 GB disk. Point an `A` record at it.
+
+```bash
+sudo apt-get update && sudo apt-get install -y docker.io docker-compose-v2 git
+sudo usermod -aG docker "$USER"        # sign in again after this
+git clone <repository> /opt/applyai
+cd /opt/applyai
 ```
 
-Stopping ends VM compute charges, but retained disk and reserved IP charges continue. Deletion protection is enabled. This repository deliberately does not automatically delete disks, secrets, networks or an existing deployment.
+Create the two private environment files:
 
-## Application operations
-
-The remote editor script runs in the hosted /studio/ page. The parent extension passes a signed, document-scoped configuration through an origin/source/channel-checked message exchange. Firebase ID tokens are used in direct API authorization headers. Source capabilities and callbacks have separate expiring signatures, callback JWTs are verified, stale editor keys are ignored, and export fetches are restricted to this server's cache paths. AI revisions patch validated OOXML text with stale-source checks; no paid Automation API is used.
-
-The application deploy script packages source, builds the pinned Node image on the VM and updates the backend/proxy. It excludes .env.local, local dependencies and service-account JSON keys. Reboot startup includes compose.application.yaml when present; the local image and root-only configuration persist on the disk.
-
-Backend logs:
-
-```powershell
-gcloud compute ssh applyai-docs --project=apply-ai-34486 --zone=us-central1-a --tunnel-through-iap --command="sudo docker compose --project-directory /opt/applyai-onlyoffice -f /opt/applyai-onlyoffice/compose.yaml -f /opt/applyai-onlyoffice/compose.application.yaml logs --tail=60 document-service"
+```bash
+printf 'JWT_SECRET=%s\n' "$(openssl rand -hex 32)" | sudo tee /opt/applyai/infra/onlyoffice/onlyoffice.env
+sudo chmod 600 infra/onlyoffice/onlyoffice.env
+sudo cp infra/onlyoffice/application.env.example infra/onlyoffice/application.env
+sudo nano infra/onlyoffice/application.env   # set the Supabase values and the origin
+sudo chmod 600 infra/onlyoffice/application.env
 ```
 
-Firestore TTL expires officeSessions.expireAt after seven idle days. Storage lifecycle deletion is restricted to document-drafts/ at eight days; existing lifecycle rules are preserved. Saved documents/ and resumes/ objects are retained. An owned domain and a backup policy remain production follow-ups.
+Build the application images, then start the stack:
 
-Official references: [Docker installation](https://helpcenter.onlyoffice.com/docs/installation/community/docker/installing/install), [security checklist](https://helpcenter.onlyoffice.com/docs/configuration/securityguide), [licensing](https://helpcenter.onlyoffice.com/docs/installation/community/faq), [IAP SSH](https://docs.cloud.google.com/compute/docs/connect/ssh-using-iap), [Caddy reverse proxy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy).
+```bash
+docker build -f document-service/Dockerfile -t applyai-documents:local .
+docker build -f document-service/Latex.Dockerfile -t applyai-latex:local .
+export DOCS_HOSTNAME=docs.example.com
+export ONLYOFFICE_IMAGE=onlyoffice/documentserver@sha256:ca17889f10b11141cc6441836aebdd2835cf3e1b49681b2fd6e155c94b7850b3
+export CADDY_IMAGE=caddy@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b
+docker compose -f infra/onlyoffice/compose.yaml -f infra/onlyoffice/compose.application.yaml up -d --wait
+```
+
+Check the running service:
+
+```bash
+docker compose -f infra/onlyoffice/compose.yaml -f infra/onlyoffice/compose.application.yaml exec -T document-service node document-service/scripts/check-store.mjs
+curl https://docs.example.com/api/health
+```
+
+Caddy obtains the HTTPS certificate. Ports 80 and 443 must be open. The editor
+container publishes no ports; only the proxy listens.
+
+## Checks and logs
+
+`document-service/scripts/check-store.mjs` proves the Supabase connection
+without user data. It reads one table, writes and removes one temporary object,
+and confirms that an invalid access token is rejected.
+
+```bash
+docker compose -f infra/onlyoffice/compose.yaml -f infra/onlyoffice/compose.application.yaml logs --tail=80 document-service
+docker compose -f infra/onlyoffice/compose.yaml -f infra/onlyoffice/compose.application.yaml ps
+```
+
+The service logs one JSON line per event. It reports sizes, counts and status
+codes. It never logs document text, prompts, access tokens or signing secrets.
+
+## Security notes
+
+- `SUPABASE_SECRET_KEY`, `JWT_SECRET` and `application.env` stay private and
+  outside Git. `.dockerignore` also excludes `sa_creds.json` and `.env*` files.
+- The service checks every Supabase access token before it reads or writes a
+  file, and it only opens storage paths under that user's folder.
+- ONLYOFFICE signs its requests. The proxy blocks `/example`, `/internal`,
+  `/metrics` and `/info`.
+- Expired drafts are removed with their files. Sessions expire after seven
+  idle days.
+
+## Google Cloud scripts (optional)
+
+`deploy.ps1` creates a VM, a signing secret and reserved IP in a new Google
+Cloud project. `deploy-application.ps1` copies the source, writes
+`application.env` from `backend/.env.local`, builds the images and checks the
+service. `status.ps1` repeats the public checks. These scripts need `gcloud`,
+a billing account and a new project. The old project cannot be reused.
+
+The software is available under AGPLv3. Review its terms before you distribute
+it. A hosted VM, disk, address and network traffic are billable.
+
+Official references: [Docker installation](https://helpcenter.onlyoffice.com/docs/installation/community/docker/installing/install),
+[security checklist](https://helpcenter.onlyoffice.com/docs/configuration/securityguide),
+[licensing](https://helpcenter.onlyoffice.com/docs/installation/community/faq),
+[Caddy reverse proxy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy).

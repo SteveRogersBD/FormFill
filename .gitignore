@@ -15,5 +15,8 @@ __pycache__/
 *.pyc
 .pytest_cache/
 
-# Local document-server deployment state; signing secrets stay in Secret Manager.
+# Local document-server deployment state. Signing secrets and Supabase keys
+# stay in the host environment files, outside Git.
 infra/onlyoffice/deployment.local.json
+infra/onlyoffice/onlyoffice.env
+infra/onlyoffice/application.env

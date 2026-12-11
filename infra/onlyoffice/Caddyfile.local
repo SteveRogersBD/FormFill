@@ -1,0 +1,24 @@
+# Local only. Serves the studio, the document API and ONLYOFFICE on one plain
+# HTTP port, so the same path routing as the hosted proxy is used.
+{
+    admin off
+    auto_https off
+}
+
+:8080 {
+    encode zstd gzip
+
+    @private path /example /example/* /internal /internal/* /metrics /metrics/* /info /info/*
+    respond @private 404
+
+    @application path /studio /studio/* /api/*
+    handle @application {
+        reverse_proxy document-service:8080
+    }
+
+    handle {
+        reverse_proxy documentserver:80 {
+            header_up X-Forwarded-Host {host}
+        }
+    }
+}

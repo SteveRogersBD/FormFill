@@ -2,3 +2,6 @@
 .env.local
 .vercel/
 private-prompts/
+
+.vercel
+.env*

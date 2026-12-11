@@ -37,6 +37,10 @@ def generation_input(rules: str, context: dict, turn: dict) -> list[dict]:
                     "content": json.dumps(data, ensure_ascii=False, sort_keys=True),
                 }
             )
+    known = context.get("facts")
+    if isinstance(known, dict) and known:
+        # Cite these exact keys; nested paths are rejected as unverified.
+        turn = {**turn, "available_fact_ids": sorted(known)}
     messages.append(
         {
             "role": "user",

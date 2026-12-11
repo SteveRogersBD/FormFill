@@ -9,7 +9,7 @@ Open **Edit resume for this job** to see the source editor and PDF preview. **DO
 3. Edit the source on the left. The right pane recompiles after an idle pause and keeps the last successful PDF if there is a compile error. **Recompile** retries on demand.
 4. Save the current source and PDF together, download either file, or use the PDF on the current application. Saved versions are available in the LaTeX version selector and can be made the default.
 
-Deploy the Google Cloud compiler with the existing document service using the [deployment script](infra/onlyoffice/deploy-application.ps1). Then rebuild with `npm run build` and reload ApplyAI. To check the workflow, edit the title in the source pane, wait for it to appear in the PDF, introduce and fix a LaTeX error, then save and reopen the version.
+Deploy the LaTeX compiler together with the document service, as [the hosting guide](infra/onlyoffice/README.md) shows. Then rebuild with `npm run build` and reload ApplyAI. To check the workflow, edit the title in the source pane, wait for it to appear in the PDF, introduce and fix a LaTeX error, then save and reopen the version.
 
 ## Cover letters
 
@@ -17,7 +17,7 @@ Open **Edit cover letter** from ApplyAI on a job page. The editable DOCX opens f
 
 The resume and cover letter windows stay open independently. Select either action again in the side panel to bring its window forward. The dashboard's **Cover letter library** opens saved letters. Use the editor to make changes, preview or download PDF and DOCX, and save named versions.
 
-The letter library uses the same authenticated document service with separate saved records and files. Deploy using [the existing application script](infra/onlyoffice/deploy-application.ps1), rebuild, reload ApplyAI, and verify that saving and reopening a letter leaves the resume default intact.
+The letter library uses the same authenticated document service with separate saved records and files. Follow [the hosting guide](infra/onlyoffice/README.md), rebuild, reload ApplyAI, and verify that saving and reopening a letter leaves the resume default intact.
 
 ## DOCX editor
 
@@ -38,20 +38,20 @@ Open **Resume library & editor** in the dashboard or **Edit resume for this job*
 This workspace's ignored .env.local enables the feature:
 
 ~~~dotenv
-VITE_DOCUMENT_SERVICE_URL=https://docs-35-208-66-163.sslip.io
+VITE_DOCUMENT_SERVICE_URL=https://your-document-service.example.com
 ~~~
 
 Run npm run build. At chrome://extensions, click **Reload** on the existing ApplyAI extension using the same dist folder. Approve access to the document-server hostname if Chrome requests it. Refresh the job page and reopen the studio. Users do not need a local Python or Node server.
 
-The hosted iframe runs ONLYOFFICE scripts outside the Manifest V3 extension environment. Only a signed document-scoped editor configuration is passed to it. Firebase ID tokens go directly to the backend in authorization headers; they are not stored in the iframe or put in URLs. Signing secrets stay on the server. The manifest permits the current document-server origin; changing the hostname also requires a manifest update and rebuild.
+The hosted iframe runs ONLYOFFICE scripts outside the Manifest V3 extension environment. Only a signed document-scoped editor configuration is passed to it. Supabase access tokens go directly to the backend in authorization headers; they are not stored in the iframe or put in URLs. Signing secrets stay on the server. The manifest permits the current document-server origin; changing the hostname also requires a manifest update and rebuild.
 
-See [hosting and operations](infra/onlyoffice/README.md). Current Storage rules remain private and accept PDF client uploads only; DOCX access is mediated by the backend. Leave VITE_DOCUMENT_SERVICE_URL blank in another workspace to use the previous local Tiptap editor.
+See [hosting and operations](infra/onlyoffice/README.md) for the Docker steps. The `resumes` bucket stays private. The document service reaches it with the Supabase secret key, after it checks the user's access token. Leave VITE_DOCUMENT_SERVICE_URL blank in another workspace to use the previous local Tiptap editor.
 
 ## Drafts and versions
 
-Saved metadata remains in users/<uid>/resumes, with optional docxPath alongside pdfPath. DOCX masters use private documents/<uid>/ objects. PDFs use resumes/<uid>/ and remain compatible with Firebase downloads used by Autofill.
+Saved versions live in the `document_versions` table, with the DOCX and PDF file IDs next to them. Files stay in the private `resumes` bucket under <uid>/, so the Flask API can sign a download URL for the same file.
 
-Private drafts use users/<uid>/officeSessions and document-drafts/<uid>/<sessionId>/ objects. Sessions expire after seven idle days; Firestore TTL removes expired metadata. A bucket lifecycle rule makes draft files eligible for deletion after eight days. Saved versions have different prefixes and are retained.
+Private drafts live in the `office_sessions` table and in <uid>/drafts/<sessionId>/ objects. Sessions expire after seven idle days. The service removes an expired row and its files at start and every hour. Saved versions use other paths and are kept.
 
 Chrome session storage keeps the last draft shortcut for each account/application. Reopening during the browser session resumes it. Save a named version for reliable access after reloads, browser restarts or expiry. Switching/importing another document replaces the shortcut; save a version first to keep easy access to the previous draft.
 
