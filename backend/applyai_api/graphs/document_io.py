@@ -63,3 +63,7 @@ def extract_text(data: bytes, suffix: str) -> str:
     if len(text) > MAX_SOURCE_TEXT:
         raise APIError(413, "The extracted resume text is too long. Use a smaller document.")
     return text.strip()
+
+
+def latex_text(value: str) -> str:
+    return "".join(TEX_ESCAPES.get(char, char) for char in value).strip()
