@@ -28,7 +28,8 @@ def approved_answers(context: dict, token: str, *, share: bool) -> dict:
     }
     scope = context["job_scope"]
     memory = applications.remembered_answers(token, scope) if scope else {}
-    approved = {**memory, **context["provided_answers"]}
+    provided = context.get("provided_answers", context.get("approved_answers", {}))
+    approved = {**memory, **provided}
     return {key: value for key, value in approved.items() if key in allowed}
 
 
