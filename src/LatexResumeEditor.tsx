@@ -80,7 +80,7 @@ export function LatexResumeEditor({ uid }: { uid: string }) {
       </label>
       <label className="cloud-consent">
         <input type="checkbox" checked={allowCloud} onChange={(event) => setAllowCloud(event.target.checked)} />
-        Allow OpenAI to use my saved profile, template, and job details.
+        Allow OpenAI to use my saved resume or profile and the job details.
       </label>
       <button className="button primary" disabled={!allowCloud || editor.generating} onClick={() => void editor.generate()}>
         {editor.generating ? 'Generating resume…' : 'Generate resume'}
