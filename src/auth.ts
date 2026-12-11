@@ -97,9 +97,16 @@ export function logout(uid: string): Promise<void> {
     const session = readSession();
     if (session?.user.uid !== uid) return;
     writeSession(null);
+    let token = session.accessToken;
+    if (session.expiresAt <= Date.now()) {
+      try {
+        const refreshed = await requestJson<LoginResponse>(apiOrigin, '/api/auth/refresh', jsonRequest('POST', { refresh_token: session.refreshToken }));
+        token = refreshed.session.access_token;
+      } catch { return; }
+    }
     await requestJson<void>(apiOrigin, '/api/auth/logout', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${session.accessToken}` },
+      headers: { Authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(10_000),
     }).catch(() => undefined);
   });
