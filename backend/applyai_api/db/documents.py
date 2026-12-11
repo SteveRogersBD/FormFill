@@ -22,3 +22,11 @@ def get_version(token: str, identifier: str) -> dict | None:
         "GET", VERSIONS, token=token, params={"id": f"eq.{identifier}", "limit": 1}
     )
     return rows[0] if rows else None
+
+
+def save_version(owner: str, entry: dict) -> dict:
+    rows = private_request(
+        "POST", VERSIONS, headers={"Prefer": "return=representation"},
+        json={**entry, "user_id": owner},
+    )
+    return rows[0]
