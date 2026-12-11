@@ -1,6 +1,6 @@
 import { apiRequest } from './auth';
 import { matchQuestion } from './questions';
-import { canPlan, fitsControl, needsConfirmation, savedPlan, type PlanEntry, type PlannerInput, type PlannerResult } from './planner';
+import { canPlan, fitsControl, savedPlan, type PlanEntry, type PlannerInput, type PlannerResult } from './planner';
 import type { DetectedField } from './fields';
 import { startWorkflow, workflowJob, type WorkflowSession } from './workflowApi';
 
@@ -39,7 +39,7 @@ export async function planApplication(input: PlannerInput, progress?: (message: 
   progress?.('Preparing the application plan…');
   const byId = new Map(fallback.map((entry) => [entry.fieldId, entry]));
   const questions = fields.map((field) => {
-    const sensitive = needsConfirmation(field);
+    const sensitive = matchQuestion(field.label)?.sensitivity === 'eeo';
     return {
       id: field.id, label: field.label.slice(0, 500), kind: questionKind(field),
       description: field.description?.slice(0, 4000), section: field.section?.slice(0, 500),
