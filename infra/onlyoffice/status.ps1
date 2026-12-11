@@ -1,22 +1,17 @@
 [CmdletBinding()]
-param([string]$Url = '')
+param([string]$Url = 'http://localhost:8080')
 
 $ErrorActionPreference = 'Stop'
-if (-not $Url) {
-    $stateFile = Join-Path $PSScriptRoot 'deployment.local.json'
-    if (-not (Test-Path -LiteralPath $stateFile)) { throw 'Run deploy.ps1 first, or pass -Url https://your-document-server.' }
-    $Url = (Get-Content -LiteralPath $stateFile -Raw | ConvertFrom-Json).url
-}
 $endpoint = [uri]$Url
-if ($endpoint.Scheme -ne 'https' -or $endpoint.UserInfo -or $endpoint.AbsolutePath -ne '/' -or $endpoint.Query -or $endpoint.Fragment) {
-    throw 'Use an HTTPS origin without a path, credentials, query or fragment.'
+if (($endpoint.Scheme -ne 'https' -and !($endpoint.Scheme -eq 'http' -and $endpoint.IsLoopback)) -or $endpoint.UserInfo -or $endpoint.AbsolutePath -ne '/' -or $endpoint.Query -or $endpoint.Fragment) {
+    throw 'Use an HTTPS origin or HTTP loopback origin without a path, credentials, query or fragment.'
 }
 $Url = $Url.TrimEnd('/')
 Write-Host "[applyai-docs] Checking $Url"
 
 $health = Invoke-WebRequest -Uri "$Url/healthcheck" -UseBasicParsing -TimeoutSec 30
 if ($health.StatusCode -ne 200 -or $health.Content.Trim() -ne 'true') { throw 'Document service is not healthy.' }
-Write-Host '[applyai-docs] HTTPS and document-service health: OK'
+Write-Host '[applyai-docs] ONLYOFFICE health: OK'
 
 $api = Invoke-WebRequest -Uri "$Url/web-apps/apps/api/documents/api.js" -UseBasicParsing -TimeoutSec 30
 if ($api.StatusCode -ne 200 -or $api.Content -notmatch 'DocsAPI') { throw 'Editor browser API did not load.' }
