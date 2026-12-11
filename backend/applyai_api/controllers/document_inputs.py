@@ -22,7 +22,9 @@ def starter_fields(kind: str, applicant: dict) -> list[dict]:
     slots = RESUME_SLOTS if kind == "resume" else LETTER_SLOTS
     fields = [{"id": key, "text": "", "editable": True} for key in slots]
     if kind == "cover_letter":
-        fields.insert(0, {"id": "greeting", "text": "Dear Hiring Team,", "editable": False})
+        fields.insert(
+            0, {"id": "greeting", "text": "Dear Hiring Team,", "editable": False}
+        )
         signature = "Sincerely,\n" + str(applicant.get("fullName") or "")
         fields.append({"id": "signature", "text": signature, "editable": False})
     return fields
@@ -49,8 +51,10 @@ def draft_context(kind: str, command, *, format: str) -> dict:
         raise APIError(400, "Paragraph IDs must be unique.")
     if not any(item["editable"] for item in paragraphs):
         raise APIError(400, "Provide at least one editable paragraph.")
-    if kind == "resume" and format == "latex" and (
-        tuple(item["id"] for item in paragraphs) != RESUME_SLOTS
+    if (
+        kind == "resume"
+        and format == "latex"
+        and (tuple(item["id"] for item in paragraphs) != RESUME_SLOTS)
     ):
         raise APIError(400, "LaTeX resumes must use the template's five section IDs.")
 
