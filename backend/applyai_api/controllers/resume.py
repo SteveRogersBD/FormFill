@@ -8,3 +8,11 @@ from .workflow_inputs import authenticate, validated
 
 controller = Blueprint("resume", __name__, url_prefix="/api/resumes")
 controller.before_request(authenticate)
+
+
+@controller.post("/extract")
+def extract():
+    command = validated(ExtractResume)
+    raw, suffix = uploaded_file(command.file_id)
+    context = {"mode": "extract", "source_text": extract_text(raw, suffix)}
+    return jsonify(start("resume", command, context)), 201
