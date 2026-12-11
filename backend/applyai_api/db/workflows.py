@@ -56,3 +56,7 @@ def change_session(
         json=changes,
     )
     return rows[0] if rows else None
+
+
+def discard_session(session_id: str, token: str) -> None:
+    api_request("DELETE", SESSIONS, token=token, params={"id": f"eq.{session_id}"})
