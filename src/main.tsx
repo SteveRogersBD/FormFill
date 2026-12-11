@@ -21,12 +21,15 @@ function App() {
   }), []);
 
   const logout = async () => {
-    if (user && typeof chrome !== 'undefined' && chrome.storage?.session) {
-      await clearWorkspace(user.uid);
-      const { clearResumeSessions } = await import('./resumeWorkspace');
-      await clearResumeSessions(user.uid);
+    if (!user) return;
+    try {
+      if (typeof chrome !== 'undefined' && chrome.storage?.session) {
+        const { clearResumeSessions } = await import('./resumeWorkspace');
+        await Promise.all([clearWorkspace(user.uid), clearResumeSessions(user.uid)]);
+      }
+    } finally {
+      await endSession(user.uid);
     }
-    if (user) await endSession(user.uid);
   };
 
   if (!authReady) return <main className="loading-screen">Loading ApplyAI…</main>;
