@@ -80,13 +80,13 @@ export function LatexResumeEditor({ uid }: { uid: string }) {
       </label>
       <label className="cloud-consent">
         <input type="checkbox" checked={allowCloud} onChange={(event) => setAllowCloud(event.target.checked)} />
-        Allow Gemini to use my saved profile, template, and job details.
+        Allow OpenAI to use my saved profile, template, and job details.
       </label>
       <button className="button primary" disabled={!allowCloud || editor.generating} onClick={() => void editor.generate()}>
         {editor.generating ? 'Generating resume…' : 'Generate resume'}
       </button>
       {editor.generated && <p role="status">
-        Your generated resume is ready. You edited the source while Gemini worked.
+        Your generated resume is ready. You edited the source while OpenAI worked.
         {' '}<button className="button secondary" onClick={editor.loadGenerated}>Replace source with generated resume</button>
       </p>}
     </details>
