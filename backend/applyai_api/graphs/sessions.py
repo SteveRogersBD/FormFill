@@ -65,3 +65,50 @@ def turn_context(session: dict, options: dict) -> dict:
         else:
             turn["current_draft"] = current.get("fields", current.get("facts"))
     return turn
+
+
+def run_turn(session: dict, request_id: str, expected: int, options: dict) -> dict:
+    if session["last_request"] == request_id:
+        return public_session(session)
+    leased = claim(session, request_id, expected)
+    condition = {"active_request": f"eq.{request_id}"}
+    try:
+        state = GRAPHS[leased["workflow"]].invoke(
+            {
+                "context": leased["context"],
+                "turn": turn_context(leased, options),
+                "current": leased["result"],
+                "run": ModelRun(g.user_id, request_id, leased["workflow"]),
+            },
+            config={"recursion_limit": 12},
+        )
+        result = state["result"]
+        entry = {
+            "instruction": options.get("instruction", ""),
+            "field_id": options.get("field_id"),
+            "paragraph_id": options.get("paragraph_id"),
+            "reply": result.get("reply") if options.get("chat") else None,
+        }
+        updated = workflows.change_session(
+            leased,
+            {
+                "result": result,
+                "previous_result": leased["result"],
+                "messages": [*(leased["messages"] or []), entry][-RECENT_MESSAGES:],
+                "revision": expected + 1,
+                "last_request": request_id,
+                "active_request": None,
+                "lease_until": None,
+            },
+            conditions=condition,
+        )
+        if not updated:
+            raise APIError(409, "The session changed before this result could be saved.")
+        return public_session(updated)
+    finally:
+        try:
+            workflows.change_session(
+                leased, {"active_request": None, "lease_until": None}, conditions=condition
+            )
+        except Exception:
+            current_app.logger.warning("Workflow lease cleanup failed; the lease will expire.")
