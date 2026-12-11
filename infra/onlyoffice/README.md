@@ -5,12 +5,6 @@ document service in Docker. The service edits DOCX drafts, saves versions,
 exports PDF and DOCX, and compiles LaTeX. It reads and writes Supabase Auth,
 Postgres, and the private `resumes` storage bucket.
 
-The earlier Google Cloud project (`apply-ai-34486`) is deleted. Its VM, the
-hostname `docs-35-208-66-163.sslip.io`, and the Firebase service account in
-`sa_creds.json` no longer work. The service now uses Supabase, like the Flask
-API. The old PowerShell deployment scripts stay for a new Google Cloud project;
-they are not needed for the Docker steps below.
-
 ## 1. Prepare Supabase
 
 1. Apply `backend/migrations/012_office_sessions.sql` in the Supabase SQL
@@ -27,8 +21,7 @@ Docker engine. From the repository root:
 docker compose -f infra/onlyoffice/compose.local.yaml up --build
 ```
 
-The first start downloads the ONLYOFFICE image (about 2 GB) and takes several
-minutes. Then check:
+The first start downloads ONLYOFFICE and builds the isolated LaTeX worker. Then check:
 
 ```bash
 curl http://localhost:8080/api/health
@@ -36,9 +29,7 @@ docker compose -f infra/onlyoffice/compose.local.yaml exec -T document-service n
 ```
 
 `{"ready":true,"service":"applyai-documents"}` means the editor stack and the
-Supabase store are both ready. The studio page only runs inside the extension
-frame, which needs an `https` origin and a `chrome-extension://` parent. A
-local stack is for the API checks above, not for the editor page. Stop it with:
+Supabase store are both ready. Set the extension’s VITE_DOCUMENT_SERVICE_URL to http://localhost:8080 to open the local studio. Stop the stack with:
 
 ```bash
 docker compose -f infra/onlyoffice/compose.local.yaml down
@@ -113,14 +104,6 @@ codes. It never logs document text, prompts, access tokens or signing secrets.
   `/metrics` and `/info`.
 - Expired drafts are removed with their files. Sessions expire after seven
   idle days.
-
-## Google Cloud scripts (optional)
-
-`deploy.ps1` creates a VM, a signing secret and reserved IP in a new Google
-Cloud project. `deploy-application.ps1` copies the source, writes
-`application.env` from `backend/.env.local`, builds the images and checks the
-service. `status.ps1` repeats the public checks. These scripts need `gcloud`,
-a billing account and a new project. The old project cannot be reused.
 
 The software is available under AGPLv3. Review its terms before you distribute
 it. A hosted VM, disk, address and network traffic are billable.
