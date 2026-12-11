@@ -79,3 +79,46 @@ def revise_answer(identifier: str, field_id: str):
         plan(identifier), str(command.request_id), command.expected_revision,
         {"instruction": command.instruction, "field_id": field_id},
     ))
+
+
+@controller.patch("/plans/<identifier>/questions/<field_id>")
+def edit_answer(identifier: str, field_id: str):
+    command = validated(AnswerEdit)
+    session = plan(identifier)
+    if session["revision"] != command.expected_revision or session["result"] is None:
+        raise APIError(409, "A newer plan revision is available.")
+    question = next((q for q in session["context"]["questions"] if q["id"] == field_id), None)
+    if question is None:
+        raise APIError(404, "Question not found.")
+    if question["kind"] == "file":
+        raise APIError(400, "Handle file attachments in the browser.")
+    if command.value is not None and not fits(question, command.value):
+        raise APIError(400, "The value does not fit the scanned field.")
+    if command.remember and (
+        not command.approved or command.value is None or question["sensitive"]
+    ):
+        raise APIError(400, "Remember a non-sensitive, explicitly approved answer.")
+    status = "edited" if command.value is not None else "needs_input"
+    edited = answer(question, status, command.value)
+    edited["approved"] = command.approved and command.value is not None
+    result = dict(session["result"])
+    result["answers"] = [
+        edited if item["field_id"] == field_id else item for item in result["answers"]
+    ]
+    updated = workflows.change_session(
+        session,
+        {"result": result, "previous_result": session["result"],
+         "last_request": None, "revision": session["revision"] + 1},
+        conditions={"active_request": "is.null"},
+    )
+    if updated is None:
+        raise APIError(409, "This plan changed before the edit could be saved.")
+    if command.remember:
+        try:
+            applications.remember_answer(
+                g.access_token, session["context"]["job_scope"],
+                label_key(question["label"]), command.value,
+            )
+        except Exception:
+            return jsonify({**public_session(updated), "remembered": False})
+    return jsonify({**public_session(updated), "remembered": command.remember})
