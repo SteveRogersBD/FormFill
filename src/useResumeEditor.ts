@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { emptyProfile, resumeProfileSchema, type ResumeProfile } from './profile';
 import { loadProfile } from './data';
-import { loadResumeDocument, loadResumeLibrary, preserveUploadedResume, saveResumeVersion, setDefaultResume, type ResumeLibrary } from './resumeVersions';
+import { loadResumeDocument, loadResumeLibrary, saveResumeVersion, setDefaultResume, type ResumeLibrary } from './resumeVersions';
 import { attachApplicationResume, loadResumeContext, type ResumeEditorContext } from './resumeWorkspace';
 import { resumePdfName, type ResumePdf } from './resumePdf';
 import { documentFromProfile, documentFromText, resumeDocumentSchema, type ResumeDocument, type ResumeTextTarget } from './resumeDocument';
@@ -54,7 +54,6 @@ export function useResumeEditor(uid: string) {
     let cancelled = false;
     void (async () => {
       const profile = await loadProfile(uid) ?? emptyProfile();
-      await preserveUploadedResume(uid, profile);
       const [saved, jobContext] = await Promise.all([loadResumeLibrary(uid), contextId ? loadResumeContext(uid, contextId) : null]);
       const version = saved.versions.find((item) => item.id === saved.defaultId) ?? saved.versions[0];
       let content = version?.profile ?? profile;
