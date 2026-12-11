@@ -67,3 +67,20 @@ def extract_text(data: bytes, suffix: str) -> str:
 
 def latex_text(value: str) -> str:
     return "".join(TEX_ESCAPES.get(char, char) for char in value).strip()
+
+
+def render_latex(template: str, fields: list[dict], contact: dict) -> str:
+    sections = []
+    for field in fields:
+        if field["text"]:
+            lines = [latex_text(line) for line in field["text"].splitlines() if line.strip()]
+            formatted = r"\par" + "\n"
+            sections.append(r"\section{" + latex_text(field["id"].title()) + "}\n"
+                            + formatted.join(lines))
+    name = latex_text(str(contact.get("fullName") or ""))
+    contact_line = r" \quad ".join(
+        latex_text(str(contact[key])) for key in ("city", "state", "email", "phone", "portfolio")
+        if contact.get(key)
+    )
+    replacements = {"NAME": name, "CONTACT": contact_line, "SECTIONS": "\n".join(sections)}
+    return re.sub(r"%%(NAME|CONTACT|SECTIONS)%%", lambda m: replacements[m[1]], template)
