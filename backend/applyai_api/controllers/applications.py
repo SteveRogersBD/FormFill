@@ -131,3 +131,16 @@ def chat(identifier: str):
         plan(identifier), str(command.request_id), command.expected_revision,
         {"instruction": command.instruction, "chat": True},
     ))
+
+
+@controller.get("")
+def history():
+    try:
+        limit = int(request.args.get("limit", "25"))
+        offset = int(request.args.get("offset", "0"))
+    except ValueError:
+        raise APIError(400, "Limit and offset must be integers.") from None
+    if not 1 <= limit <= 100 or not 0 <= offset <= 2_147_483_647:
+        raise APIError(400, "Limit must be 1 to 100 and offset non-negative.")
+    rows = applications.list_history(g.access_token, limit, offset)
+    return jsonify({"applications": rows, "next_offset": offset + limit if len(rows) == limit else None})
