@@ -28,3 +28,20 @@ def generation_input(rules: str, context: dict, turn: dict) -> list[dict]:
         {"role": "user", "content": json.dumps(context, ensure_ascii=False, sort_keys=True)},
         {"role": "user", "content": json.dumps(turn, ensure_ascii=False, sort_keys=True)},
     ]
+
+
+def record_usage(run: ModelRun, response) -> None:
+    if response.usage is None:
+        return
+    usage = response.usage
+    details = usage.input_tokens_details
+    workflows.record_usage(
+        run.owner,
+        run.request_id,
+        {
+            "input_tokens": usage.input_tokens,
+            "output_tokens": usage.output_tokens,
+            "cached_tokens": getattr(details, "cached_tokens", 0) or 0,
+            "cache_write_tokens": getattr(details, "cache_write_tokens", 0) or 0,
+        },
+    )
