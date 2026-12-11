@@ -1,0 +1,38 @@
+\documentclass[10pt,letterpaper]{article}
+\usepackage[top=0.43in,bottom=0.43in,left=0.52in,right=0.52in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[hidelinks]{hyperref}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{microtype}
+\linespread{1.02}
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0pt}
+\setlist[itemize]{leftmargin=1.2em,topsep=1.5pt,itemsep=0.75pt,parsep=0pt,partopsep=0pt}
+\titleformat{\section}{\large\bfseries}{}{0em}{}[\vspace{2pt}\titlerule]
+\titlespacing*{\section}{0pt}{6pt}{3.5pt}
+\newcommand{\entry}[2]{\textbf{#1}\hfill #2\par}
+\begin{document}
+\begin{center}
+{\Large\textbf{%%NAME%%}}\\[2pt]
+%%CONTACT%%
+\end{center}
+\vspace{-8pt}
+
+\section*{Education}
+%%EDUCATION%%
+
+\section*{Technical Skills}
+%%SKILLS%%
+
+\section*{Professional Experience}
+%%EXPERIENCE%%
+
+\section*{Projects}
+%%PROJECTS%%
+
+\section*{Achievements}
+%%ACHIEVEMENTS%%
+\end{document}
