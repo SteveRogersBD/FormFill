@@ -144,3 +144,9 @@ def history():
         raise APIError(400, "Limit must be 1 to 100 and offset non-negative.")
     rows = applications.list_history(g.access_token, limit, offset)
     return jsonify({"applications": rows, "next_offset": offset + limit if len(rows) == limit else None})
+
+
+@controller.post("")
+def create_history():
+    command = validated(ApplicationRecord)
+    return jsonify(applications.save_application(g.access_token, command.model_dump())), 201
