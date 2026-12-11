@@ -8,9 +8,16 @@ from .state import State
 def draft_document(state: State) -> dict:
     source = state["context"]
     model_context = {
-        key: source[key] for key in (
-            "job", "facts", "template", "reference", "paragraphs", "source_text"
-        ) if key in source
+        key: source[key]
+        for key in (
+            "job",
+            "facts",
+            "template",
+            "reference",
+            "paragraphs",
+            "source_text",
+        )
+        if key in source
     }
     target = state["turn"].get("paragraph_id")
     if target and not any(
@@ -20,7 +27,8 @@ def draft_document(state: State) -> dict:
     turn = {
         **state["turn"],
         "required_field_ids": [
-            item["id"] for item in source["paragraphs"]
+            item["id"]
+            for item in source["paragraphs"]
             if item["editable"] and (target is None or item["id"] == target)
         ],
     }
@@ -33,12 +41,17 @@ def document_fields(state: State) -> list[dict]:
     originals = source["paragraphs"]
     previous = (state.get("current") or {}).get("fields", originals)
     baseline = {
-        field["id"]: {"id": field["id"], "text": field["text"], "fact_ids": field.get("fact_ids", [])}
+        field["id"]: {
+            "id": field["id"],
+            "text": field["text"],
+            "fact_ids": field.get("fact_ids", []),
+        }
         for field in previous
     }
     target = state["turn"].get("paragraph_id")
     editable = {
-        field["id"] for field in originals
+        field["id"]
+        for field in originals
         if field["editable"] and (target is None or field["id"] == target)
     }
     if target and target not in editable:
@@ -52,12 +65,19 @@ def document_fields(state: State) -> list[dict]:
         if len(field.text) > 8_000:
             raise APIError(422, "A generated section exceeded the allowed length.")
         if field.text and not references and source["workflow"] == "resume":
-            raise APIError(422, "A resume section was returned without supporting evidence.")
+            raise APIError(
+                422, "A resume section was returned without supporting evidence."
+            )
         updates[field.id] = {"id": field.id, "text": field.text, "fact_ids": references}
 
     if editable.difference(updates):
-        raise APIError(422, "The model omitted an editable section. The draft was preserved.")
+        raise APIError(
+            422, "The model omitted an editable section. The draft was preserved."
+        )
     return [
-        {**updates.get(field["id"], baseline[field["id"]]), "editable": field["editable"]}
+        {
+            **updates.get(field["id"], baseline[field["id"]]),
+            "editable": field["editable"],
+        }
         for field in originals
     ]
