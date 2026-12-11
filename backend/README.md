@@ -131,7 +131,9 @@ personal source prompts in ignored `private-prompts/resume.txt` and
 multiline `RESUME_REFERENCE_PROMPT` and `COVER_LETTER_REFERENCE_PROMPT` variables
 on Vercel. In the model request, these references follow the stable writing
 rules. Supabase owns the session, and OpenAI receives the current task context
-on each call. Review the result before use.
+on each call. Draft sessions expire after seven days. Starting a workflow
+clears the signed-in user’s expired drafts. Saved document versions and
+application history are separate. Review the result before use.
 
 The backend checks a per-user daily request and estimated token allowance
 before generation. It records input, output, cache hits, and cache writes
