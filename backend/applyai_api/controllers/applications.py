@@ -3,6 +3,7 @@ from hashlib import sha256
 from flask import Blueprint, g, jsonify, request
 
 from ..db import applications, workflows
+from ..db.client import SupabaseError
 from ..errors import APIError
 from ..graphs.application import answer, fits, label_key
 from ..graphs.context import SENSITIVE_LABEL, profile_facts, prompt
@@ -119,7 +120,7 @@ def edit_answer(identifier: str, field_id: str):
                 g.access_token, session["context"]["job_scope"],
                 label_key(question["label"]), command.value,
             )
-        except Exception:
+        except (APIError, SupabaseError):
             return jsonify({**public_session(updated), "remembered": False})
     return jsonify({**public_session(updated), "remembered": command.remember})
 
