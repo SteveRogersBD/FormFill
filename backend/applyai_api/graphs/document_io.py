@@ -31,3 +31,35 @@ def docx_paragraphs(data: bytes) -> list[dict]:
         raise
     except Exception:
         raise APIError(422, "The Word file could not be read.") from None
+
+
+def extract_text(data: bytes, suffix: str) -> str:
+    try:
+        if suffix == "pdf":
+            pdf = PdfReader(BytesIO(data))
+            if len(pdf.pages) > 60:
+                raise APIError(413, "Select a resume with 60 pages or fewer.")
+            pages = [page.extract_text() or "" for page in pdf.pages]
+            text = "\n".join(pages)
+        else:
+            with ZipFile(BytesIO(data)) as archive:
+                if sum(item.file_size for item in archive.infolist()) > MAX_DOCX_UNPACKED_BYTES:
+                    raise APIError(413, "The expanded Word file is too large.")
+            document = Document(BytesIO(data))
+            blocks = []
+            for block in document.iter_inner_content():
+                if hasattr(block, "text"):
+                    blocks.append(block.text)
+                else:
+                    for row in block.rows:
+                        blocks.append(" ".join(cell.text for cell in row.cells))
+            text = "\n".join(blocks)
+    except APIError:
+        raise
+    except Exception:
+        raise APIError(422, "The resume file could not be read.") from None
+    if not text.strip():
+        raise APIError(422, "The resume has no selectable text. Upload a text-based copy.")
+    if len(text) > MAX_SOURCE_TEXT:
+        raise APIError(413, "The extracted resume text is too long. Use a smaller document.")
+    return text.strip()
