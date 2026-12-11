@@ -125,9 +125,10 @@ export function useLatexResumeEditor(uid: string) {
     try {
       const job = context ? await readApplicationJob(context.tabId, context.url) : initial.job;
       update({ job });
+      const sourceVersion = library.versions.find((version) => version.id === (initial.selectedId || library.defaultId));
+      const sourcePath = sourceVersion?.pdfPath || profile.resumePath;
       const result = await generateLatexResume({
-        template: initial.template,
-        resumeFileId: profile.resumePath ? resumeFileId(profile.resumePath) : undefined,
+        resumeFileId: sourcePath ? resumeFileId(sourcePath) : undefined,
         job,
         instruction: initial.instruction,
       }, aiConversation.current, uid);
