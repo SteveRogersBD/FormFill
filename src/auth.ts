@@ -37,3 +37,15 @@ function saveSession(response: LoginResponse): Session {
   writeSession(session);
   return session;
 }
+
+export function watchUser(listener: (user: User | null) => void): () => void {
+  const notify = () => listener(readSession()?.user ?? null);
+  const onStorage = (event: StorageEvent) => { if (event.key === sessionKey || event.key === null) notify(); };
+  window.addEventListener(sessionKey, notify);
+  window.addEventListener('storage', onStorage);
+  notify();
+  return () => {
+    window.removeEventListener(sessionKey, notify);
+    window.removeEventListener('storage', onStorage);
+  };
+}
