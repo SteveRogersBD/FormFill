@@ -54,8 +54,13 @@ def claim(session: dict, request_id: str, expected: int) -> dict:
 
 def turn_context(session: dict, options: dict) -> dict:
     messages = (session["messages"] or [])[-RECENT_MESSAGES:]
-    if session["workflow"] == "application" and not session["context"]["share_sensitive"]:
-        messages = [entry for entry in messages if entry.get("sensitive_context") is False]
+    if (
+        session["workflow"] == "application"
+        and not session["context"]["share_sensitive"]
+    ):
+        messages = [
+            entry for entry in messages if entry.get("sensitive_context") is False
+        ]
     turn = {**options, "prior_messages": messages}
     current = session["result"]
     if current:
