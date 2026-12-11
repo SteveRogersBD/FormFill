@@ -26,3 +26,32 @@ def list_versions():
         "versions": rows,
         "next_offset": offset + 25 if len(rows) == 25 else None,
     })
+
+
+@controller.post("")
+def save_version():
+    command = validated(SaveDocument)
+    session = workflows.get_session(str(command.session_id), g.access_token)
+    result = session["result"] or {}
+    if result.get("kind") not in {"resume_draft", "cover_letter_draft"}:
+        raise APIError(400, "Choose a generated resume or cover letter draft.")
+    if session["revision"] != command.expected_revision:
+        raise APIError(409, "A newer draft revision is available.")
+    for file_id, suffix in ((command.pdf_file_id, "pdf"), (command.docx_file_id, "docx")):
+        if file_id:
+            path = user_path(file_id)
+            if not path.endswith(f".{suffix}"):
+                raise APIError(400, f"Choose a .{suffix} file for this document version.")
+            files.create_download_url(path, g.access_token)
+
+    entry = {
+        "kind": session["workflow"],
+        "workflow_session_id": session["id"],
+        "revision": session["revision"],
+        "name": command.name,
+        "document": result,
+        "job": session["context"]["job"],
+        "pdf_file_id": command.pdf_file_id,
+        "docx_file_id": command.docx_file_id,
+    }
+    return jsonify(documents.save_version(g.user_id, entry)), 201
