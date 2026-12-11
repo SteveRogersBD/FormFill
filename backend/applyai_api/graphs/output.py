@@ -1,6 +1,6 @@
 from typing import Literal
 
-from .contracts import Contract
+from .contracts import Contract, ParagraphText
 
 
 class ExtractedFact(Contract):
@@ -30,7 +30,7 @@ class ResumeFacts(Contract):
 
 class DraftField(Contract):
     id: str
-    text: str
+    text: ParagraphText
     fact_ids: list[str]
 
 
