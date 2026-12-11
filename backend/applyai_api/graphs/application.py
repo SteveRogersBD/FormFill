@@ -148,3 +148,21 @@ def finalize(state: State) -> dict:
 
     ordered = [answers[q["id"]] for q in context["questions"]]
     return {"result": {"kind": "application_plan", "answers": ordered, "notes": []}}
+
+
+def chat(state: State) -> dict:
+    context = state["context"]
+    reply = generate(
+        state["run"],
+        context["rules"] + "\nAnswer the applicant's question about this job or their fit.",
+        {"job": context["job"], "facts": context["facts"]},
+        state["turn"],
+        JobReply,
+    )
+    references = cited_facts(reply.fact_ids, context["facts"])
+    if references is None:
+        raise APIError(422, "The reply referenced unavailable profile evidence.")
+    return {"result": {
+        **(state.get("current") or {}),
+        "reply": {"text": reply.text, "fact_ids": references},
+    }}
