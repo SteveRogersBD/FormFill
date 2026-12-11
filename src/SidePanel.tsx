@@ -230,7 +230,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     const cleanResumeField = rawFields.find((field) => field.type === 'file' && /\b(resume|cv|curriculum)\b/i.test(field.label) && !needsExtraction(field, rawFields));
 
     const attachResumeForField = async (resumeField: DetectedField) => {
-      if (shared.resumeAttachedId === resumeField.id || !currentProfile.resumePath) return;
+      if (shared.resumeAttachedId === resumeField.id) return;
       shared.resumeAttachedId = resumeField.id;
       try {
         const { applicationResume } = await import('./resumeWorkspace');
