@@ -16,3 +16,16 @@ def render(state: State) -> dict:
             "text": "\n\n".join(field["text"] for field in fields if field["text"]),
         }
     }
+
+
+def build_graph():
+    graph = StateGraph(State)
+    graph.add_node("draft", draft_document)
+    graph.add_node("render", render)
+    graph.add_edge(START, "draft")
+    graph.add_edge("draft", "render")
+    graph.add_edge("render", END)
+    return graph.compile()
+
+
+graph = build_graph()
