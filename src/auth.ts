@@ -58,3 +58,18 @@ export function authenticate(mode: 'login' | 'signup', email: string, password: 
     return true;
   });
 }
+
+// Supabase rotates refresh tokens. The lock covers every extension page using this session.
+function currentSession(uid?: string, rejectedToken?: string): Promise<Session> {
+  return navigator.locks.request(sessionKey, async () => {
+    const session = readSession();
+    if (!session || (uid && uid !== session.user.uid)) throw new ApiError('Sign in to ApplyAI to continue.', 401);
+    if (session.expiresAt - Date.now() > 30_000 && session.accessToken !== rejectedToken) return session;
+    try {
+      return saveSession(await requestJson<LoginResponse>(apiOrigin, '/api/auth/refresh', jsonRequest('POST', { refresh_token: session.refreshToken })));
+    } catch (reason) {
+      if (reason instanceof ApiError && [400, 401, 403].includes(reason.status)) writeSession(null);
+      throw reason;
+    }
+  });
+}
