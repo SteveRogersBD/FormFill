@@ -118,7 +118,8 @@ A follow-up can send just the current revision and an instruction:
 ```
 
 Target a single form field with `field_id` on the session endpoint, or use
-the question route. Generation results are proposals. Saving a version
+the question route. Application turns read the latest reviewed profile and
+apply its current sharing settings before generation. Generation results are proposals. Saving a version
 requires its `session_id`, `expected_revision`, a `name`, and optionally
 owned `pdf_file_id` or `docx_file_id` attachments.
 
