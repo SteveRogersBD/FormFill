@@ -22,14 +22,17 @@ export async function tailorOfficeResume(targets: { id: string; text: string; ed
   kind?: 'resume' | 'cover-letter'; revision?: string; conversation?: WordConversation; uid?: string;
 } = {}) {
   const input = { job: workflowJob(job), paragraphs: targets, draft_revision: options.revision };
-  const context = JSON.stringify([options.kind, input]);
+  // Word exports can change archive metadata while every editable paragraph stays the same.
+  const context = JSON.stringify([options.kind, input.job, targets]);
+  const previous = options.conversation?.context === context ? options.conversation.session : undefined;
   const command = instruction.trim() || 'Tailor the wording and emphasis to this job using the available evidence.';
-  const session = options.conversation?.context === context
-    ? await reviseWorkflow(options.conversation.session, command, options.uid)
+  const session = previous
+    ? await reviseWorkflow(previous, command, options.uid)
     : await startWorkflow<WordDraft>(options.kind === 'cover-letter' ? 'cover-letters/draft' : 'resumes/tailor', {
       ...input, instruction: command, ...(options.kind === 'cover-letter' ? {} : { format: 'docx' }),
     }, options.uid);
-  if (options.revision && session.result.source_revision !== options.revision) throw new Error('The editor draft changed. Generate a fresh proposal.');
+  const sourceRevision = previous?.result.source_revision ?? options.revision;
+  if (sourceRevision && session.result.source_revision !== sourceRevision) throw new Error('The editor draft changed. Generate a fresh proposal.');
   const proposal = tailoringSchema.parse({ explanation: session.result.notes.join(' ').slice(0, 4000), edits: session.result.edits });
   return { ...proposal, conversation: { context, session } };
 }
