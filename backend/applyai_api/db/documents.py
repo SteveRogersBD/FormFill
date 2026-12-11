@@ -37,3 +37,7 @@ def set_default(owner: str, identifier: str) -> bool:
         "POST", "/rest/v1/rpc/set_default_document_version",
         json={"owner_id": owner, "version_id": identifier},
     ) is True
+
+
+def delete_version(token: str, identifier: str) -> None:
+    api_request("DELETE", VERSIONS, token=token, params={"id": f"eq.{identifier}"})
