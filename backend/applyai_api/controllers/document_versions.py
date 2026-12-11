@@ -55,3 +55,11 @@ def save_version():
         "docx_file_id": command.docx_file_id,
     }
     return jsonify(documents.save_version(g.user_id, entry)), 201
+
+
+@controller.get("/<identifier>")
+def read_version(identifier: str):
+    version = documents.get_version(g.access_token, session_id(identifier))
+    if version is None:
+        raise APIError(404, "Document version not found.")
+    return jsonify(version)
