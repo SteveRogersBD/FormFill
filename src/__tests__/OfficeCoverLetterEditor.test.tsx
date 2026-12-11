@@ -68,7 +68,7 @@ it('opens an editable template despite a failed library request and runs AI only
     await act(async () => Simulate.submit(host.querySelector('form')!));
     expect(sendMessage).toHaveBeenCalledExactlyOnceWith(42, { type: 'APPLYAI_READ_JOB_PAGE' }, { frameId: 0 });
     expect(mocks.tailor).toHaveBeenCalledOnce();
-    expect(mocks.tailor).toHaveBeenCalledWith([{ id: 'p0', text: 'Original wording' }], job, prompt.value, emptyProfile());
+    expect(mocks.tailor).toHaveBeenCalledWith([{ id: 'p0', text: 'Original wording' }], job, prompt.value, expect.objectContaining({ kind: 'cover-letter', revision: 'revision' }));
     expect(host.querySelector('[data-testid="docx-editor"]')?.getAttribute('aria-disabled')).toBe('false');
     await act(async () => finishAi({ explanation: 'Shortened the paragraph.', edits: [{ id: 'p0', before: 'Original wording', after: 'Shorter wording' }] }));
     expect(host.querySelector('[aria-label="Review AI changes"]')?.textContent).toContain('Shorter wording');
