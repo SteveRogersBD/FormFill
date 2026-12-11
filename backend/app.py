@@ -2,6 +2,7 @@ from applyai_api.config import configure
 from applyai_api.controllers.applications import controller as application_controller
 from applyai_api.controllers.auth import controller as auth_controller
 from applyai_api.controllers.cover_letter import controller as cover_letter_controller
+from applyai_api.controllers.document_versions import controller as document_versions_controller
 from applyai_api.controllers.files import controller as files_controller
 from applyai_api.controllers.resume import controller as resume_controller
 from applyai_api.controllers.users import controller as users_controller
@@ -78,6 +79,7 @@ def create_app() -> Flask:
     app.register_blueprint(auth_controller)
     app.register_blueprint(users_controller)
     app.register_blueprint(files_controller)
+    app.register_blueprint(document_versions_controller)
     app.register_blueprint(application_controller)
     app.register_blueprint(cover_letter_controller)
     app.register_blueprint(resume_controller)
