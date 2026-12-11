@@ -137,6 +137,10 @@ on each call. Draft sessions expire after seven days. Starting a workflow
 clears the signed-in user’s expired drafts. Saved document versions and
 application history are separate. Review the result before use.
 
+With the default GPT-6.2 model, the backend marks the stable input as a
+cacheable prefix and leaves the changing instruction and draft outside that
+boundary. Provider cache hits still depend on prefix length and reuse.
+
 The backend checks a per-user daily request and estimated token allowance
 before generation. It records input, output, cache hits, and cache writes
 when available. If a billable call times out, its usage reservation remains
