@@ -5,7 +5,7 @@
 Open **Edit resume for this job** to see the source editor and PDF preview. **DOCX editor** in the format navigation opens the Word-style studio described below.
 
 1. Use **Import .tex template** to open a handmade, standalone pdfLaTeX template, or start from the included Letter-size template. File imports that depend on external images or other project files need to be made self-contained first.
-2. Open **Generate from a job description**, enter an optional instruction, and allow Gemini. **Generate resume** reads the job description from the application or linked posting, then sends it with the template and saved profile to generate a full LaTeX document.
+2. Open **Generate from a job description**, enter an optional instruction, and allow OpenAI. **Generate resume** reads the job description from the application or linked posting, then sends it with the template and saved profile to generate a full LaTeX document.
 3. Edit the source on the left. The right pane recompiles after an idle pause and keeps the last successful PDF if there is a compile error. **Recompile** retries on demand.
 4. Save the current source and PDF together, download either file, or use the PDF on the current application. Saved versions are available in the LaTeX version selector and can be made the default.
 
@@ -13,7 +13,7 @@ Deploy the LaTeX compiler together with the document service, as [the hosting gu
 
 ## Cover letters
 
-Open **Edit cover letter** from ApplyAI on a job page. The editable DOCX opens from your saved template or the built-in starter. **Upload DOCX template** opens your own file and remembers the original for **New from template**. Edit the document directly, or enter a prompt and select **Ask Gemini**. The job description is read at that point and used with the current letter and saved profile to propose edits for review.
+Open **Edit cover letter** from ApplyAI on a job page. The editable DOCX opens from your saved template or the built-in starter. **Upload DOCX template** opens your own file and remembers the original for **New from template**. Edit the document directly, or enter a prompt and select **Ask OpenAI**. The job description is read at that point and used with the current letter and saved profile to propose edits for review.
 
 The resume and cover letter windows stay open independently. Select either action again in the side panel to bring its window forward. The dashboard's **Cover letter library** opens saved letters. Use the editor to make changes, preview or download PDF and DOCX, and save named versions.
 
@@ -28,7 +28,7 @@ Open **Resume library & editor** in the dashboard or **Edit resume for this job*
 1. The default resume opens first. Choose another saved version if needed. DOCX versions reopen directly with their formatting. Legacy PDF-only versions use their full selectable text or existing editable document to populate the compact Letter-size template.
 2. **Import DOCX or PDF** accepts files up to 10 MB. DOCX keeps its existing layout. PDF import extracts text locally and places it into the template; it does not recreate the original PDF layout. Review content, spacing and page count. Image-only PDFs require OCR elsewhere or manual entry.
 3. Click on the document and type. ONLYOFFICE provides fonts, lists, tables, margins, visible pages, page count, Undo/Redo and **Insert → Link**. Typing is preserved to a private server draft after an idle pause. Closing through the studio also preserves the current draft.
-4. Expand **Tailor this resume with AI**, optionally enter an instruction, and allow Gemini. **Auto edit for this job** reads the job description and sends it with the current body paragraph text through Firebase AI Logic.
+4. Expand **Tailor this resume with AI**, optionally enter an instruction, and allow OpenAI. **Auto edit for this job** reads the job description and sends it with the current body paragraph text through the Flask API.
 5. Review before/after changes. **Apply reviewed changes** checks the source text, patches only the chosen paragraphs in DOCX and reopens it. Formatting, tabs and explicit line breaks are retained. **Undo AI change** restores the document before that revision, including formatting, after confirmation. Undo later manual text changes in the editor first. This DOCX version exposes whole-document AI tailoring rather than selection-only tailoring.
 6. **Save new version** stores DOCX and a matching PDF. **Replace selected version** confirms replacement and rejects stale versions changed in another editor. **Make saved version default** updates future application uploads. Editing and saving never change dashboard profile facts.
 7. **Print preview** shows the actual exported PDF and page count. Download DOCX or PDF, or choose **Use for this application** to select and attempt to attach that PDF through the existing upload handler. The job application is never submitted. Save a named version separately to keep the draft in the library.
@@ -38,7 +38,7 @@ Open **Resume library & editor** in the dashboard or **Edit resume for this job*
 This workspace's ignored .env.local enables the feature:
 
 ~~~dotenv
-VITE_DOCUMENT_SERVICE_URL=https://your-document-service.example.com
+VITE_DOCUMENT_SERVICE_URL=http://localhost:8080
 ~~~
 
 Run npm run build. At chrome://extensions, click **Reload** on the existing ApplyAI extension using the same dist folder. Approve access to the document-server hostname if Chrome requests it. Refresh the job page and reopen the studio. Users do not need a local Python or Node server.
@@ -62,13 +62,13 @@ After an editor error, **Reopen preserved draft** reloads the last server copy a
 1. Reload the extension and refresh the application. Open the studio and confirm the default resume and page count.
 2. Import a DOCX, type a change, insert a link and adjust spacing. Check Print preview. Save a named version, switch versions, and reopen it.
 3. Download DOCX and PDF. Set the version as default and check that a new application's Autofill uses its PDF. Try Use for this application without submitting the application.
-4. Review the JD, allow Gemini and request a small wording change. Apply it and use Undo AI change.
+4. Review the JD, allow OpenAI and request a small wording change. Apply it and use Undo AI change.
 5. Import a text-based PDF and review the reconstructed template. Confirm dashboard facts remain unchanged.
 
 The studio emits technical office_* events into the existing extension diagnostic log. Backend logs report session creation, snapshot size/paragraph count, revisions, saving and failures. They omit document text, prompts, ID tokens and signing secrets.
 
 ## Verification and limits
 
-The production build and TypeScript check pass. Live synthetic-account checks verified owner isolation, tampered-source rejection, DOCX import, PDF conversion, AI patch/Undo, save/reopen, stale replacement rejection and preservation of dashboard facts. Browser checks exercised the real studio controls, version saving, one-page PDF preview, one live Gemini proposal/application/Undo, and direct typing followed by preservation and save/reopen. Synthetic accounts/files were removed afterward.
+Use the local Docker stack for editing and previews. The backend workflow returns proposed paragraph edits for review before the studio applies them.
 
 A live external application upload remains a manual check; no job application was submitted. Cover-letter creation is a later feature. PDF reconstruction is not lossless, and long resumes can span multiple pages; the editor and exported PDF show the actual page count.
