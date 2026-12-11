@@ -63,3 +63,10 @@ def read_version(identifier: str):
     if version is None:
         raise APIError(404, "Document version not found.")
     return jsonify(version)
+
+
+@controller.post("/<identifier>/default")
+def make_default(identifier: str):
+    if not documents.set_default(g.user_id, session_id(identifier)):
+        raise APIError(404, "Document version not found.")
+    return "", 204
