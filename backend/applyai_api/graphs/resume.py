@@ -23,3 +23,25 @@ def extract(state: State) -> dict:
         ResumeFacts,
     )
     return {"generated": output.facts, "result": {"missing_fields": output.missing_fields}}
+
+
+def validate_extraction(state: State) -> dict:
+    source = " ".join(state["context"]["source_text"].split())
+    facts = []
+    seen = set()
+    for item in state["generated"]:
+        quote = " ".join(item.quote.split())
+        key = (item.field, item.value)
+        if item.value and quote and quote in source and key not in seen:
+            facts.append(item.model_dump())
+            seen.add(key)
+    if not facts:
+        raise APIError(422, "No extracted facts passed the source check.")
+    return {
+        "result": {
+            **state["result"],
+            "kind": "resume_facts",
+            "facts": facts,
+            "omitted_fact_count": len(state["generated"]) - len(facts),
+        }
+    }
