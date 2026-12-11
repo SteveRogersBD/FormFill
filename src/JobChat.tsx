@@ -1,12 +1,11 @@
 import { useRef, useState } from 'react';
 import type { readApplicationJob } from './applicationPage';
-import type { ResumeProfile } from './profile';
+import type { ApplicationSession } from './plannerModel';
 import type { JobChatExchange } from './questionChat';
 
 export type JobChatContext = { tabId: number; url: string; job: Awaited<ReturnType<typeof readApplicationJob>> };
 
-export function JobChat({ profile, loadJob, available }: {
-  profile: ResumeProfile;
+export function JobChat({ loadJob, available }: {
   loadJob: (previous: JobChatContext | null) => Promise<JobChatContext>;
   available: boolean;
 }) {
@@ -15,6 +14,7 @@ export function JobChat({ profile, loadJob, available }: {
   const [prompt, setPrompt] = useState('');
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
+  const session = useRef<ApplicationSession>();
   const inFlight = useRef(false);
 
   const send = async () => {
@@ -28,10 +28,11 @@ export function JobChat({ profile, loadJob, available }: {
       const sameJob = context?.tabId === next.tabId && context.url === next.url;
       const conversation = sameJob ? history : [];
       setContext(next);
-      if (!sameJob) setHistory(conversation);
+      if (!sameJob) { setHistory(conversation); session.current = undefined; }
       const { askAboutJob } = await import('./questionChat');
-      const answer = await askAboutJob(next.job, profile, question, conversation);
-      setHistory([...conversation, { question, answer }]);
+      const result = await askAboutJob({ ...next.job, url: next.url }, question, session.current);
+      session.current = result.session;
+      setHistory([...conversation, { question, answer: result.answer }]);
       setPrompt('');
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not get a reply. Try again.');
@@ -43,11 +44,11 @@ export function JobChat({ profile, loadJob, available }: {
 
   return <details className="job-chat">
     <summary>Job chat</summary>
-    <p className="field-hint">{context ? [context.job.role, context.job.company].filter(Boolean).join(' · ') || 'Current job' : 'Ask Gemini using the job posting and your saved career details.'}</p>
+    <p className="field-hint">{context ? [context.job.role, context.job.company].filter(Boolean).join(' · ') || 'Current job' : 'Ask AI using the job posting and your saved career details.'}</p>
     {history.length > 0 && <div className="job-chat-history" role="log" aria-label="Conversation">
       {history.map(({ question, answer }, index) => <div key={index}>
         <p><strong>You</strong> {question}</p>
-        <p><strong>Gemini</strong> {answer}</p>
+        <p><strong>AI</strong> {answer}</p>
       </div>)}
     </div>}
     {error && <p className="notice error" role="alert">{error}</p>}
