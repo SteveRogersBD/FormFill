@@ -10,6 +10,7 @@ from pypdf import PdfReader
 from pypdf.errors import PyPdfError
 
 from ..errors import APIError
+from .docx_targets import editor_targets
 
 FILE_ERRORS = (BadZipFile, KeyError, OpcError, XMLSyntaxError, ValueError, OSError)
 MAX_SOURCE_TEXT = 45_000
@@ -30,20 +31,7 @@ TEX_ESCAPES = {
 
 def docx_paragraphs(data: bytes) -> list[dict]:
     try:
-        with ZipFile(BytesIO(data)) as archive:
-            if (
-                sum(item.file_size for item in archive.infolist())
-                > MAX_DOCX_UNPACKED_BYTES
-            ):
-                raise APIError(413, "The expanded Word file is too large.")
-        document = Document(BytesIO(data))
-        paragraphs = []
-        for index, paragraph in enumerate(document.paragraphs):
-            if paragraph.text.strip():
-                paragraphs.append(
-                    {"id": f"p{index}", "text": paragraph.text, "editable": True}
-                )
-        return paragraphs
+        return editor_targets(data)
     except APIError:
         raise
     except FILE_ERRORS:
