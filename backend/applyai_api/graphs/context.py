@@ -38,3 +38,9 @@ def profile_facts(profile: dict, *, document: bool = False) -> dict:
         for key in PROFILE_FIELDS
         if key not in omit and profile.get(key) not in (None, "", [], {})
     }
+
+
+def cited_facts(ids: list[str], available: dict) -> list[str] | None:
+    if any(fact_id not in available for fact_id in ids):
+        return None
+    return list(dict.fromkeys(ids))
