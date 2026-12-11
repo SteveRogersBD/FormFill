@@ -1,5 +1,5 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
-import type { User } from 'firebase/auth';
+import type { User } from './auth';
 import { deleteApplication, getResumeUrl, listApplications, loadPreferences, loadProfile, savePreferences, saveProfile, saveResume, updateApplication, type ApplicationRecord } from './data';
 import { emptyProfile, PROFILE_FIELDS, PROFILE_SECTIONS, resumeProfileSchema, type ProfileField, type ResumeProfile } from './profile';
 import { CUSTOM_PREFERENCE_OPTION, customPreferenceAnswer, emptyPreferences, EMPLOYMENT_OVERVIEW_KEYS, PREFERENCE_FIELDS, PREFERENCE_GROUPS, preferenceAnswer, preferenceSelections, preferencesSchema, withCustomPreferenceAnswer, type AnswerKey, type PreferenceField, type Preferences } from './preferences';
@@ -219,7 +219,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => Prom
       <a className="brand" href="dashboard.html"><span className="brand-mark small">A</span><span>apply<span className="brand-accent">ai</span></span></a>
       <p className="sidebar-label">YOUR WORKSPACE</p>
       <nav aria-label="Dashboard navigation"><a className="sidebar-link selected" href="#personal" onClick={() => setActiveSection('personal')}><span aria-hidden="true">◉</span> My profile</a><a className="sidebar-link" href="#applications"><span aria-hidden="true">▤</span> Applications <span className="sidebar-count">{applications.length}</span></a><a className="sidebar-link" href="#resume"><span aria-hidden="true">▧</span> My resume</a></nav>
-      <div className="sidebar-bottom"><div className="sidebar-account"><div className="avatar">{(user.displayName || user.email || 'U').slice(0, 1).toUpperCase()}</div><div><strong>{user.displayName || 'Your account'}</strong><span>{user.email}</span></div></div><button className="button quiet" onClick={onLogout}>Sign out</button></div>
+      <div className="sidebar-bottom"><div className="sidebar-account"><div className="avatar">{(user.email || 'U').slice(0, 1).toUpperCase()}</div><div><strong>{'Your account'}</strong><span>{user.email}</span></div></div><button className="button quiet" onClick={onLogout}>Sign out</button></div>
     </aside>
     <div className="dashboard-workspace">
       <header className="topbar"><div><p className="eyebrow">YOUR APPLICATION HOME</p><h1>Profile</h1></div><div className="profile-status"><span className={`status-dot ${profile.updatedAt && !file ? 'complete' : ''}`}></span>{file ? 'Resume ready for review' : profile.updatedAt ? 'Profile saved' : 'Make yourself at home'}</div></header>
