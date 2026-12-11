@@ -49,3 +49,12 @@ export function watchUser(listener: (user: User | null) => void): () => void {
     window.removeEventListener('storage', onStorage);
   };
 }
+
+export function authenticate(mode: 'login' | 'signup', email: string, password: string): Promise<boolean> {
+  return navigator.locks.request(sessionKey, async () => {
+    const result = await requestJson<LoginResponse | { session: null }>(apiOrigin, `/api/auth/${mode}`, jsonRequest('POST', { email, password }));
+    if (!result.session) return false;
+    saveSession(result);
+    return true;
+  });
+}
