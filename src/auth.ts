@@ -83,3 +83,11 @@ export async function withAccessToken<T>(operation: (token: string) => Promise<T
     return operation(refreshed.accessToken);
   }
 }
+
+export function apiRequest<T>(path: string, method = 'GET', body?: unknown, uid?: string): Promise<T> {
+  const init = jsonRequest(method, body);
+  return withAccessToken((token) => requestJson<T>(apiOrigin, `/api/${path}`, {
+    ...init,
+    headers: { ...init.headers, Authorization: `Bearer ${token}` },
+  }), uid);
+}
