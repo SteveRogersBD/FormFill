@@ -31,7 +31,7 @@ export async function compile(source) {
 }
 
 // Only the authenticated document service can reach this socket. The worker
-// receives source text and has no Firebase credentials or network connection.
+// receives source text and has no credentials or network connection.
 const socket = '/run/latex/compiler.sock';
 await rm(socket, { force: true });
 let active = 0;
