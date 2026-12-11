@@ -29,7 +29,7 @@ def session_id(value: str) -> str:
     try:
         return str(UUID(value))
     except ValueError:
-        raise APIError(404, "Workflow session not found.") from None
+        raise APIError(404, "The requested record was not found.") from None
 
 
 def profile() -> dict:
