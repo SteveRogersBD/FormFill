@@ -28,3 +28,12 @@ def create_session(owner: str, session_id: str, kind: str, context: dict) -> dic
     if not rows:
         raise APIError(409, "That workflow session already exists.")
     return rows[0]
+
+
+def get_session(session_id: str, token: str) -> dict:
+    rows = api_request(
+        "GET", SESSIONS, token=token, params={"id": f"eq.{session_id}", "limit": 1}
+    )
+    if not rows:
+        raise APIError(404, "Workflow session not found or expired.")
+    return rows[0]
