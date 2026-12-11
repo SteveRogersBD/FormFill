@@ -1,4 +1,5 @@
 import { apiRequest } from './auth';
+import { matchQuestion } from './questions';
 import { canPlan, fitsControl, needsConfirmation, savedPlan, type PlanEntry, type PlannerInput, type PlannerResult } from './planner';
 import type { DetectedField } from './fields';
 import { startWorkflow, workflowJob, type WorkflowSession } from './workflowApi';
@@ -55,11 +56,12 @@ export async function planApplication(input: PlannerInput, progress?: (message: 
       const saved = byId.get(field.id)!;
       if (saved.value || saved.status === 'manual') return saved;
       const answer = answers.get(field.id);
-      const value = answer && (!saved.requiresConfirmation || input.preferences.eeoOptIn) ? answerValue(field, answer.value) : '';
+      const withheld = matchQuestion(field.label)?.sensitivity === 'eeo' && !input.preferences.eeoOptIn;
+      const value = answer && !withheld ? answerValue(field, answer.value) : '';
       const entry: PlanEntry = value ? {
         ...saved, status: 'needs_review', source: 'IN_CLOUD', value, evidence: answer!.fact_ids,
         reason: answer!.reason || 'Suggested using your saved details and the job context.',
-      } : { ...saved, reason: saved.requiresConfirmation && !input.preferences.eeoOptIn ? 'Voluntary-answer sharing is off. Complete this question yourself.' : answer?.reason || saved.reason };
+      } : { ...saved, reason: withheld ? 'Voluntary-answer sharing is off. Complete this question yourself.' : answer?.reason || saved.reason };
       return entry;
     });
     return { entries, warnings: session.result.notes, attempts: ['IN_CLOUD'], session };
