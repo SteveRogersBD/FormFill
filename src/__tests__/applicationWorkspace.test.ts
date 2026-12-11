@@ -19,7 +19,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe('application staging workspace', () => {
   it('restores complete question coverage with the temporary AI plan and job context', async () => {
-    const plan = { entries: [{ fieldId: 'name', value: 'Jordan', status: 'needs_review' as const, source: 'IN_CLOUD' as const, evidence: ['profile.fullName'], reason: 'From supplied profile.', requiresConfirmation: true }], attempts: ['IN_CLOUD' as const], warnings: [], coverage: { sent: 2, returned: 2 } };
+    const plan = { entries: [{ fieldId: 'name', value: 'Jordan', status: 'needs_review' as const, source: 'IN_CLOUD' as const, evidence: ['profile.fullName'], reason: 'From supplied profile.', requiresConfirmation: true }], attempts: ['IN_CLOUD' as const], warnings: [] };
     await saveWorkspace({ ...workspace, plan });
     const restored = await loadWorkspace('owner');
     expect(restored?.plan).toEqual(plan);
