@@ -6,7 +6,7 @@ import { loadResumeLibrary, loadResumeDocument, setDefaultResume, type ResumeLib
 import { loadResumeContext, attachApplicationResume, type ResumeEditorContext } from './resumeWorkspace';
 import { documentFromProfile, documentFromText, type ResumeTextEdit } from './resumeDocument';
 import { tailorOfficeResume, type WordConversation } from './resumeTailoring';
-import { loadCoverLetterLibrary, officeRequest, officeSession, type OfficeDocumentKind, type OfficeSession, type OfficeSnapshot } from './officeApi';
+import { officeRequest, officeSession, type OfficeDocumentKind, type OfficeSession, type OfficeSnapshot } from './officeApi';
 import type { OfficeDocumentHandle } from './OfficeDocumentEditor';
 import { bytesToBase64 } from './binary';
 import { resumePdfName, type ResumePdf } from './resumePdf';
@@ -18,7 +18,7 @@ export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'r
   const isLetter = kind === 'cover-letter';
   const documentLabel = isLetter ? 'cover letter' : 'resume';
   const initialName = isLetter ? 'Cover letter' : 'My resume';
-  const loadLibrary = () => isLetter ? loadCoverLetterLibrary() : loadResumeLibrary(uid);
+  const loadLibrary = () => loadResumeLibrary(uid, isLetter ? 'cover_letter' : 'resume');
   const [library, setLibrary] = useState<ResumeLibrary>({ versions: [], defaultId: '' });
   const [session, setSession] = useState<OfficeSession | null>(null);
   const [selectedId, setSelectedId] = useState('');
