@@ -9,7 +9,7 @@ export interface WorkflowSession<T> {
 export interface WorkflowJob { company: string; role: string; description?: string; url?: string; }
 
 export function workflowJob(job: WorkflowJob): WorkflowJob {
-  return { company: job.company.slice(0, 500), role: job.role.slice(0, 500), description: job.description?.slice(0, 35_000), url: job.url?.slice(0, 500) };
+  return { company: job.company.slice(0, 500), role: job.role.slice(0, 500), description: job.description?.slice(0, 35_000), url: job.url?.slice(0, 3000) };
 }
 
 export function startWorkflow<T>(path: string, input: object, uid?: string) {
