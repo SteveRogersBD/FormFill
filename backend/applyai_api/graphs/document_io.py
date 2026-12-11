@@ -109,7 +109,8 @@ def contact_link(value: str, label: str, *, email: bool = False) -> str:
         )
     if not eligible:
         return latex_text(value)
-    encoded = quote(target, safe=":/?&=@+._-")
+    normalized = re.sub(r"%(?![0-9a-fA-F]{2})", "%25", target)
+    encoded = quote(normalized, safe=":/?&=@+._-#%")
     encoded = encoded.replace("%", r"\%").replace("#", r"\#")
     return r"\href{" + encoded + "}{" + latex_text(label) + "}"
 
