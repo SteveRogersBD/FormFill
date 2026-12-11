@@ -13,3 +13,19 @@ SENSITIVE_LABEL = re.compile(
     r"race|ethnic|veteran|disabilit|gender|sexual orientation|hispanic|demographic",
     re.IGNORECASE,
 )
+
+
+def prompt(name: str) -> str:
+    return (PROMPTS / name).read_text(encoding="utf-8")
+
+
+def reference_prompt(workflow: str) -> str:
+    key = {
+        "resume": "RESUME_REFERENCE_PROMPT",
+        "cover_letter": "COVER_LETTER_REFERENCE_PROMPT",
+    }[workflow]
+    value = os.getenv(key, "").strip()
+    if value:
+        return value
+    private_file = PROMPTS.parents[2] / "private-prompts" / f"{workflow}.txt"
+    return private_file.read_text(encoding="utf-8") if private_file.is_file() else ""
