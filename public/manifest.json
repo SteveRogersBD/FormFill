@@ -3,25 +3,42 @@
   "name": "ApplyAI",
   "version": "0.1.0",
   "description": "Review your resume profile and fill supported job applications.",
-  "permissions": ["activeTab", "scripting", "sidePanel", "offscreen", "storage"],
-  "optional_host_permissions": ["http://*/*", "https://*/*"],
-  "host_permissions": [
-    "https://docs-35-208-66-163.sslip.io/*",
-    "https://*.googleapis.com/*",
-    "https://*.firebaseio.com/*",
-    "https://*.firebasestorage.app/*",
-    "https://*.appspot.com/*",
-    "https://*.firebaseapp.com/*",
-    "https://*.web.app/*",
-    "https://identitytoolkit.googleapis.com/*",
-    "https://securetoken.googleapis.com/*"
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "sidePanel",
+    "storage"
   ],
-  "background": { "service_worker": "background.js", "type": "module" },
-  "action": { "default_title": "Open ApplyAI" },
-  "side_panel": { "default_path": "sidepanel.html" },
-  "options_ui": { "page": "dashboard.html", "open_in_tab": true },
-  "web_accessible_resources": [{ "resources": ["resume-editor.html"], "matches": ["http://*/*", "https://*/*"] }],
+  "optional_host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Open ApplyAI"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "options_ui": {
+    "page": "dashboard.html",
+    "open_in_tab": true
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "resume-editor.html"
+      ],
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ]
+    }
+  ],
   "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'self'; frame-src https://*.web.app https://*.firebaseapp.com https://docs-35-208-66-163.sslip.io; connect-src 'self' https://docs-35-208-66-163.sslip.io https://apis.google.com https://www.gstatic.com https://www.googleapis.com https://securetoken.googleapis.com https://identitytoolkit.googleapis.com https://*.googleapis.com https://*.firebaseio.com https://*.firebasestorage.app https://*.appspot.com wss://*.firebaseio.com"
+    "extension_pages": "script-src 'self'; object-src 'self'"
   }
 }
