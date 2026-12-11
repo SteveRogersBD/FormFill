@@ -14,6 +14,7 @@ from ..graphs.contracts import (
     ApplicationRecord,
     ApplicationStatus,
     EditTurn,
+    StartApplicationChat,
 )
 from ..graphs.sessions import public_session, run_turn, start, unlocked
 from .workflow_inputs import authenticate, session_id, validated
@@ -156,6 +157,20 @@ def chat(identifier: str):
             {"instruction": command.instruction, "chat": True},
         )
     )
+
+
+@controller.post("/chat")
+def start_chat():
+    command = validated(StartApplicationChat)
+    context = {
+        "job": command.job.model_dump(),
+        "job_scope": "",
+        "questions": [],
+        "provided_answers": {},
+        "sensitive_requested": False,
+        "rules": prompt("application.txt"),
+    }
+    return jsonify(start("application", command, context, chat=True)), 201
 
 
 @controller.get("")
