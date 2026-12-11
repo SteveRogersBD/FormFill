@@ -3,6 +3,7 @@ from langgraph.graph import END, START, StateGraph
 from ..errors import APIError
 from .document_io import render_latex
 from .documents import document_fields, draft_document, word_edits
+from .latex_resume import render_structured_resume, tailor_latex_resume
 from .model import generate
 from .output import ResumeFacts
 from .state import State
@@ -72,7 +73,8 @@ def render(state: State) -> dict:
 
 
 def mode(state: State) -> str:
-    return state["context"]["mode"]
+    context = state["context"]
+    return "tailor_latex" if context.get("structured_resume") else context["mode"]
 
 
 def build_graph():
@@ -81,11 +83,17 @@ def build_graph():
     graph.add_node("validate_extraction", validate_extraction)
     graph.add_node("tailor", draft_document)
     graph.add_node("render", render)
-    graph.add_conditional_edges(START, mode, {"extract": "extract", "tailor": "tailor"})
+    graph.add_node("tailor_latex", tailor_latex_resume)
+    graph.add_node("render_latex", render_structured_resume)
+    graph.add_conditional_edges(
+        START, mode, {name: name for name in ("extract", "tailor", "tailor_latex")}
+    )
     graph.add_edge("extract", "validate_extraction")
     graph.add_edge("tailor", "render")
     graph.add_edge("validate_extraction", END)
     graph.add_edge("render", END)
+    graph.add_edge("tailor_latex", "render_latex")
+    graph.add_edge("render_latex", END)
     return graph.compile()
 
 
