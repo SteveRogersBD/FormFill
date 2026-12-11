@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { loadProfile } from './data';
+import { loadProfile, resumeFileId } from './data';
 import { emptyProfile } from './profile';
 import { loadResumeLibrary, saveResumeVersion, setDefaultResume, type ResumeLibrary } from './resumeVersions';
 import { attachApplicationResume, loadResumeContext, type ResumeEditorContext } from './resumeWorkspace';
 import starter from './resume-template.tex?raw';
-import { generateLatexResume } from './resumeLatex';
+import { generateLatexResume, type LatexConversation } from './resumeLatex';
 import { resumePdfName } from './resumePdf';
 import { bytesToBase64 } from './binary';
 import { readApplicationJob } from './applicationPage';
@@ -36,6 +36,7 @@ export function useLatexResumeEditor(uid: string) {
   const [notice, setNotice] = useState('');
   const [generating, setGenerating] = useState(false);
   const [generated, setGenerated] = useState('');
+  const aiConversation = useRef<LatexConversation>();
   const generationInFlight = useRef(false);
   const [action, setAction] = useState('');
   const actionInFlight = useRef(false);
@@ -124,12 +125,14 @@ export function useLatexResumeEditor(uid: string) {
     try {
       const job = context ? await readApplicationJob(context.tabId, context.url) : initial.job;
       update({ job });
-      const source = await generateLatexResume({
+      const result = await generateLatexResume({
         template: initial.template,
-        profile,
+        resumeFileId: profile.resumePath ? resumeFileId(profile.resumePath) : undefined,
         job,
         instruction: initial.instruction,
-      });
+      }, aiConversation.current, uid);
+      aiConversation.current = result;
+      const { latex: source } = result.session.result;
       if (initial.source === current.current.source && initial.template === current.current.template && initial.selectedId === current.current.selectedId) {
         update({ source });
       } else {
