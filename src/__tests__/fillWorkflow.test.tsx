@@ -19,19 +19,20 @@ vi.mock('../data', () => ({
   loadProfile: async () => ({ ...emptyProfile(), resumePath: modelWork.resume ? 'resumes/fixture-user/resume.pdf' : '', updatedAt: 1, fullName: 'Riley Example', email: 'riley@example.test', phone: '+15550101234', postalCode: '60601', linkedin: 'https://linkedin.com/in/riley-example', skills: ['TypeScript'], workExperience: modelWork.notionQuestions ? [workExperienceSchema.parse({ id: 'founder', jobType: 'Full-time', jobTitle: 'Founder', current: true })] : [] }),
   loadPreferences: async () => ({ ...emptyPreferences(), requiredOfficeAttendance: 'yes', willingToRelocateUS: 'yes', eeoOptIn: modelWork.sharing, raceEthnicity: 'Asian', pronouns: 'He/Him', gender: 'Male', veteranStatus: 'I am not a veteran', remotePreference: 'hybrid' }), listApplications: async () => [], getResumeAttachment: vi.fn(), saveApplication: vi.fn(), updateApplication: vi.fn(),
 }));
-vi.mock('../plannerModel', async () => {
-  const { runPlanner } = await import('../plannerGraph');
-  return {
-    planApplication: (
-      input: Parameters<typeof runPlanner>[0],
-      progress?: Parameters<typeof runPlanner>[2],
-      onEntry?: Parameters<typeof runPlanner>[3],
-    ) => {
-      modelWork.current = runPlanner(input, { prepareDevice: modelWork.prepare, device: modelWork.device, cloud: modelWork.cloud }, progress, onEntry);
-      return modelWork.current;
-    },
-  };
-});
+vi.mock('../auth', () => ({
+  apiRequest: (path: string, _method: string, body: { questions: { id: string; label: string; options: string[] }[]; job: unknown; share_sensitive: boolean }) => {
+    if (path !== 'applications/analyze') return Promise.resolve();
+    const generate = modelWork.appCheck ? modelWork.cloud : modelWork.device;
+    const data = { fields: body.questions, job: body.job, targetIds: body.questions.map(({ id }) => id), profile: { fullName: 'Riley Example' }, preferences: { pronouns: body.share_sensitive } };
+    const work = Promise.resolve(generate('DATA:\n' + JSON.stringify(data))).then((raw) => ({
+      session_id: 'fixture-plan', revision: 1, result: { notes: [], answers: JSON.parse(raw).answers.map((answer: { fieldId: string; draft: string; keys: string[]; reason: string }) => ({
+        field_id: answer.fieldId, value: answer.draft || null, fact_ids: answer.keys, reason: answer.reason,
+      })) },
+    }));
+    modelWork.current = work;
+    return work;
+  },
+}));
 vi.mock('../applicationExtraction', async (original) => {
   const actual = await original<typeof import('../applicationExtraction')>();
   return { ...actual, extractApplication: (scan: Parameters<typeof actual.extractApplication>[0], allow: boolean, progress: (text: string) => void) => actual.extractApplication(scan, allow, progress, async (prompt) => {
@@ -275,37 +276,5 @@ describe('complete contact autofill integration', () => {
     expect(modelWork.submit).not.toHaveBeenCalled();
   });
 
-  it('fills streamed answers on the live page before the AI stream finishes', async () => {
-    let releaseRest!: () => void;
-    const restReady = new Promise<void>((resolve) => { releaseRest = resolve; });
-    const original = modelWork.device.getMockImplementation()!;
-    let firstCall = true;
-    modelWork.device.mockImplementation(async (prompt: string, onChunk?: (chunk: string) => void) => {
-      const raw = await original(prompt);
-      if (!onChunk || !firstCall) return raw;
-      firstCall = false;
-      const parsed = JSON.parse(raw);
-      const zipAnswer = parsed.answers.find((answer: any) => answer.draft === '60601');
-      const otherAnswers = parsed.answers.filter((answer: any) => answer !== zipAnswer);
-      const firstChunk = `{"answers":[${JSON.stringify(zipAnswer)}`;
-      const secondChunk = `${otherAnswers.map((item: unknown) => `,${JSON.stringify(item)}`).join('')}]}`;
-      onChunk(firstChunk);
-      await restReady;
-      onChunk(secondChunk);
-      return firstChunk + secondChunk;
-    });
-    const { job, panel } = await mountWorkflow();
-    await act(async () => [...panel.querySelectorAll('button')].find((button) => button.textContent === 'Autofill')!.click());
-    await vi.waitFor(async () => {
-      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 25)); });
-      expect(job.querySelector<HTMLInputElement>('#Zip\\ code')?.value).toBe('60601');
-    }, { timeout: 5000 });
-    expect(job.querySelector<HTMLSelectElement>('#veteran')!.value).toBe('');
-    releaseRest();
-    await vi.waitFor(async () => {
-      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 25)); });
-      expect(panel.textContent).toContain('Autofilled 10 fields');
-    }, { timeout: 5000 });
-    expect(job.querySelector<HTMLSelectElement>('#veteran')!.value).toBe('none');
-  });
+
 });
