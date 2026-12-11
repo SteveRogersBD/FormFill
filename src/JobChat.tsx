@@ -31,8 +31,9 @@ export function JobChat({ loadJob, available }: {
       if (!sameJob) { setHistory(conversation); session.current = undefined; }
       const { askAboutJob } = await import('./questionChat');
       const result = await askAboutJob({ ...next.job, url: next.url }, question, session.current);
+      const previous = session.current;
       session.current = result.session;
-      setHistory([...conversation, { question, answer: result.answer }]);
+      setHistory([...(previous && result.session.session_id !== previous.session_id ? [] : conversation), { question, answer: result.answer }]);
       setPrompt('');
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not get a reply. Try again.');
