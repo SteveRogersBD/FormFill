@@ -122,3 +122,12 @@ def edit_answer(identifier: str, field_id: str):
         except Exception:
             return jsonify({**public_session(updated), "remembered": False})
     return jsonify({**public_session(updated), "remembered": command.remember})
+
+
+@controller.post("/plans/<identifier>/chat")
+def chat(identifier: str):
+    command = validated(ApplicationChat)
+    return jsonify(run_turn(
+        plan(identifier), str(command.request_id), command.expected_revision,
+        {"instruction": command.instruction, "chat": True},
+    ))
