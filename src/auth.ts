@@ -91,3 +91,16 @@ export function apiRequest<T>(path: string, method = 'GET', body?: unknown, uid?
     headers: { ...init.headers, Authorization: `Bearer ${token}` },
   }), uid);
 }
+
+export function logout(uid: string): Promise<void> {
+  return navigator.locks.request(sessionKey, async () => {
+    const session = readSession();
+    if (session?.user.uid !== uid) return;
+    writeSession(null);
+    await requestJson<void>(apiOrigin, '/api/auth/logout', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${session.accessToken}` },
+      signal: AbortSignal.timeout(10_000),
+    }).catch(() => undefined);
+  });
+}
