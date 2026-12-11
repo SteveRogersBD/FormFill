@@ -2,11 +2,10 @@ import { z } from 'zod';
 import { ApiError } from './api';
 import { apiRequest } from './auth';
 import { resumeFileId, uploadResumePdf } from './data';
-import { emptyProfile } from './profile';
-import { resumeProfileSchema, type ResumeProfile } from './profile';
+import { emptyProfile, resumeProfileSchema, type ResumeProfile } from './profile';
 import { documentFromText, resumeDocumentSchema, type ResumeDocument } from './resumeDocument';
 
-export const resumeVersionSchema = z.object({
+const resumeVersionSchema = z.object({
   name: z.string().trim().min(1).max(120),
   profile: resumeProfileSchema,
   document: resumeDocumentSchema.optional(),
@@ -45,7 +44,7 @@ function versionFromRow(row: VersionRow): ResumeVersion {
   }), id: row.id, revision: row.revision };
 }
 
-export async function loadResumeLibrary(uid: string, kind = 'resume'): Promise<ResumeLibrary> {
+export async function loadResumeLibrary(uid: string, kind: 'resume' | 'cover_letter' = 'resume'): Promise<ResumeLibrary> {
   const versions: ResumeVersion[] = [];
   let defaultId = '';
   let offset: number | null = 0;
