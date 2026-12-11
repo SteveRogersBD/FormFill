@@ -117,6 +117,12 @@ def render_latex(template: str, fields: list[dict], contact: dict) -> str:
                 + "}\n"
                 + formatted.join(lines)
             )
+    return render_latex_template(template, contact, {"SECTIONS": "\n".join(sections)})
+
+
+def render_latex_template(
+    template: str, contact: dict, sections: dict[str, str]
+) -> str:
     name = latex_text(str(contact.get("fullName") or ""))
     location = ", ".join(
         str(contact[key]) for key in ("city", "state") if contact.get(key)
@@ -138,8 +144,6 @@ def render_latex(template: str, fields: list[dict], contact: dict) -> str:
     replacements = {
         "NAME": name,
         "CONTACT": contact_line,
-        "SECTIONS": "\n".join(sections),
+        **sections,
     }
-    return re.sub(
-        r"%%(NAME|CONTACT|SECTIONS)%%", lambda m: replacements[m[1]], template
-    )
+    return re.sub(r"%%([A-Z]+)%%", lambda m: replacements[m[1]], template)
