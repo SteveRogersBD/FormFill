@@ -22,7 +22,10 @@ def extract(state: State) -> dict:
         state["turn"],
         ResumeFacts,
     )
-    return {"generated": output.facts, "result": {"missing_fields": output.missing_fields}}
+    return {
+        "generated": output.facts,
+        "result": {"missing_fields": output.missing_fields},
+    }
 
 
 def validate_extraction(state: State) -> dict:
@@ -58,7 +61,9 @@ def render(state: State) -> dict:
         "fields": fields,
     }
     if context["format"] == "latex":
-        result["latex"] = render_latex(context["render_template"], fields, context["contact"])
+        result["latex"] = render_latex(
+            context["render_template"], fields, context["contact"]
+        )
     return {"result": result}
 
 
