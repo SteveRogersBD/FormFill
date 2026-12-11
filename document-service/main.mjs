@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { resumeProfileSchema, emptyProfile } from '../src/profile.ts';
 import { documentFromProfile } from '../src/resumeDocument.ts';
 import { readDocx, templateDocx, reviseDocx } from './docx.mjs';
-import { compileLatex } from './latex-client.mjs';
+import { compileLatex, latexReady } from './latex-client.mjs';
 import {
   authUser,
   getObject,
@@ -273,7 +273,8 @@ async function storeReady() {
 }
 
 app.get('/api/health', async (_req, res) => {
-  res.status(200).json({ ready: await storeReady(), service: 'applyai-documents' });
+  const [ready, latex] = await Promise.all([storeReady(), latexReady()]);
+  res.json({ ready, latex, service: 'applyai-documents' });
 });
 app.use('/studio', express.static(fileURLToPath(new URL('./public', import.meta.url)), {
   setHeaders: (res) => {
