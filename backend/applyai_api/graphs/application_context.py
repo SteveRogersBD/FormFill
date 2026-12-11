@@ -18,3 +18,15 @@ def eligible_facts(profile: dict, *, allow_sensitive: bool) -> tuple[dict, bool]
         }
     )
     return facts, share
+
+
+def approved_answers(context: dict, token: str, *, share: bool) -> dict:
+    allowed = {
+        label_key(item["label"])
+        for item in context["questions"]
+        if not item["sensitive"] or share
+    }
+    scope = context["job_scope"]
+    memory = applications.remembered_answers(token, scope) if scope else {}
+    approved = {**memory, **context["provided_answers"]}
+    return {key: value for key, value in approved.items() if key in allowed}
