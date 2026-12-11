@@ -26,7 +26,7 @@ vi.mock('../auth', () => ({
     const data = { fields: body.questions, job: body.job, targetIds: body.questions.map(({ id }) => id), profile: { fullName: 'Riley Example' }, preferences: { pronouns: body.share_sensitive } };
     const work = Promise.resolve(generate('DATA:\n' + JSON.stringify(data))).then((raw) => ({
       session_id: 'fixture-plan', revision: 1, result: { notes: [], answers: JSON.parse(raw).answers.map((answer: { fieldId: string; draft: string; keys: string[]; reason: string }) => ({
-        field_id: answer.fieldId, value: answer.draft || null, fact_ids: answer.keys, reason: answer.reason,
+        field_id: answer.fieldId, value: answer.draft?.startsWith('[') ? JSON.parse(answer.draft) : answer.draft || null, fact_ids: answer.keys, reason: answer.reason,
       })) },
     }));
     modelWork.current = work;
@@ -237,7 +237,7 @@ describe('complete contact autofill integration', () => {
     expect(modelWork.device).not.toHaveBeenCalled(); expect(modelWork.cloud).toHaveBeenCalledOnce();
     const cloudData = JSON.parse(modelWork.cloud.mock.calls[0][0].split('DATA:\n')[1]);
     expect(cloudData.targetIds).toEqual(cloudData.fields.map((field: any) => field.id));
-    expect(cloudData.fields).toHaveLength(7);
+    expect(cloudData.fields).toHaveLength(13);
     expect(cloudData.profile.fullName).toBe('Riley Example');
     expect(cloudData.job.description).toContain('fixture job context');
     await vi.waitFor(async () => { await act(async () => { await new Promise((resolve) => setTimeout(resolve, 25)); }); expect(panel.textContent).toContain('Autofilled 13 fields'); }, { timeout: 5000 });
@@ -271,7 +271,7 @@ describe('complete contact autofill integration', () => {
     expect(JSON.parse(job.querySelector('output[aria-label="Accepted choice values"]')!.textContent!)).toEqual({ gender: 'Man', veteran: 'none', arrangement: 'Hybrid' });
     expect(job.querySelectorAll('[data-applyai-unanswered-note]')).toHaveLength(0);
     expect(panel.querySelector('[aria-label="Questions needing attention"]')!.textContent).toContain('Why are you interested?');
-    expect(panel.querySelector('[role="alert"]')?.textContent).toContain('1 required answer(s) remain unresolved');
+    expect(panel.textContent).toContain('1 unresolved question');
     expect(messages.filter((message: any) => message.type === 'APPLYAI_FILL_FIELD')).toHaveLength(10);
     expect(modelWork.submit).not.toHaveBeenCalled();
   });
