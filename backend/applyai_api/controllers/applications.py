@@ -150,3 +150,12 @@ def history():
 def create_history():
     command = validated(ApplicationRecord)
     return jsonify(applications.save_application(g.access_token, command.model_dump())), 201
+
+
+@controller.patch("/<identifier>")
+def update_history(identifier: str):
+    command = validated(ApplicationStatus)
+    result = applications.change_status(g.access_token, session_id(identifier), command.status)
+    if result is None:
+        raise APIError(404, "Application not found.")
+    return jsonify(result)
