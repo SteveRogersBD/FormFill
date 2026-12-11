@@ -56,11 +56,11 @@ export async function planApplication(input: PlannerInput, progress?: (message: 
       const saved = byId.get(field.id)!;
       if (saved.value || saved.status === 'manual') return saved;
       const answer = answers.get(field.id);
-      const value = answer ? answerValue(field, answer.value) : '';
+      const value = answer && (!saved.requiresConfirmation || input.preferences.eeoOptIn) ? answerValue(field, answer.value) : '';
       const entry: PlanEntry = value ? {
         ...saved, status: 'needs_review', source: 'IN_CLOUD', value, evidence: answer!.fact_ids,
         reason: answer!.reason || 'Suggested using your saved details and the job context.',
-      } : { ...saved, reason: answer?.reason || saved.reason };
+      } : { ...saved, reason: saved.requiresConfirmation && !input.preferences.eeoOptIn ? 'Voluntary-answer sharing is off. Complete this question yourself.' : answer?.reason || saved.reason };
       if (entry.value) onEntry?.(entry, field, { conflict: false });
       return entry;
     });
