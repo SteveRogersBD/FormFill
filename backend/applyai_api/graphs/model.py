@@ -40,6 +40,21 @@ def generation_input(rules: str, context: dict, turn: dict) -> list[dict]:
     return messages
 
 
+def prepare_cache(model: str, messages: list[dict]) -> dict:
+    if model not in {"gpt-6.2-sol", "gpt-6.2-astra"}:
+        return {}
+    # Mark the stable context and leave the changing revision and instruction uncached.
+    stable = messages[-2] if len(messages) > 1 else messages[0]
+    stable["content"] = [
+        {
+            "type": "input_text",
+            "text": stable["content"],
+            "prompt_cache_breakpoint": {"mode": "explicit"},
+        }
+    ]
+    return {"prompt_cache_options": {"mode": "explicit"}}
+
+
 def record_usage(run: ModelRun, response) -> None:
     if response.usage is None:
         return
@@ -69,6 +84,7 @@ def generate(
         raise APIError(413, "This workflow context is too large. Reduce the input.")
     # Reserve conservatively by bytes, plus room for the output and schema.
     reservation = input_bytes + MAX_OUTPUT_TOKENS + 4_096
+    cache_options = prepare_cache(settings["OPENAI_MODEL"], messages)
     workflows.reserve_usage(run.owner, run.request_id, run.workflow, reservation)
     try:
         with OpenAI(
@@ -80,6 +96,7 @@ def generate(
                 text_format=output,
                 max_output_tokens=MAX_OUTPUT_TOKENS,
                 store=False,
+                **cache_options,
             )
     except APITimeoutError:
         raise APIError(
