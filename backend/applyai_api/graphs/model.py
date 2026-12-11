@@ -8,6 +8,7 @@ from openai import APITimeoutError, OpenAI, RateLimitError
 from pydantic import BaseModel, ValidationError
 
 from ..db import workflows
+from ..db.client import SupabaseError
 from ..errors import APIError
 
 Output = TypeVar("Output", bound=BaseModel)
@@ -78,7 +79,10 @@ def generate(
     except (OpenAIError, ValidationError):
         raise APIError(502, "OpenAI could not return a valid workflow result.") from None
 
-    record_usage(run, response)
+    try:
+        record_usage(run, response)
+    except (APIError, SupabaseError):
+        current_app.logger.warning("Workflow usage settlement failed; reservation retained.")
     if response.status != "completed" or response.output_parsed is None:
         raise APIError(422, "OpenAI did not return a complete draft or answer.")
     return response.output_parsed
