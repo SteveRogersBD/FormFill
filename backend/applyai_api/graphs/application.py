@@ -63,6 +63,8 @@ def prepare(state: State) -> dict:
     context = state["context"]
     target = state["turn"].get("field_id")
     questions = context["questions"]
+    if target and state.get("current") is None:
+        raise APIError(409, "Generate the application plan before revising one answer.")
     if target and not any(q["id"] == target for q in questions):
         raise APIError(404, "Question not found.")
     previous = (state.get("current") or {}).get("answers", [])
@@ -136,11 +138,11 @@ def finalize(state: State) -> dict:
             value = exact if key or approved is not None else item.value
             if exact is not None:
                 references = [key] if approved is None else []
-            unsupported_work_contact = (
-                any(word in label.split() for word in ("work", "business", "office"))
-                and any(word in label.split() for word in ("email", "phone", "number"))
+            label_words = set(label.split())
+            unsupported_work_contact = bool(
+                {"work", "business", "office"} & label_words
+                and {"email", "phone", "number"} & label_words
                 and approved is None
-                and not (references and "preference.workContact" in references)
             )
             if (
                 item.status == "proposed" and (references or exact is not None)
