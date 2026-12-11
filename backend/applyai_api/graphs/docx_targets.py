@@ -28,3 +28,21 @@ def main_document(data: bytes) -> etree._Element:
     if root.getroottree().docinfo.doctype:
         raise APIError(422, "Unsupported XML declarations in the Word file.")
     return root
+
+
+def paragraph_text(paragraph: etree._Element) -> str:
+    text = []
+    pending = list(reversed(paragraph))
+    while pending:
+        item = pending.pop()
+        if item.tag in (WORD + "p", WORD + "del", WORD + "instrText"):
+            continue
+        if item.tag == WORD + "t":
+            text.append(item.text or "")
+        elif item.tag == WORD + "tab":
+            text.append("\t")
+        elif item.tag in (WORD + "br", WORD + "cr"):
+            text.append("\n")
+        else:
+            pending.extend(reversed(item))
+    return "".join(text)
