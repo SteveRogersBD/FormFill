@@ -11,11 +11,22 @@ from .output import ApplicationAnswers, JobReply
 from .state import State
 
 ALIASES = {
-    "full name": "fullName", "legal name": "fullName", "preferred name": "preferredName",
-    "phone": "phone", "phone number": "phone", "mobile number": "phone",
-    "contact number": "phone", "contact phone": "phone", "email": "email", "email address": "email",
-    "personal email": "email", "linkedin": "linkedin", "github": "github",
-    "portfolio": "portfolio", "postal code": "postalCode", "zip code": "postalCode",
+    "full name": "fullName",
+    "legal name": "fullName",
+    "preferred name": "preferredName",
+    "phone": "phone",
+    "phone number": "phone",
+    "mobile number": "phone",
+    "contact number": "phone",
+    "contact phone": "phone",
+    "email": "email",
+    "email address": "email",
+    "personal email": "email",
+    "linkedin": "linkedin",
+    "github": "github",
+    "portfolio": "portfolio",
+    "postal code": "postalCode",
+    "zip code": "postalCode",
 }
 
 
@@ -28,8 +39,10 @@ def fits(question: dict, value: str | list[str] | None) -> bool:
     options = question["options"]
     if kind == "multi_choice":
         return (
-            isinstance(value, list) and bool(value)
-            and len(set(value)) == len(value) and all(item in options for item in value)
+            isinstance(value, list)
+            and bool(value)
+            and len(set(value)) == len(value)
+            and all(item in options for item in value)
         )
     if not isinstance(value, str) or not value.strip():
         return False
@@ -44,8 +57,10 @@ def fits(question: dict, value: str | list[str] | None) -> bool:
         return 7 <= digits <= 18 and re.fullmatch(r"[\d+().\s-]+", value) is not None
     if kind in {"number", "date"}:
         try:
-            return Decimal(value).is_finite() if kind == "number" else (
-                date.fromisoformat(value).isoformat() == value
+            return (
+                Decimal(value).is_finite()
+                if kind == "number"
+                else (date.fromisoformat(value).isoformat() == value)
             )
         except (ValueError, InvalidOperation):
             return False
@@ -54,8 +69,12 @@ def fits(question: dict, value: str | list[str] | None) -> bool:
 
 def answer(question: dict, status: str, value=None, *, fact_ids=(), reason="") -> dict:
     return {
-        "field_id": question["id"], "status": status, "value": value,
-        "fact_ids": list(fact_ids), "reason": reason, "approved": False,
+        "field_id": question["id"],
+        "status": status,
+        "value": value,
+        "fact_ids": list(fact_ids),
+        "reason": reason,
+        "approved": False,
     }
 
 
@@ -74,13 +93,20 @@ def prepare(state: State) -> dict:
         field_id = question["id"]
         if target and field_id != target:
             continue
-        if question["kind"] == "file" or (question["sensitive"] and not context["share_sensitive"]):
-            answers[field_id] = answer(question, "manual", reason="Complete this field yourself.")
+        if question["kind"] == "file" or (
+            question["sensitive"] and not context["share_sensitive"]
+        ):
+            answers[field_id] = answer(
+                question, "manual", reason="Complete this field yourself."
+            )
             continue
         if target:
             pending.append(question)
             continue
-        if field_id in answers and answers[field_id]["status"] in {"existing", "edited"}:
+        if field_id in answers and answers[field_id]["status"] in {
+            "existing",
+            "edited",
+        }:
             continue
         if field_id in answers and answers[field_id]["approved"]:
             continue
@@ -91,10 +117,16 @@ def prepare(state: State) -> dict:
         label = label_key(question["label"])
         key = ALIASES.get(label)
         value = context["approved_answers"].get(label, context["facts"].get(key))
-        if isinstance(value, (str, list)) and all(isinstance(x, str) for x in value) and (
-            fits(question, value)
+        if (
+            isinstance(value, (str, list))
+            and all(isinstance(x, str) for x in value)
+            and (fits(question, value))
         ):
-            fact_ids = [key] if key in context["facts"] and label not in context["approved_answers"] else []
+            fact_ids = (
+                [key]
+                if key in context["facts"] and label not in context["approved_answers"]
+                else []
+            )
             answers[field_id] = answer(question, "proposed", value, fact_ids=fact_ids)
         else:
             pending.append(question)
@@ -106,8 +138,11 @@ def draft(state: State) -> dict:
     result = generate(
         state["run"],
         context["rules"],
-        {"job": context["job"], "facts": context["facts"],
-         "approved_answers": context["approved_answers"]},
+        {
+            "job": context["job"],
+            "facts": context["facts"],
+            "approved_answers": context["approved_answers"],
+        },
         {**state["turn"], "requested_questions": state["pending"]},
         ApplicationAnswers,
     )
@@ -145,17 +180,25 @@ def finalize(state: State) -> dict:
                 and approved is None
             )
             if (
-                item.status == "proposed" and (references or exact is not None)
-                and not unsupported_work_contact and fits(question, value)
+                item.status == "proposed"
+                and (references or exact is not None)
+                and not unsupported_work_contact
+                and fits(question, value)
             ):
-                answers[field_id] = answer(question, "proposed", value, fact_ids=references)
+                answers[field_id] = answer(
+                    question, "proposed", value, fact_ids=references
+                )
                 continue
             reason = item.reason[:500] or reason
         # Preserve an earlier draft if a requested revision could not be validated.
         if state["turn"].get("field_id") and field_id in answers:
-            return {"result": {"kind": "application_plan",
-                               "answers": [answers[q["id"]] for q in context["questions"]],
-                               "notes": [f"Revision could not be applied: {reason}"]}}
+            return {
+                "result": {
+                    "kind": "application_plan",
+                    "answers": [answers[q["id"]] for q in context["questions"]],
+                    "notes": [f"Revision could not be applied: {reason}"],
+                }
+            }
         answers[field_id] = answer(question, "needs_input", reason=reason)
 
     ordered = [answers[q["id"]] for q in context["questions"]]
@@ -166,7 +209,8 @@ def chat(state: State) -> dict:
     context = state["context"]
     reply = generate(
         state["run"],
-        context["rules"] + "\nAnswer the applicant's question about this job or their fit.",
+        context["rules"]
+        + "\nAnswer the applicant's question about this job or their fit.",
         {"job": context["job"], "facts": context["facts"]},
         state["turn"],
         JobReply,
@@ -174,10 +218,12 @@ def chat(state: State) -> dict:
     references = cited_facts(reply.fact_ids, context["facts"])
     if references is None:
         raise APIError(422, "The reply referenced unavailable profile evidence.")
-    return {"result": {
-        **(state.get("current") or {}),
-        "reply": {"text": reply.text, "fact_ids": references},
-    }}
+    return {
+        "result": {
+            **(state.get("current") or {}),
+            "reply": {"text": reply.text, "fact_ids": references},
+        }
+    }
 
 
 def build_graph():
@@ -187,11 +233,13 @@ def build_graph():
     graph.add_node("finalize", finalize)
     graph.add_node("chat", chat)
     graph.add_conditional_edges(
-        START, lambda state: "chat" if state["turn"].get("chat") else "prepare",
+        START,
+        lambda state: "chat" if state["turn"].get("chat") else "prepare",
         ["chat", "prepare"],
     )
     graph.add_conditional_edges(
-        "prepare", lambda state: "draft" if state["pending"] else "finalize",
+        "prepare",
+        lambda state: "draft" if state["pending"] else "finalize",
         ["draft", "finalize"],
     )
     graph.add_edge("draft", "finalize")
