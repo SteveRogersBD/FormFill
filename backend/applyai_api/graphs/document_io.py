@@ -129,14 +129,20 @@ def render_latex(template: str, fields: list[dict], contact: dict) -> str:
                 + formatted.join(lines)
             )
     name = latex_text(str(contact.get("fullName") or ""))
-    location = ", ".join(str(contact[key]) for key in ("city", "state") if contact.get(key))
+    location = ", ".join(
+        str(contact[key]) for key in ("city", "state") if contact.get(key)
+    )
     contact_parts = [latex_text(location)] if location else []
     if contact.get("email"):
         email = str(contact["email"])
         contact_parts.append(contact_link(email, email, email=True))
     if contact.get("phone"):
         contact_parts.append(latex_text(str(contact["phone"])))
-    for key, title in (("github", "GitHub"), ("linkedin", "LinkedIn"), ("portfolio", "Portfolio")):
+    for key, title in (
+        ("github", "GitHub"),
+        ("linkedin", "LinkedIn"),
+        ("portfolio", "Portfolio"),
+    ):
         if contact.get(key):
             contact_parts.append(contact_link(str(contact[key]), title))
     contact_line = r" \enspace $\vert$ \enspace ".join(contact_parts)
