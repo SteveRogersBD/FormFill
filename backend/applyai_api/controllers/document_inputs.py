@@ -60,7 +60,6 @@ def draft_context(kind: str, command, *, format: str) -> dict:
     ):
         raise APIError(400, "LaTeX resumes must use the template's five section IDs.")
 
-    original = prompt("resume.tex" if kind == "resume" else "cover_letter.txt.template")
     revision = (
         command.draft_revision
         or file_revision
@@ -72,8 +71,6 @@ def draft_context(kind: str, command, *, format: str) -> dict:
         "format": format,
         "job": command.job.model_dump(),
         "facts": profile_facts(applicant, document=True),
-        "template": command.template or original,
-        "reference": reference_prompt(kind),
         "rules": prompt(f"{kind}.txt"),
         "paragraphs": paragraphs,
         "draft_revision": revision,
@@ -85,6 +82,11 @@ def draft_context(kind: str, command, *, format: str) -> dict:
     if source_id:
         data, suffix = uploaded_file(source_id)
         context["facts"]["uploadedResume"] = extract_text(data, suffix)
+    if format != "latex":
+        context["template"] = command.template or prompt(
+            "resume.tex" if kind == "resume" else "cover_letter.txt.template"
+        )
+        context["reference"] = reference_prompt(kind)
     if format == "docx" and kind == "resume":
         context["facts"].update(
             {
@@ -94,7 +96,9 @@ def draft_context(kind: str, command, *, format: str) -> dict:
             }
         )
     if format == "latex":
-        context["render_template"] = original
+        context["structured_resume"] = True
+        if source_id:
+            context["facts"] = {"uploadedResume": context["facts"]["uploadedResume"]}
         context["contact"] = {
             key: applicant[key]
             for key in (
