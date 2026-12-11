@@ -1,12 +1,16 @@
 import re
 from io import BytesIO
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 
 from docx import Document
+from docx.opc.exceptions import OpcError
+from lxml.etree import XMLSyntaxError
 from pypdf import PdfReader
+from pypdf.errors import PyPdfError
 
 from ..errors import APIError
 
+FILE_ERRORS = (BadZipFile, KeyError, OpcError, XMLSyntaxError, ValueError, OSError)
 MAX_SOURCE_TEXT = 45_000
 MAX_DOCX_UNPACKED_BYTES = 40 * 1024 * 1024
 TEX_ESCAPES = {
@@ -29,7 +33,7 @@ def docx_paragraphs(data: bytes) -> list[dict]:
         return paragraphs
     except APIError:
         raise
-    except Exception:
+    except FILE_ERRORS:
         raise APIError(422, "The Word file could not be read.") from None
 
 
@@ -56,7 +60,7 @@ def extract_text(data: bytes, suffix: str) -> str:
             text = "\n".join(blocks)
     except APIError:
         raise
-    except Exception:
+    except (*FILE_ERRORS, PyPdfError):
         raise APIError(422, "The resume file could not be read.") from None
     if not text.strip():
         raise APIError(422, "The resume has no selectable text. Upload a text-based copy.")
