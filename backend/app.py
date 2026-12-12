@@ -29,6 +29,13 @@ AUTH_MESSAGES = {
 
 
 def handle_supabase_error(error: SupabaseError):
+    if error.code in {"42703", "PGRST204"} and request.endpoint in {
+        "applications.create_history",
+        "applications.update_history",
+    }:
+        return jsonify(
+            {"error": "Application history needs Supabase migration 013 before it can save answers and document versions."}
+        ), 503
     if error.status == 429:
         return jsonify({"error": "Too many requests. Try again later."}), 429
     if error.status >= 500:
