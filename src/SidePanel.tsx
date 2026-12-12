@@ -670,7 +670,21 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     {import.meta.env.VITE_DOCUMENT_SERVICE_URL && <button className="button secondary wide" disabled={loading || busy} onClick={() => { void openDocumentEditor('cover-letter'); }}>Edit Cover Letter</button>}
     <p className="field-hint">Opens a floating editor on the job page. Start with your default resume or choose another saved version.</p>
     {scan && <section className="panel-section" aria-label="Submit application"><h2>Submit application</h2><p className="field-hint">Review the application on the job page, including any highlighted unanswered fields. This sends the form through the site’s submit button.</p><button className="button primary wide" onClick={submitPage} disabled={busy || stale || !scan.fields.length || submissionRequested || trackedApplication?.status === 'submitted'}>{submissionRequested ? 'Submission requested' : 'Submit application'}</button><p className="field-hint">The job site will block submission if required answers are still missing.</p></section>}
-    {scan && <section className="confirm-card"><p className="eyebrow">{filled ? 'AFTER YOU SUBMIT' : 'APPLICATION TRACKING'}</p><h2>{filled ? 'Applied? Save it here.' : 'Submitted this application?'}</h2><label className="form-field"><span>Company</span><input value={company} onChange={(event) => setCompany(event.target.value)} /></label><label className="form-field"><span>Role</span><input value={role} onChange={(event) => setRole(event.target.value)} /></label><button className="button secondary wide" onClick={confirmSubmitted} disabled={busy || trackedApplication?.status === 'submitted'}>{trackedApplication?.status === 'submitted' ? 'Already saved as submitted' : trackedApplication ? 'Mark this application submitted' : 'I submitted this application'}</button></section>}
+    {historyTarget && <section className="confirm-card">
+      <p className="eyebrow">{filled ? 'AFTER YOU SUBMIT' : 'APPLICATION TRACKING'}</p>
+      <h2>Submitted this application?</h2>
+      <label className="form-field"><span>Company</span><input value={matchingScan ? company : historyTarget.company} onChange={(event) => {
+        const value = event.target.value;
+        if (matchingScan) setCompany(value);
+        else setTracking((current) => current && { ...current, company: value });
+      }} /></label>
+      <label className="form-field"><span>Role</span><input value={matchingScan ? role : historyTarget.role} onChange={(event) => {
+        const value = event.target.value;
+        if (matchingScan) setRole(value);
+        else setTracking((current) => current && { ...current, role: value });
+      }} /></label>
+      <button className="button secondary wide" onClick={confirmSubmitted} disabled={busy || savedSubmission}>{savedSubmission ? 'Already saved as submitted' : 'I submitted this application'}</button>
+    </section>}
     <section className="panel-section recent-applications"><div className="panel-section-heading"><h2>Recent applications</h2><a href="dashboard.html" target="_blank">View all</a></div>{applications.length === 0 ? <p className="empty-state">Your confirmed applications will appear here.</p> : applications.slice(0, 3).map((application) => <div className="mini-application" key={application.id}><span>{application.role || application.company || 'Application'}</span><i>{application.status.replace('_', ' ')}</i></div>)}</section>
   </main>;
 }

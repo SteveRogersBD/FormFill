@@ -6,6 +6,7 @@ import { AuthScreen } from './AuthScreen';
 import { SidePanel } from './SidePanel';
 import { apiOrigin } from './api';
 import { clearWorkspace } from './applicationWorkspace';
+import { clearApplicationHistorySession } from './applicationHistory';
 import './styles.css';
 
 const ResumeEditor = lazy(() => import('./ResumeEditor').then((module) => ({ default: module.ResumeEditor })));
@@ -25,7 +26,7 @@ function App() {
     try {
       if (typeof chrome !== 'undefined' && chrome.storage?.session) {
         const { clearResumeSessions } = await import('./resumeWorkspace');
-        await Promise.all([clearWorkspace(user.uid), clearResumeSessions(user.uid)]);
+        await Promise.all([clearWorkspace(user.uid), clearResumeSessions(user.uid), clearApplicationHistorySession(user.uid)]);
       }
     } finally {
       await endSession(user.uid);
