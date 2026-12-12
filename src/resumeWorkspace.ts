@@ -82,7 +82,7 @@ export async function useApplicationDocument(context: ResumeEditorContext, kind:
   if (scan.url !== context.url || (await chrome.tabs.get(context.tabId)).url !== context.url) {
     throw new Error('The application changed. Reopen the editor on the intended application.');
   }
-  await trackApplication({ uid: context.uid, tabId: context.tabId, url: context.url, company: scan.company, role: scan.role || scan.title });
+  await trackApplication({ uid: context.uid, tabId: context.tabId, url: context.url, company: scan.company, role: scan.role || scan.title }, scan.fields);
   await recordApplicationDocument(context, kind, version, true);
   const target = applicationDocumentField(scan.fields, kind);
   if (!target) return false;

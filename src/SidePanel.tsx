@@ -461,7 +461,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
       const currentPreferences = latestPreferences ?? preferences;
       diagnostic('saved_context_loaded', { profileLoaded: Boolean(latestProfile), preferencesLoaded: Boolean(latestPreferences), populatedProfileKeys: Object.entries(currentProfile).filter(([, value]) => (typeof value === 'string' && value.trim()) || (Array.isArray(value) && value.length)).map(([key]) => key), populatedPreferenceKeys: Object.entries(currentPreferences).filter(([, value]) => typeof value === 'string' && value.trim()).map(([key]) => key), hasResume: Boolean(currentProfile.resumePath), eeoSharingEnabled: currentPreferences.eeoOptIn });
       setProfile(currentProfile); setPreferences(currentPreferences);
-      await trackApplication({ uid, tabId: tab.id, url: attempt.scan.url, company: attempt.scan.company, role: attempt.scan.role || attempt.scan.title });
+      await trackApplication({ uid, tabId: tab.id, url: attempt.scan.url, company: attempt.scan.company, role: attempt.scan.role || attempt.scan.title }, attempt.scan.fields);
       await runAutofillPass(tab.id, attempt.scan, currentProfile, currentPreferences, token, uid, 0, {
         outcomeMap: {},
         skippedReasons: new Map(),
@@ -556,15 +556,19 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
         documentVersionForApplication(historyTarget, 'resume'),
         documentVersionForApplication(historyTarget, 'cover_letter'),
       ]);
-      let questions = captured;
-      if (!questions.length) {
+      const fields = matchingScan?.fields ?? [];
+      const knownFrames = new Set(fields.length ? fields.map((field) => field.frameId ?? 0) : tracking?.frameIds?.length ? tracking.frameIds : [0]);
+      const incomplete = [...knownFrames].filter((frameId) => !captured.some(({ field_id }) => field_id.startsWith(`frame-${frameId}-`)));
+      const questions = [...captured];
+      if (incomplete.length) {
         const tab = await chrome.tabs.get(historyTarget.tabId).catch(() => null);
-        if (tab?.url === historyTarget.url) {
-          const frames = new Set(matchingScan?.fields.map((field) => field.frameId ?? 0) ?? [0]);
-          const live = await Promise.allSettled([...frames].map((frameId) => chrome.tabs.sendMessage(historyTarget.tabId, { type: 'APPLYAI_READ_APPLICATION_ANSWERS', frameId }, { frameId }) as Promise<ApplicationAnswer[]>));
-          questions = live.flatMap((result) => result.status === 'fulfilled' && Array.isArray(result.value) ? result.value : []);
-        }
-        if (!questions.length && matchingScan) questions = applicationAnswers(matchingScan.fields);
+        const remaining = await Promise.all(incomplete.map(async (frameId) => {
+          const live = tab?.url === historyTarget.url
+            ? await (chrome.tabs.sendMessage(historyTarget.tabId, { type: 'APPLYAI_READ_APPLICATION_ANSWERS', frameId }, { frameId }) as Promise<ApplicationAnswer[]>).catch(() => undefined)
+            : undefined;
+          return Array.isArray(live) && live.length ? live : applicationAnswers(fields.filter((field) => (field.frameId ?? 0) === frameId));
+        }));
+        questions.push(...remaining.flat());
       }
       const details = { questions, resume_version: resumeVersion, cover_letter_version: letterVersion };
       if (trackedApplication) await updateApplication(user.uid, trackedApplication.id, 'submitted', details);

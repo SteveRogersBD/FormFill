@@ -2,7 +2,7 @@ import type { ApplicationScan } from './applicationPage';
 import type { ApplicationAnswer } from './data';
 import type { DetectedField } from './fields';
 
-export type TrackedApplication = Pick<ApplicationScan, 'url' | 'company' | 'role'> & { uid: string; tabId: number };
+export type TrackedApplication = Pick<ApplicationScan, 'url' | 'company' | 'role'> & { uid: string; tabId: number; frameIds?: number[] };
 const trackingKey = (tabId: number) => `applyAiTrackedApplication:${tabId}`;
 const answersPrefix = ({ uid, tabId }: TrackedApplication) => `applyAiSubmittedAnswers:${uid}:${tabId}:`;
 
@@ -21,8 +21,9 @@ export function applicationAnswers(fields: DetectedField[], frameId?: number): A
   });
 }
 
-export async function trackApplication(application: TrackedApplication): Promise<void> {
-  await chrome.storage.session.set({ [trackingKey(application.tabId)]: application });
+export async function trackApplication(application: TrackedApplication, fields: DetectedField[]): Promise<void> {
+  const frameIds = [...new Set(fields.map((field) => field.frameId ?? 0))];
+  await chrome.storage.session.set({ [trackingKey(application.tabId)]: { ...application, frameIds } });
 }
 
 export async function trackedApplicationFor(tabId: number): Promise<TrackedApplication | undefined> {
