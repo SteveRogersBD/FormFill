@@ -67,6 +67,10 @@ export function resumeFileId(path: string): string {
   return path.split('/').pop() ?? '';
 }
 
+export function resumeAttachmentName(path: string): string {
+  return resumeFileId(path).replace(/^[a-f0-9]{32}_/, '') || 'resume.pdf';
+}
+
 export async function getResumeUrl(path: string, uid?: string) {
   const { download_url } = await apiRequest<{ download_url: string }>(`files/${encodeURIComponent(resumeFileId(path))}/download-url`, 'GET', undefined, uid);
   return download_url;
@@ -77,7 +81,7 @@ export async function getResumeAttachment(path: string, uid?: string) {
   if (!response.ok) throw new Error('Could not download your saved resume. Open your profile and check the saved PDF.');
   const bytes = new Uint8Array(await response.arrayBuffer());
   if (!bytes.length || bytes.length > 10 * 1024 * 1024) throw new Error('The saved resume is empty or exceeds 10 MB.');
-  return { data: bytesToBase64(bytes), name: resumeFileId(path).replace(/^[a-f0-9]{32}_/, '') || 'resume.pdf' };
+  return { data: bytesToBase64(bytes), name: resumeAttachmentName(path) };
 }
 
 export async function loadPreferences(uid: string): Promise<Preferences | null> {
