@@ -30,6 +30,23 @@ def starter_fields(kind: str, applicant: dict) -> list[dict]:
     return fields
 
 
+def selected_resume_entries(applicant: dict, command) -> dict:
+    selected = {}
+    for key, ids in (("projects", command.project_ids), ("workExperience", command.experience_ids)):
+        if not ids:
+            continue
+        entries = applicant.get(key) or []
+        indexed = {
+            entry.get("id") if isinstance(entry, dict) else f"imported-project-{index}": entry
+            for index, entry in enumerate(entries)
+            if isinstance(entry, dict) or (key == "projects" and isinstance(entry, str))
+        }
+        if any(identifier not in indexed for identifier in ids):
+            raise APIError(409, "A selected profile entry changed. Reopen the resume editor to refresh your choices.")
+        selected[key] = [indexed[identifier] for identifier in dict.fromkeys(ids)]
+    return selected
+
+
 def draft_context(kind: str, command, *, format: str) -> dict:
     applicant = profile()
     paragraphs = [item.model_dump() for item in command.paragraphs]
@@ -98,7 +115,12 @@ def draft_context(kind: str, command, *, format: str) -> dict:
     if format == "latex":
         context["structured_resume"] = True
         if source_id:
-            context["facts"] = {"uploadedResume": context["facts"]["uploadedResume"]}
+            context["facts"] = {
+                key: context["facts"][key]
+                for key in ("uploadedResume", "projects", "workExperience")
+                if key in context["facts"]
+            }
+        context["selected_entries"] = selected_resume_entries(applicant, command)
         context["contact"] = {
             key: applicant[key]
             for key in (
