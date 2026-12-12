@@ -24,14 +24,14 @@ def save_application(token: str, record: dict) -> dict:
     return rows[0]
 
 
-def change_status(token: str, identifier: str, status: str) -> dict | None:
+def update_application(token: str, identifier: str, changes: dict) -> dict | None:
     rows = api_request(
         "PATCH",
         HISTORY,
         token=token,
         headers={"Prefer": "return=representation"},
         params={"id": f"eq.{identifier}"},
-        json={"status": status},
+        json=changes,
     )
     return rows[0] if rows else None
 

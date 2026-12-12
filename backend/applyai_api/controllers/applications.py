@@ -4,7 +4,7 @@ from uuid import uuid4
 from flask import Blueprint, g, jsonify, request
 from pydantic import Field
 
-from ..db import applications, workflows
+from ..db import applications, documents, workflows
 from ..db.client import SupabaseError
 from ..errors import APIError
 from ..graphs.application import answer, fits, label_key
@@ -13,6 +13,7 @@ from ..graphs.contracts import (
     AnalyzeApplication,
     AnswerEdit,
     ApplicationChat,
+    ApplicationDetails,
     ApplicationRecord,
     ApplicationStatus,
     Contract,
@@ -229,20 +230,35 @@ def history():
     )
 
 
+def history_details(details: ApplicationDetails) -> dict:
+    snapshot = {"questions": [item.model_dump() for item in details.questions]}
+    for key in ("resume", "cover_letter"):
+        identifier = getattr(details, f"{key}_version_id")
+        if identifier is None:
+            continue
+        version = documents.get_version(g.access_token, str(identifier))
+        if version is None or version["kind"] != key:
+            raise APIError(400, "A selected document version is no longer available.")
+        snapshot[f"{key}_version"] = {"id": version["id"], "name": version["name"]}
+    return snapshot
+
+
 @controller.post("")
 def create_history():
     command = validated(ApplicationRecord)
-    return jsonify(
-        applications.save_application(g.access_token, command.model_dump())
-    ), 201
+    record = command.model_dump(exclude={"details"})
+    if command.details is not None:
+        record["details"] = history_details(command.details)
+    return jsonify(applications.save_application(g.access_token, record)), 201
 
 
 @controller.patch("/<identifier>")
 def update_history(identifier: str):
     command = validated(ApplicationStatus)
-    result = applications.change_status(
-        g.access_token, session_id(identifier), command.status
-    )
+    changes = {"status": command.status}
+    if command.details is not None:
+        changes["details"] = history_details(command.details)
+    result = applications.update_application(g.access_token, session_id(identifier), changes)
     if result is None:
         raise APIError(404, "Application not found.")
     return jsonify(result)
