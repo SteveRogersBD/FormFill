@@ -1,4 +1,5 @@
 import { isWeakFieldLabel, type DetectedField } from './fields';
+import { applicationAnswers } from './applicationHistory';
 import type { ApplicationScan } from './applicationPage';
 import { installQuestionBots } from './pageAssistant';
 import { openResumeOverlay } from './resumeOverlay';
@@ -216,7 +217,7 @@ function scanNativeFields(): DetectedField[] {
   const elements = [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('input, textarea, select')]
     .filter((element) => {
       const label = labelFor(element).toLowerCase();
-      return !element.disabled && !element.matches('input[type="search"], .iti__search-input') && !element.closest('[hidden], [aria-hidden="true"]') && element.type !== 'hidden' && element.type !== 'submit' && element.type !== 'button' && element.type !== 'reset'
+      return !element.disabled && !element.matches('input[type="search"], input[type="password"], .iti__search-input') && !element.closest('[hidden], [aria-hidden="true"]') && element.type !== 'hidden' && element.type !== 'submit' && element.type !== 'button' && element.type !== 'reset'
         && !element.closest('.ashby-application-form-autofill-input-root, .ashby-application-form-input-yesno, .grecaptcha-badge')
         && !/\b(search|newsletter|job alert|subscribe)\b/.test(label);
     });
@@ -700,6 +701,22 @@ async function fillFields(values: Record<string, string>, resume?: { fieldId: st
   return { filled, failed, stopped: fillStopped, outcomes: Object.fromEntries(Object.keys(values).map((id) => [id, failed.includes(id) ? 'failed' : 'verified'])) };
 }
 
+function fieldsForHistory(fields: DetectedField[], form?: HTMLFormElement) {
+  return fields.flatMap((field) => {
+    const control = document.querySelector<HTMLElement>(field.selector);
+    if (form && (control instanceof HTMLInputElement || control instanceof HTMLSelectElement || control instanceof HTMLTextAreaElement ? control.form : control?.closest('form')) !== form) return [];
+    if (control instanceof HTMLInputElement && control.type === 'file') {
+      return [{ ...field, currentValue: control.files?.length ? JSON.stringify([...control.files].map((file) => file.name)) : '' }];
+    }
+    return [field];
+  });
+}
+
+function captureApplicationSubmission(fields: DetectedField[], form: HTMLFormElement) {
+  const questions = applicationAnswers(fieldsForHistory(fields, form));
+  if (questions.length) void chrome.runtime.sendMessage({ type: 'APPLYAI_CAPTURE_SUBMISSION', questions }).catch(() => undefined);
+}
+
 function submitApplication(expected: DetectedField[]) {
   const current = scanFields();
   if (!expected.length || current.length !== expected.length || current.some((field) => {
@@ -718,6 +735,7 @@ function submitApplication(expected: DetectedField[]) {
     && /^(submit(?: (?:your )?application)?|send application|apply(?: now)?)$/i.test(cleanLabelText(button instanceof HTMLInputElement ? button.value : controlLabel(button)))
   );
   if (buttons.length !== 1) throw new Error('Could not identify one final submit button. Submit directly on the job site.');
+  captureApplicationSubmission(current, form);
   buttons[0].click();
   return { requested: true };
 }
