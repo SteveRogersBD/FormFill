@@ -94,6 +94,7 @@ export function extractProfileFromText(text: string): ResumeProfile {
   let inEducation = false;
   const educationLines: string[] = [];
   const experienceLines: string[] = [];
+  const projectLines: string[] = [];
   for (const line of lines) {
     const heading = line.toLowerCase().replace(/&/g, 'and').replace(/[:\s]+$/, '').replace(/\s+/g, ' ');
     const section = sections[heading];
@@ -113,13 +114,14 @@ export function extractProfileFromText(text: string): ResumeProfile {
       continue;
     }
     if (activeSection === 'workExperience') experienceLines.push(line);
+    else if (activeSection === 'projects') projectLines.push(line);
     else if (activeSection) profile[activeSection].push(line);
     if (inEducation) educationLines.push(line);
   }
   profile.university = educationLines.find((line) => /\b(university|college|institute|polytechnic)\b/i.test(line)) ?? profile.university;
   profile.graduationDate = educationLines.join('\n').match(/\b(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)[,\s]+20\d{2}\b|\b20\d{2}\b/g)?.at(-1) ?? '';
   profile.skills = [...new Set(profile.skills.flatMap((line) => line.split(/[,|•;]/).map((skill) => skill.trim()).filter(Boolean)))];
-  profile.projects = groupProjects(profile.projects);
+  profile.projects = groupProjects(projectLines);
 
   const location = parseResumeLocation(lines);
   profile.city = location.city;
