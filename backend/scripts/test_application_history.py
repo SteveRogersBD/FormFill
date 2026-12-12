@@ -26,12 +26,21 @@ class ApplicationHistoryTest(TestCase):
             "cover_letter_version": self.letter,
         }
         versions = {
-            self.resume["id"]: {"id": self.resume["id"], "kind": "resume", "name": "Renamed"},
-            self.letter["id"]: {"id": self.letter["id"], "kind": "cover_letter", "name": "Renamed"},
+            self.resume["id"]: {
+                "id": self.resume["id"],
+                "kind": "resume",
+                "name": "Renamed",
+            },
+            self.letter["id"]: {
+                "id": self.letter["id"],
+                "kind": "cover_letter",
+                "name": "Renamed",
+            },
         }
         self.enterContext(
             patch("applyai_api.db.auth.get_user", return_value={"id": self.owner})
         )
+
         def read_version(method, path, *, token, params):
             version = versions.get(params["id"].removeprefix("eq."))
             return [version] if token == "test-token" and version else []
