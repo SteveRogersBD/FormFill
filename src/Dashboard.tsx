@@ -9,6 +9,8 @@ import { ProfileFieldsEditor } from './ProfileFieldsEditor';
 import { WorkExperienceEditor } from './WorkExperienceEditor';
 import { ExperienceTimeline } from './ExperienceTimeline';
 import { findProfileValue } from './fields';
+import { applicationAnchor, applicationsAnchor } from './applicationHistory';
+import { SavedApplication } from './SavedApplication';
 
 function PreferenceControl({ field, value, onChange }: { field: PreferenceField; value: string; onChange: (value: string) => void }) {
   const choices = field.choices ?? [];
@@ -52,6 +54,9 @@ function PreferenceControl({ field, value, onChange }: { field: PreferenceField;
 export function Dashboard({ user, onLogout }: { user: User; onLogout: () => Promise<void> }) {
   const [profile, setProfile] = useState<ResumeProfile>(emptyProfile());
   const [applications, setApplications] = useState<ApplicationRecord[]>([]);
+  const [applicationsLoading, setApplicationsLoading] = useState(true);
+  const [applicationError, setApplicationError] = useState('');
+  const [anchor, setAnchor] = useState(window.location.hash);
   const [preferences, setPreferences] = useState<Preferences>(emptyPreferences());
   const [file, setFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(true);
@@ -65,6 +70,8 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => Prom
   const [editorError, setEditorError] = useState('');
   const [activeSection, setActiveSection] = useState('personal');
   const [resumeCloudConsent, setResumeCloudConsent] = useState(false);
+  const showingApplications = anchor === applicationsAnchor || anchor.startsWith(`${applicationsAnchor}/`);
+  const selectedApplication = anchor === applicationsAnchor ? applications[0] : applications.find(({ id }) => applicationAnchor(id) === anchor);
 
   const openEditor = (section: string) => {
     if (!loaded || working) return;
@@ -76,15 +83,34 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => Prom
   useEffect(() => {
     let cancelled = false;
     setLoaded(false); setLoading(true); setEditing(null);
-    Promise.all([loadProfile(user.uid), listApplications(user.uid), loadPreferences(user.uid)]).then(([savedProfile, records, savedPreferences]) => {
+    Promise.all([loadProfile(user.uid), loadPreferences(user.uid)]).then(([savedProfile, savedPreferences]) => {
       if (cancelled) return;
       setProfile(savedProfile ?? emptyProfile());
-      setApplications(records);
       setPreferences(savedPreferences ?? emptyPreferences());
       setLoaded(true);
     }).catch((reason) => { if (!cancelled) setError(reason instanceof Error ? reason.message : 'Could not load your profile.'); }).finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [user.uid]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setApplicationsLoading(true);
+    setApplicationError('');
+    listApplications(user.uid).then((records) => {
+      if (!cancelled) setApplications(records);
+    }).catch((reason) => {
+      if (!cancelled) setApplicationError(reason instanceof Error ? reason.message : 'Could not load your applications.');
+    }).finally(() => {
+      if (!cancelled) setApplicationsLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, [user.uid]);
+
+  useEffect(() => {
+    const navigate = () => setAnchor(window.location.hash);
+    window.addEventListener('hashchange', navigate);
+    return () => window.removeEventListener('hashchange', navigate);
+  }, []);
 
   const chooseResume = async (event: ChangeEvent<HTMLInputElement>) => {
     const selected = event.target.files?.[0];
@@ -139,13 +165,16 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => Prom
   };
 
   useEffect(() => {
+    if (showingApplications) {
+      window.scrollTo(0, 0);
+      return;
+    }
     if (!loaded) return;
-    const target = window.location.hash.slice(1);
+    const target = anchor.slice(1);
     if (target.startsWith('sa-') || target === 'standing-answers') {
       setDraftProfile(resumeProfileSchema.parse(profile)); setDraftPreferences(preferencesSchema.parse(preferences)); setEditing('employment');
     } else if (target) document.getElementById(target)?.scrollIntoView({ block: 'start' });
-    // Deep links apply once when data loads; normal editor actions manage later drafts.
-  }, [loaded]);
+  }, [anchor, loaded, showingApplications]);
 
   useEffect(() => {
     if (editing !== 'employment') return;
@@ -158,14 +187,14 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => Prom
   }, [editing]);
 
   useEffect(() => {
-    if (!loaded || typeof IntersectionObserver === 'undefined') return;
+    if (!loaded || showingApplications || typeof IntersectionObserver === 'undefined') return;
     const observer = new IntersectionObserver((entries) => {
       const visible = entries.find((entry) => entry.isIntersecting);
       if (visible) setActiveSection(visible.target.id);
     }, { rootMargin: '-65px 0px -65% 0px' });
     document.querySelectorAll('.profile-section').forEach((element) => observer.observe(element));
     return () => observer.disconnect();
-  }, [loaded]);
+  }, [loaded, showingApplications]);
 
   const save = async (includePdf = true) => {
     setWorking(true); setError(''); setMessage('');
@@ -198,18 +227,21 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => Prom
   };
 
   const changeStatus = async (application: ApplicationRecord, status: ApplicationRecord['status']) => {
+    setApplicationError('');
     try {
       await updateApplication(user.uid, application.id, status);
       setApplications((current) => current.map((item) => item.id === application.id ? { ...item, status } : item));
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not update this application.'); }
+    } catch (reason) { setApplicationError(reason instanceof Error ? reason.message : 'Could not update this application.'); }
   };
 
   const removeApplication = async (application: ApplicationRecord) => {
     if (!window.confirm(`Delete the ${application.role || application.company || 'application'} record?`)) return;
+    setApplicationError('');
     try {
       await deleteApplication(user.uid, application.id);
       setApplications((current) => current.filter((item) => item.id !== application.id));
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not delete this application.'); }
+      if (window.location.hash === applicationAnchor(application.id)) window.location.hash = applicationsAnchor;
+    } catch (reason) { setApplicationError(reason instanceof Error ? reason.message : 'Could not delete this application.'); }
   };
 
   const section = PROFILE_SECTIONS.find((item) => item.id === editing);
@@ -221,10 +253,26 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => Prom
     <aside className="dashboard-sidebar">
       <a className="brand" href="dashboard.html"><span className="brand-mark small">A</span><span>apply<span className="brand-accent">ai</span></span></a>
       <p className="sidebar-label">YOUR WORKSPACE</p>
-      <nav aria-label="Dashboard navigation"><a className="sidebar-link selected" href="#personal" onClick={() => setActiveSection('personal')}><span aria-hidden="true">◉</span> My profile</a><a className="sidebar-link" href="#applications"><span aria-hidden="true">▤</span> Applications <span className="sidebar-count">{applications.length}</span></a><a className="sidebar-link" href="#resume"><span aria-hidden="true">▧</span> My resume</a></nav>
+      <nav aria-label="Dashboard navigation"><a className={`sidebar-link${!showingApplications ? ' selected' : ''}`} href="#personal" onClick={() => setActiveSection('personal')}><span aria-hidden="true">◉</span> My profile</a><a className={`sidebar-link${showingApplications ? ' selected' : ''}`} href={applicationsAnchor}><span aria-hidden="true">▤</span> Applications <span className="sidebar-count">{applications.length}</span></a><a className="sidebar-link" href="#resume"><span aria-hidden="true">▧</span> My resume</a></nav>
+      {showingApplications && applications.length > 0 && <nav className="saved-application-nav" aria-label="Saved applications">
+        {applications.map((application) => (
+          <a key={application.id} className="saved-application-link" href={applicationAnchor(application.id)} aria-current={selectedApplication?.id === application.id ? 'page' : undefined}>
+            <strong>{application.role || 'Role not specified'}</strong>
+            <span>{application.company || 'Company not specified'}</span>
+          </a>
+        ))}
+      </nav>}
       <div className="sidebar-bottom"><div className="sidebar-account"><div className="avatar">{(user.email || 'U').slice(0, 1).toUpperCase()}</div><div><strong>Your account</strong><span>{user.email}</span></div></div><button className="button quiet" onClick={onLogout}>Sign out</button></div>
     </aside>
-    <div className="dashboard-workspace">
+    {showingApplications ? <div className="dashboard-workspace">
+      <header className="topbar"><h1>Applications</h1></header>
+      <main id="applications" className="dashboard-content applications-workspace">
+        {applicationError && <div className="notice error" role="alert">{applicationError}</div>}
+        {applicationsLoading ? <p className="skeleton" role="status">Loading applications…</p> : selectedApplication
+          ? <SavedApplication key={selectedApplication.id} application={selectedApplication} uid={user.uid} onStatusChange={(status) => { void changeStatus(selectedApplication, status); }} onDelete={() => { void removeApplication(selectedApplication); }} />
+          : !applicationError && <p className="empty-state">{anchor === applicationsAnchor ? 'When you confirm that you’ve applied, your application will show up here.' : 'This saved application is unavailable.'}</p>}
+      </main>
+    </div> : <div className="dashboard-workspace">
       <header className="topbar"><div><p className="eyebrow">YOUR APPLICATION HOME</p><h1>Profile</h1></div><div className="profile-status"><span className={`status-dot ${profile.updatedAt && !file ? 'complete' : ''}`}></span>{file ? 'Resume ready for review' : profile.updatedAt ? 'Profile saved' : 'Make yourself at home'}</div></header>
       <main className="dashboard-content">
         <div className="dashboard-main">
@@ -257,30 +305,6 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => Prom
               </ProfileSection></div>
             </>}
           </div>
-      <section className="card applications-card" id="applications"><div className="section-heading"><div><p className="eyebrow">YOUR SEARCH</p><h2>Applications</h2></div><span className="field-count">{applications.length} saved</span></div>
-        {loading ? <div className="skeleton">Loading applications…</div> : applications.length === 0 ? <p className="empty-state">When you confirm that you’ve applied, your application will show up here.</p> : <div className="application-list">
-          {applications.map((application) => <article className="application-row" key={application.id}>
-            <div><strong>{application.role || 'Role not specified'}</strong><span>{application.company || 'Company not specified'}</span></div>
-            <select aria-label={`Update status for ${application.role || application.company}`} value={application.status} onChange={(event) => changeStatus(application, event.target.value as ApplicationRecord['status'])}><option value="submitted">Submitted</option><option value="in_progress">In progress</option><option value="interview">Interview</option><option value="rejected">Rejected</option><option value="offer">Offer</option></select>
-            <time>{application.createdAt ? new Date(application.createdAt).toLocaleDateString() : ''}</time>
-            <button className="text-button delete-button" onClick={() => removeApplication(application)}>Delete</button>
-            <details className="application-details">
-              <summary>View saved answers</summary>
-              {application.details ? <>
-              <dl>
-                <div><dt>Resume version</dt><dd>{application.details.resume_version?.name ?? 'No version recorded'}</dd></div>
-                <div><dt>Cover letter version</dt><dd>{application.details.cover_letter_version?.name ?? 'No version recorded'}</dd></div>
-                {application.details.questions.map(({ field_id, question, section, answer }) => <div key={field_id}>
-                  <dt>{section && section !== question ? `${section} · ` : ''}{question}</dt>
-                  <dd>{Array.isArray(answer) ? answer.join(', ') || 'Unanswered' : typeof answer === 'boolean' ? answer ? 'Checked' : 'Unchecked' : answer ?? 'Unanswered'}</dd>
-                </div>)}
-              </dl>
-              {!application.details.questions.length && <p className="muted">No answers were captured.</p>}
-              </> : <p className="muted">No answers or document versions were saved for this record.</p>}
-            </details>
-          </article>)}
-        </div>}
-      </section>
         </div>
         <aside className="dashboard-rail" aria-label="Profile tools">
           <section className="profile-readiness"><span className="readiness-icon" aria-hidden="true">✦</span><h2>A little setup. A lot less repetition.</h2><p>Keep your details ready so you can focus on your next opportunity.</p><div className="readiness-progress" role="progressbar" aria-label="Profile sections completed" aria-valuemin={0} aria-valuemax={5} aria-valuenow={completeSections}><span style={{ width: `${completeSections * 20}%` }} /></div><p className="readiness-count">{completeSections} of 5 sections ready</p><button className="button primary wide" disabled={!loaded || working} onClick={() => openEditor(nextIncompleteSection.id)}>{completeSections === 5 ? 'Review my profile' : 'Complete my profile'}</button></section>
@@ -295,8 +319,8 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => Prom
           <section className="card profile-shortcuts"><button onClick={() => document.getElementById('resume')?.scrollIntoView({ block: 'center' })}>Manage my resume <span aria-hidden="true">›</span></button><button disabled={!loaded || working} onClick={() => openEditor('personal')}>Update profile links <span aria-hidden="true">›</span></button><p>Your saved details are the source for future autofill answers.</p></section>
         </aside>
       </main>
-    </div>
-    {editing && section && <ProfileEditor title={section.title} busy={working} error={editorError} onClose={() => setEditing(null)} onSave={saveEditor}>
+    </div>}
+    {!showingApplications && editing && section && <ProfileEditor title={section.title} busy={working} error={editorError} onClose={() => setEditing(null)} onSave={saveEditor}>
       {editing === 'experience' ? <WorkExperienceEditor value={draftProfile.workExperience} onChange={(entries) => setDraftProfile((current) => ({ ...current, workExperience: entries }))} />
         : editing === 'employment' ? <div className="standing-groups">{PREFERENCE_GROUPS.map((group) => <details className="standing-group" key={group.id} open={group.id === 'work-eligibility' || group.id === 'voluntary'}><summary><strong>{group.title}</strong><span className="field-count">{group.fields.filter(({ key }) => Boolean(preferenceAnswer(String(draftPreferences[key])))).length}/{group.fields.length}</span></summary><div className="field-grid">{group.fields.map((field) => <div className={`form-field ${field.multiline || field.multiple ? 'span-two' : ''}`} key={field.key} id={`sa-${field.key}`}><span id={`label-${field.key}`}>{field.label}</span><PreferenceControl field={field} value={String(draftPreferences[field.key])} onChange={(value) => updatePreference(field.key, value)} />{field.hint && <small className="field-note">{field.hint}</small>}</div>)}</div>{group.id === 'voluntary' && <label className="cloud-consent"><input type="checkbox" checked={draftPreferences.eeoOptIn} onChange={(event) => setDraftPreferences((current) => ({ ...current, eeoOptIn: event.target.checked }))} /> Use my voluntary answers when forms ask. Sharing stays off unless I enable this.</label>}</details>)}</div>
         : <ProfileFieldsEditor fields={section.fields} profile={draftProfile} onChange={updateField} />}
