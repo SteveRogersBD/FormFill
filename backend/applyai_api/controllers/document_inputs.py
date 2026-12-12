@@ -32,14 +32,17 @@ def starter_fields(kind: str, applicant: dict) -> list[dict]:
 
 def selected_resume_entries(applicant: dict, command) -> dict:
     selected = {}
-    for key, ids in (("projects", command.project_ids), ("workExperience", command.experience_ids)):
+    for key, ids, legacy_prefix in (
+        ("projects", command.project_ids, "imported-project-"),
+        ("workExperience", command.experience_ids, "imported-"),
+    ):
         if not ids:
             continue
         entries = applicant.get(key) or []
         indexed = {
-            entry.get("id") if isinstance(entry, dict) else f"imported-project-{index}": entry
+            entry.get("id") if isinstance(entry, dict) else f"{legacy_prefix}{index}": entry
             for index, entry in enumerate(entries)
-            if isinstance(entry, dict) or (key == "projects" and isinstance(entry, str))
+            if isinstance(entry, (dict, str))
         }
         if any(identifier not in indexed for identifier in ids):
             raise APIError(409, "A selected profile entry changed. Reopen the resume editor to refresh your choices.")
