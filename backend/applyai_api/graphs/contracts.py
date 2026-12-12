@@ -116,6 +116,8 @@ class Revision(Contract):
 
 
 class SubmittedAnswer(Contract):
+    model_config = ConfigDict(str_strip_whitespace=False)
+
     field_id: str = Field(min_length=1, max_length=400)
     question: str = Field(min_length=1, max_length=4_000)
     section: str = Field(default="", max_length=500)

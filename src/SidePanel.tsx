@@ -9,7 +9,7 @@ import { emptyPreferences, type Preferences } from './preferences';
 import { apiOrigin } from './api';
 import { completeJobContext, hostPermissionPattern, readApplicationJob, scanActivePage, scanFrame, type ApplicationScan } from './applicationPage';
 import { applicationFingerprint, clearWorkspace, loadWorkspace, prepareFill, saveWorkspace } from './applicationWorkspace';
-import { applicationDocument, applicationDocumentField, documentVersionForApplication, recordApplicationDocument, type ApplicationDocumentKind } from './resumeWorkspace';
+import { applicationDocument, applicationDocumentField, createResumeContext, documentVersionForApplication, recordApplicationDocument, type ApplicationDocumentKind } from './resumeWorkspace';
 import { applicationAnswers, submittedAnswers, trackApplication, trackedApplicationFor, type TrackedApplication } from './applicationHistory';
 import { matchQuestion } from './questions';
 import { beginDiagnosticRun, diagnostic, readDiagnosticLog } from './diagnostics';
@@ -637,7 +637,6 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
       if (!tab.hasSiteAccess && !await chrome.permissions.request({ origins: [tab.pattern] })) throw new Error(`Allow ApplyAI access to this job page to open the floating ${label}.`);
       const { url } = await chrome.tabs.get(tab.id);
       if (!url || !/^https?:/.test(url)) throw new Error(`Open a job page before opening the ${label}.`);
-      const { createResumeContext } = await import('./resumeWorkspace');
       const context = await createResumeContext(user.uid, tab.id, url, editor);
       await chrome.scripting.executeScript({ target: { tabId: tab.id, frameIds: [0] }, files: ['content.js'] });
       const response = await chrome.tabs.sendMessage(tab.id, { type: 'APPLYAI_OPEN_RESUME_EDITOR', contextId: context.id, editor }, { frameId: 0 });
