@@ -571,13 +571,12 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
         questions.push(...remaining.flat());
       }
       const details = { questions, resume_version: resumeVersion, cover_letter_version: letterVersion };
-      if (trackedApplication) await updateApplication(user.uid, trackedApplication.id, 'submitted', details);
-      else await saveApplication(user.uid, {
+      const saved = trackedApplication ? await updateApplication(user.uid, trackedApplication.id, 'submitted', details) : await saveApplication(user.uid, {
         company: historyTarget.company.trim() || new URL(historyTarget.url).hostname,
         role: historyTarget.role.trim() || 'Application',
         url: historyTarget.url, status: 'submitted', details,
       });
-      setApplications(await listApplications(user.uid));
+      setApplications((previous) => [saved, ...previous.filter((application) => application.id !== saved.id)]);
       setNotice(questions.length ? 'Application and answers saved.' : 'Application saved. Answers were unavailable after the form closed.');
       setFilled(false);
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not save this application.'); }

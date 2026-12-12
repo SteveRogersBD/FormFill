@@ -151,6 +151,7 @@ async function mountWorkflow(withAiQuestions = false, withStandingQuestions = fa
 
 describe('complete contact autofill integration', () => {
   it('records manual edits and both version names after the submitted form navigates away', async () => {
+    modelWork.save.mockImplementationOnce(async (_uid, input) => ({ ...input, id: 'saved' }));
     const { job, panel, navigate, session } = await mountWorkflow();
     await import('../background');
     const byLabel = (label: string) => [...panel.querySelectorAll('button')].find((button) => button.textContent === label)!;

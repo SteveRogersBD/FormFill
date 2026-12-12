@@ -29,6 +29,11 @@ export interface ApplicationRecord {
 }
 
 type ProfileRow = { data: Record<string, unknown>; updated_at: string | null };
+type ApplicationRow = Omit<ApplicationRecord, 'createdAt'> & { created_at: string };
+
+function applicationFromRow({ created_at, ...record }: ApplicationRow): ApplicationRecord {
+  return { ...record, createdAt: Date.parse(created_at) };
+}
 
 export async function uploadResumePdf(file: File, uid: string) {
   if (!file.size || file.size > 10 * 1024 * 1024 || !/\.pdf$/i.test(file.name)) throw new Error('Choose a nonempty PDF up to 10 MB.');
@@ -87,23 +92,22 @@ export async function savePreferences(preferences: Preferences, uid: string) {
 }
 
 export async function listApplications(uid: string): Promise<ApplicationRecord[]> {
-  type Row = Omit<ApplicationRecord, 'createdAt'> & { created_at: string };
   const records: ApplicationRecord[] = [];
   let offset: number | null = 0;
   while (offset !== null) {
-    const page: { applications: Row[]; next_offset: number | null } = await apiRequest(`applications?offset=${offset}`, 'GET', undefined, uid);
-    records.push(...page.applications.map(({ created_at, ...record }) => ({ ...record, createdAt: Date.parse(created_at) })));
+    const page: { applications: ApplicationRow[]; next_offset: number | null } = await apiRequest(`applications?offset=${offset}`, 'GET', undefined, uid);
+    records.push(...page.applications.map(applicationFromRow));
     offset = page.next_offset;
   }
   return records;
 }
 
 export async function saveApplication(uid: string, input: Omit<ApplicationRecord, 'id' | 'createdAt'>) {
-  await apiRequest('applications', 'POST', input, uid);
+  return applicationFromRow(await apiRequest<ApplicationRow>('applications', 'POST', input, uid));
 }
 
 export async function updateApplication(uid: string, id: string, status: ApplicationRecord['status'], details?: ApplicationDetails) {
-  await apiRequest(`applications/${encodeURIComponent(id)}`, 'PATCH', { status, details }, uid);
+  return applicationFromRow(await apiRequest<ApplicationRow>(`applications/${encodeURIComponent(id)}`, 'PATCH', { status, details }, uid));
 }
 
 export async function deleteApplication(uid: string, id: string) {
