@@ -89,7 +89,7 @@ export const resumeProfileSchema = z.object({
   targetRole: z.string().max(200).default(''),
   skills: z.array(z.string().max(200)).max(100).default([]),
   workExperience: z.preprocess(normalizeWorkExperience, z.array(workExperienceSchema).max(100).refine((entries) => new Set(entries.map((entry) => entry.id)).size === entries.length, 'Work experience entries must have unique IDs.').default([])),
-  projects: z.array(z.string().max(2000)).max(100).default([]),
+  projects: z.array(z.union([z.string().max(2000), projectSchema])).max(100).default([]),
   achievements: z.array(z.string().max(1000)).max(100).default([]),
   resumePath: z.string().max(1000).default(''),
   updatedAt: z.number().optional(),
@@ -98,8 +98,34 @@ export const resumeProfileSchema = z.object({
 export type ResumeProfile = z.infer<typeof resumeProfileSchema>;
 export type ProfileField = Exclude<keyof ResumeProfile, 'resumePath' | 'updatedAt'>;
 
+export function projectEntries(projects: ResumeProfile['projects']): Project[] {
+  return projects.flatMap((entry, index) => {
+    if (typeof entry !== 'string') return [entry];
+    const text = entry.trim();
+    if (!text) return [];
+    const [heading, ...lines] = text.split(/\r?\n/);
+    const name = heading.length <= 200 ? heading : `Imported project ${index + 1}`;
+    return [projectSchema.parse({
+      id: `imported-project-${index}`,
+      name,
+      description: heading.length <= 200 ? lines.join('\n') : text,
+    })];
+  });
+}
+
+export function formatProjects(projects: ResumeProfile['projects']): string[] {
+  return projects.map((entry) => typeof entry === 'string' ? entry : [
+    entry.name,
+    [entry.startDate, entry.endDate].filter(Boolean).join(' – '),
+    [entry.repoLink, entry.demoLink].filter(Boolean).join(' | '),
+    entry.description,
+  ].filter(Boolean).join('\n'));
+}
+
 export function profileFieldValue(profile: ResumeProfile, key: ProfileField): string | string[] {
-  return key === 'workExperience' ? formatWorkExperience(profile.workExperience) : profile[key];
+  if (key === 'workExperience') return formatWorkExperience(profile.workExperience);
+  if (key === 'projects') return formatProjects(profile.projects);
+  return profile[key];
 }
 
 export const PROFILE_FIELDS: { key: ProfileField; label: string; multiline?: boolean; list?: boolean }[] = [
