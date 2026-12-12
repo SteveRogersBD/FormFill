@@ -5,12 +5,14 @@ ApplyAI is a Chrome extension for reviewing resume details, tailoring documents,
 ## Run the extension
 
 1. Set up Supabase and the Flask API using the [backend instructions](backend/README.md).
-2. Copy `.env.example` to `.env.local` at the repository root and set `VITE_API_URL` to the API origin. For local Flask, use `http://127.0.0.1:5000`. For a Vercel deployment, use its HTTPS production URL.
-3. Set `VITE_DOCUMENT_SERVICE_URL` to the Docker document service origin if you want the DOCX editor and LaTeX preview. See the [Docker instructions](infra/onlyoffice/README.md).
-4. Run `npm ci` and `npm run build`. In Chrome, open `chrome://extensions`, enable Developer mode, and load the `dist` directory as an unpacked extension. Click **Reload** after rebuilding.
+2. Choose a build mode and copy its example file to the matching ignored env file:
+   - Local Flask API: copy `.env.example` to `.env.localdev`, then run `npm run build:local`.
+   - Production Vercel API: copy `.env.production.example` to `.env.production`, then run `npm run build:production` (or `npm run build`).
+3. Both examples point the document editor to `http://localhost:8080`. Change `VITE_DOCUMENT_SERVICE_URL` if your Docker document service uses another origin. See the [Docker instructions](infra/onlyoffice/README.md).
+4. Run `npm ci` before the first build. In Chrome, open `chrome://extensions`, enable Developer mode, and load the `dist` directory as an unpacked extension. Click **Reload** after each rebuild so Chrome uses that mode's API URL and permissions.
 5. Open ApplyAI and sign in with your Supabase email and password. If email confirmation is enabled, confirm the email and then return to ApplyAI to sign in.
 
-The extension build contains the service URLs. Keep OpenAI and Supabase secret keys in `backend/.env.local` or the Vercel project environment.
+The build mode sets both the API URL in the extension and the matching host permission and Content Security Policy. Old entries on Chrome's Errors page can remain after a rebuild; clear them before checking errors from the newly loaded build. Keep OpenAI and Supabase secret keys in `backend/.env.local` or the Vercel project environment.
 
 ## Use ApplyAI
 
