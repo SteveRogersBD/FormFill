@@ -44,6 +44,10 @@ function versionFromRow(row: VersionRow): ResumeVersion {
   }), id: row.id, revision: row.revision };
 }
 
+export async function loadResumeVersion(uid: string, id: string): Promise<ResumeVersion> {
+  return versionFromRow(await apiRequest<VersionRow>(`document-versions/${encodeURIComponent(id)}`, 'GET', undefined, uid));
+}
+
 export async function loadResumeLibrary(uid: string, kind: 'resume' | 'cover_letter' = 'resume'): Promise<ResumeLibrary> {
   const versions: ResumeVersion[] = [];
   let defaultId = '';
