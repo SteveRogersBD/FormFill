@@ -260,22 +260,24 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => Prom
       <section className="card applications-card" id="applications"><div className="section-heading"><div><p className="eyebrow">YOUR SEARCH</p><h2>Applications</h2></div><span className="field-count">{applications.length} saved</span></div>
         {loading ? <div className="skeleton">Loading applications…</div> : applications.length === 0 ? <p className="empty-state">When you confirm that you’ve applied, your application will show up here.</p> : <div className="application-list">
           {applications.map((application) => <article className="application-row" key={application.id}>
-            <div><strong>{application.role || 'Role not specified'}</strong><span>{application.company || application.url}</span><a href={application.url} target="_blank" rel="noreferrer">Open application ↗</a></div>
+            <div><strong>{application.role || 'Role not specified'}</strong><span>{application.company || 'Company not specified'}</span></div>
             <select aria-label={`Update status for ${application.role || application.company}`} value={application.status} onChange={(event) => changeStatus(application, event.target.value as ApplicationRecord['status'])}><option value="submitted">Submitted</option><option value="in_progress">In progress</option><option value="interview">Interview</option><option value="rejected">Rejected</option><option value="offer">Offer</option></select>
             <time>{application.createdAt ? new Date(application.createdAt).toLocaleDateString() : ''}</time>
             <button className="text-button delete-button" onClick={() => removeApplication(application)}>Delete</button>
-            {application.details && <details className="application-details">
-              <summary>View application details</summary>
+            <details className="application-details">
+              <summary>View saved answers</summary>
+              {application.details ? <>
               <dl>
-                {application.details.resume_version && <><dt>Resume</dt><dd>{application.details.resume_version.name}</dd></>}
-                {application.details.cover_letter_version && <><dt>Cover letter</dt><dd>{application.details.cover_letter_version.name}</dd></>}
+                <div><dt>Resume version</dt><dd>{application.details.resume_version?.name ?? 'No version recorded'}</dd></div>
+                <div><dt>Cover letter version</dt><dd>{application.details.cover_letter_version?.name ?? 'No version recorded'}</dd></div>
                 {application.details.questions.map(({ field_id, question, section, answer }) => <div key={field_id}>
                   <dt>{section && section !== question ? `${section} · ` : ''}{question}</dt>
                   <dd>{Array.isArray(answer) ? answer.join(', ') || 'Unanswered' : typeof answer === 'boolean' ? answer ? 'Checked' : 'Unchecked' : answer ?? 'Unanswered'}</dd>
                 </div>)}
               </dl>
               {!application.details.questions.length && <p className="muted">No answers were captured.</p>}
-            </details>}
+              </> : <p className="muted">No answers or document versions were saved for this record.</p>}
+            </details>
           </article>)}
         </div>}
       </section>
