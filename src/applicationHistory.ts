@@ -3,6 +3,8 @@ import type { ApplicationAnswer } from './data';
 import type { DetectedField } from './fields';
 
 export type TrackedApplication = Pick<ApplicationScan, 'url' | 'company' | 'role'> & { uid: string; tabId: number; frameIds?: number[] };
+export const applicationsAnchor = '#applications';
+export const applicationAnchor = (id: string) => `${applicationsAnchor}/${encodeURIComponent(id)}`;
 const trackingKey = (tabId: number) => `applyAiTrackedApplication:${tabId}`;
 const answersPrefix = ({ uid, tabId }: TrackedApplication) => `applyAiSubmittedAnswers:${uid}:${tabId}:`;
 
