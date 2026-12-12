@@ -17,6 +17,8 @@ interface Draft {
   name: string;
   selectedId: string;
   instruction: string;
+  projectIds: string[];
+  experienceIds: string[];
   job: Job;
 }
 
@@ -28,7 +30,7 @@ export function useLatexResumeEditor(uid: string) {
   const [context, setContext] = useState<ResumeEditorContext | null>(null);
   const [draft, setDraft] = useState<Draft>({
     uid, source: starter, template: starter, name: 'My resume', selectedId: '',
-    instruction: '', job: initialJob,
+    instruction: '', projectIds: [], experienceIds: [], job: initialJob,
   });
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState('');
@@ -60,6 +62,7 @@ export function useLatexResumeEditor(uid: string) {
       setDraft(restored?.uid === uid ? {
         uid, source: restored.source, template: restored.template, name: restored.name,
         selectedId: restored.selectedId, instruction: restored.instruction, job: restored.job,
+        projectIds: restored.projectIds ?? [], experienceIds: restored.experienceIds ?? [],
       } : {
         ...current.current,
         source: saved?.latexSource ?? starter,
@@ -130,6 +133,8 @@ export function useLatexResumeEditor(uid: string) {
         resumeFileId: sourcePath ? resumeFileId(sourcePath) : undefined,
         job,
         instruction: initial.instruction,
+        projectIds: initial.projectIds,
+        experienceIds: initial.experienceIds,
       }, aiConversation.current, uid);
       aiConversation.current = result;
       const { latex: source } = result.session.result;
@@ -226,7 +231,7 @@ export function useLatexResumeEditor(uid: string) {
   }, [context, contextId, loaded, storageKey]);
 
   return {
-    library, context, draft, loaded, error, notice, update, openVersion, importTemplate, action, save, makeDefault,
+    library, profile, context, draft, loaded, error, notice, update, openVersion, importTemplate, action, save, makeDefault,
     generate, generating, generated, useForApplication, close,
     loadGenerated: () => { update({ source: generated }); setGenerated(''); },
   };
