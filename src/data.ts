@@ -10,7 +10,7 @@ export interface ApplicationAnswer {
   answer: string | string[] | boolean | null;
 }
 
-interface VersionSummary { id: string; name: string }
+export interface VersionSummary { id?: string; name: string; pdf_file_id?: string }
 
 export interface ApplicationDetails {
   questions: ApplicationAnswer[];
@@ -67,13 +67,13 @@ export function resumeFileId(path: string): string {
   return path.split('/').pop() ?? '';
 }
 
-export async function getResumeUrl(path: string) {
-  const { download_url } = await apiRequest<{ download_url: string }>(`files/${encodeURIComponent(resumeFileId(path))}/download-url`);
+export async function getResumeUrl(path: string, uid?: string) {
+  const { download_url } = await apiRequest<{ download_url: string }>(`files/${encodeURIComponent(resumeFileId(path))}/download-url`, 'GET', undefined, uid);
   return download_url;
 }
 
-export async function getResumeAttachment(path: string) {
-  const response = await fetch(await getResumeUrl(path), { signal: AbortSignal.timeout(60_000) });
+export async function getResumeAttachment(path: string, uid?: string) {
+  const response = await fetch(await getResumeUrl(path, uid), { signal: AbortSignal.timeout(60_000) });
   if (!response.ok) throw new Error('Could not download your saved resume. Open your profile and check the saved PDF.');
   const bytes = new Uint8Array(await response.arrayBuffer());
   if (!bytes.length || bytes.length > 10 * 1024 * 1024) throw new Error('The saved resume is empty or exceeds 10 MB.');
