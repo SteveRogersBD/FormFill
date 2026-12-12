@@ -712,12 +712,18 @@ function fieldsForHistory(fields: DetectedField[], form?: HTMLFormElement) {
   });
 }
 
-function captureApplicationSubmission(fields: DetectedField[], form: HTMLFormElement) {
+async function captureApplicationSubmission(fields: DetectedField[], form: HTMLFormElement): Promise<boolean> {
   const questions = applicationAnswers(fieldsForHistory(fields, form));
-  if (questions.length) void chrome.runtime.sendMessage?.({ type: 'APPLYAI_CAPTURE_SUBMISSION', questions }).catch(() => undefined);
+  if (!questions.length) return false;
+  return await chrome.runtime.sendMessage({ type: 'APPLYAI_CAPTURE_SUBMISSION', questions }) === true;
 }
 
-function submitApplication(expected: DetectedField[]) {
+function isApplicationSubmitButton(button: HTMLButtonElement | HTMLInputElement) {
+  return button.type !== 'reset' && visibleControl(button) && !button.disabled && button.getAttribute('aria-disabled') !== 'true'
+    && /^(submit(?: (?:your )?application)?|send application|apply(?: now)?)$/i.test(cleanLabelText(button instanceof HTMLInputElement ? button.value : controlLabel(button)));
+}
+
+async function submitApplication(expected: DetectedField[]) {
   const current = scanFields();
   if (!expected.length || current.length !== expected.length || current.some((field) => {
     const previous = expected.find((item) => item.id === field.id);
@@ -731,11 +737,11 @@ function submitApplication(expected: DetectedField[]) {
   if (!form) throw new Error('Could not identify one application form. Submit directly on the job site.');
   if (!form.reportValidity() || form.querySelector('[aria-invalid="true"]')) throw new Error('The job site reports missing or invalid answers. Review the application before submitting.');
   const buttons = [...document.querySelectorAll<HTMLButtonElement | HTMLInputElement>('button, input[type="submit"]')].filter((button) =>
-    button.form === form && button.type !== 'reset' && visibleControl(button) && !button.disabled && button.getAttribute('aria-disabled') !== 'true'
-    && /^(submit(?: (?:your )?application)?|send application|apply(?: now)?)$/i.test(cleanLabelText(button instanceof HTMLInputElement ? button.value : controlLabel(button)))
+    button.form === form && isApplicationSubmitButton(button)
   );
   if (buttons.length !== 1) throw new Error('Could not identify one final submit button. Submit directly on the job site.');
-  captureApplicationSubmission(current, form);
+  // Wait for the snapshot before the site can close or replace the form.
+  if (!await captureApplicationSubmission(current, form).catch(() => false)) throw new Error('Could not capture the current answers. Keep the job form open and try again.');
   buttons[0].click();
   return { requested: true };
 }
@@ -840,7 +846,13 @@ const contentWorld = globalThis as typeof globalThis & { __applyAiPageListenerIn
 if (!contentWorld.__applyAiPageListenerInstalled) {
   contentWorld.__applyAiPageListenerInstalled = true;
   document.addEventListener('submit', (event) => {
-    if (event.target instanceof HTMLFormElement) captureApplicationSubmission(scanFields(), event.target);
+    if (event.target instanceof HTMLFormElement) void captureApplicationSubmission(scanFields(), event.target).catch(() => undefined);
+  }, true);
+  document.addEventListener('click', (event) => {
+    if (!event.isTrusted || !(event.target instanceof Element)) return;
+    const button = event.target.closest<HTMLButtonElement | HTMLInputElement>('button[type="button"], input[type="button"]');
+    // Some sites submit through a click handler without dispatching a form submit event.
+    if (button?.form && isApplicationSubmitButton(button)) void captureApplicationSubmission(scanFields(), button.form).catch(() => undefined);
   }, true);
   document.addEventListener('input', clearAnsweredMarker, true);
   document.addEventListener('change', clearAnsweredMarker, true);
@@ -908,8 +920,10 @@ if (!contentWorld.__applyAiPageListenerInstalled) {
       }
     }
     if (message?.type === 'APPLYAI_SUBMIT_APPLICATION') {
-      try { sendResponse(submitApplication(message.fields ?? [])); }
-      catch (reason) { sendResponse({ requested: false, error: reason instanceof Error ? reason.message : 'Could not submit this application.' }); }
+      void submitApplication(message.fields ?? []).then(sendResponse).catch((reason) => {
+        sendResponse({ requested: false, error: reason instanceof Error ? reason.message : 'Could not submit this application.' });
+      });
+      return true;
     }
     if (message?.type === 'APPLYAI_MARK_UNANSWERED') {
       const fields = markUnansweredFields(message.fields ?? []);

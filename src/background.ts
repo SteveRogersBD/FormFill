@@ -17,9 +17,10 @@ chrome.runtime.onMessage.addListener((message: { type?: string; questions?: Appl
   if (message.type !== 'APPLYAI_CAPTURE_SUBMISSION' || typeof tabId !== 'number' || !Array.isArray(message.questions)) return false;
   const frameId = sender.frameId ?? 0;
   void trackedApplicationFor(tabId).then(async (application) => {
-    if (!application || application.url !== (frameId === 0 ? sender.url : sender.tab?.url)) return;
+    if (!application || application.url !== (frameId === 0 ? sender.url : sender.tab?.url)) return false;
     const questions = message.questions!.map((question) => ({ ...question, field_id: `frame-${frameId}-${question.field_id}` }));
     await captureSubmittedAnswers(application, frameId, questions);
-  }).then(() => respond(true), () => respond(false));
+    return true;
+  }).then(respond, () => respond(false));
   return true;
 });
