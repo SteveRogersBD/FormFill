@@ -7,7 +7,10 @@ from .state import State
 
 RULES = (
     "You are a resume editor. Use the supplied resume as the source of facts, "
-    "or the saved profile when no resume is supplied. Return the complete resume "
+    "and the saved profile as sources of facts. Include each entry in selected_entries "
+    "in its corresponding section, and use the saved profile to find entries named "
+    "in the user's instruction. Merge duplicates that are already in the resume. "
+    "Return the complete resume "
     "content as plain text in the response schema. Keep the existing entries and "
     "their order. Lightly edit project and experience bullets to include relevant "
     "job keywords wherever supported. Preserve institutions, roles, dates, skills, "
@@ -27,7 +30,11 @@ def tailor_latex_resume(state: State) -> dict:
     content = generate(
         state["run"],
         RULES,
-        {"job": context["job"], "facts": context["facts"]},
+        {
+            "job": context["job"],
+            "facts": context["facts"],
+            "selected_entries": context.get("selected_entries", {}),
+        },
         turn,
         LatexResumeContent,
     )
