@@ -22,6 +22,23 @@ export const workExperienceSchema = z.object({
 
 export type WorkExperience = z.infer<typeof workExperienceSchema>;
 
+const projectLink = z.union([z.literal(''), z.url({ protocol: /^https?$/ }).max(500)]).default('');
+
+export const projectSchema = z.object({
+  id: z.string().min(1).max(100),
+  name: z.string().trim().min(1, 'Enter a project name.').max(200),
+  repoLink: projectLink,
+  demoLink: projectLink,
+  startDate: experienceMonth,
+  endDate: experienceMonth,
+  description: z.string().max(4000).default(''),
+}).strict().refine(
+  ({ startDate, endDate }) => !startDate || !endDate || endDate >= startDate,
+  { path: ['endDate'], message: 'End date must be on or after the start date.' },
+);
+
+export type Project = z.infer<typeof projectSchema>;
+
 export function normalizeWorkExperience(value: unknown): unknown {
   if (!Array.isArray(value) || !value.every((item) => typeof item === 'string')) return value;
   const entries: WorkExperience[] = [];
