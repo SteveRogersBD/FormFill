@@ -27,7 +27,8 @@ export function SavedResumePreview({ uid, resume, savedAt }: SavedResumePreviewP
         }
         path = version.pdfPath;
       }
-      if (!path || cancelled) return;
+      if (!path) throw new Error('This application has no saved PDF.');
+      if (cancelled) return;
       const attachment = await getResumeAttachment(path, uid);
       if (cancelled) return;
       const bytes = base64ToBytes(attachment.data);
