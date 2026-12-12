@@ -3,11 +3,11 @@ import { continueWorkflow, startWorkflow, workflowJob, type WorkflowJob, type Wo
 export type LatexConversation = { context: string; session: WorkflowSession<{ latex: string }> };
 
 export async function generateLatexResume(input: {
-  job: WorkflowJob; instruction: string; resumeFileId?: string;
+  job: WorkflowJob; instruction: string; resumeTex: string; resumeFileId?: string;
   projectIds?: string[]; experienceIds?: string[];
 }, conversation?: LatexConversation, uid?: string): Promise<LatexConversation> {
   const body = {
-    job: workflowJob(input.job), resume_file_id: input.resumeFileId,
+    job: workflowJob(input.job), resume_tex: input.resumeTex, resume_file_id: input.resumeFileId,
     project_ids: input.projectIds?.length ? [...input.projectIds].sort() : undefined,
     experience_ids: input.experienceIds?.length ? [...input.experienceIds].sort() : undefined,
   };
