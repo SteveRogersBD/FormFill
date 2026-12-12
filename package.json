@@ -8,8 +8,9 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "npm run build:production",
     "build:local": "tsc -b && vite build --mode localdev",
+    "build:production": "tsc -b && vite build --mode production",
     "typecheck": "tsc -b --pretty",
     "preview": "vite preview",
     "test": "vitest run"
