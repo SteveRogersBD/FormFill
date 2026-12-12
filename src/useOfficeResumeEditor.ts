@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { loadProfile } from './data';
 import { emptyProfile } from './profile';
 import { starterCoverLetterDocument } from './coverLetter';
-import { loadResumeLibrary, loadResumeDocument, setDefaultResume, type ResumeLibrary, type ResumeVersion } from './resumeVersions';
-import { loadResumeContext, attachApplicationResume, type ResumeEditorContext } from './resumeWorkspace';
+import { loadResumeLibrary, loadResumeDocument, loadResumeVersion, setDefaultResume, type ResumeLibrary, type ResumeVersion } from './resumeVersions';
+import { loadResumeContext, useApplicationDocument, type ResumeEditorContext } from './resumeWorkspace';
 import { documentFromProfile, documentFromText, type ResumeTextEdit } from './resumeDocument';
 import { tailorOfficeResume, type WordConversation } from './resumeTailoring';
 import { officeRequest, officeSession, type OfficeDocumentKind, type OfficeSession, type OfficeSnapshot } from './officeApi';
@@ -232,18 +232,23 @@ export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'r
       await snapshot(); setSession(await officeSession(`sessions/${session.id}/undo`, {})); setContentDirty(true); setChanges(0); setNotice('The previous document was restored.');
     });
   };
+  const saveVersion = async (source: OfficeSnapshot, replace = false) => {
+    if (!session) throw new Error(`Open a ${documentLabel} first.`);
+    const savedJob = isLetter && (replace || !context) ? selected?.job : undefined;
+    const sourceJob = savedJob ?? job;
+    const jobUrl = savedJob?.url ?? context?.url;
+    const saved = await officeRequest(`sessions/${session.id}/save`, { name, ...(replace && selected ? { replaceId: selected.id, expectedUpdatedAt: selected.updatedAt } : {}), ...(jobUrl ? { job: { company: sourceJob.company, role: sourceJob.role, url: jobUrl } } : {}) }) as { id: string };
+    setSelectedId(saved.id); setBaselineRevision(source.revision); setBaselineName(name); setContentDirty(false);
+    diagnostic('office_version_saved', { kind, replaced: replace });
+    return saved.id;
+  };
+
   const save = async (replace = false) => {
     if (replace && (!selected || !await confirmChange(`Replace “${selected.name}”? Save a new version to keep both.`))) return;
     await run(`Saving ${documentLabel} version…`, async () => {
-      if (!session) return;
-      const source = await snapshot();
-      const savedJob = isLetter && (replace || !context) ? selected?.job : undefined;
-      const sourceJob = savedJob ?? job;
-      const jobUrl = savedJob?.url ?? context?.url;
-      const saved = await officeRequest(`sessions/${session.id}/save`, { name, ...(replace && selected ? { replaceId: selected.id, expectedUpdatedAt: selected.updatedAt } : {}), ...(jobUrl ? { job: { company: sourceJob.company, role: sourceJob.role, url: jobUrl } } : {}) }) as { id: string };
-      await refreshLibrary(); setSelectedId(saved.id); setBaselineRevision(source.revision); setBaselineName(name); setContentDirty(false);
+      await saveVersion(await snapshot(), replace);
+      await refreshLibrary();
       setNotice(isLetter ? 'Cover letter saved as DOCX and PDF.' : 'DOCX and matching PDF saved. Your dashboard profile is unchanged.');
-      diagnostic('office_version_saved', { kind, replaced: replace });
     });
   };
   const makeDefault = () => run('Updating default…', async () => { if (!selected) return; await setDefaultResume(uid, selected.id); setLibrary((value) => ({ ...value, defaultId: selected.id })); setNotice(`“${selected.name}” is now the default saved resume.`); });
@@ -261,14 +266,14 @@ export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'r
     const link = document.createElement('a'); link.href = url; link.download = resumePdfName(name).replace(/\.pdf$/, `.${format}`); link.click(); setTimeout(() => URL.revokeObjectURL(url), 30000);
   });
   const preview = () => run('Preparing print preview…', async () => setPdf({ bytes: await exportFile('pdf'), name: resumePdfName(name) }));
-  const useForApplication = () => run('Attaching resume…', async () => {
+  const useForApplication = () => run(`Saving ${documentLabel} for this application…`, async () => {
     if (!context) return;
-    const bytes = await exportFile('pdf'); const attachment = { name: resumePdfName(name), data: bytesToBase64(bytes) };
-    if (!await attachApplicationResume(context, attachment)) {
-      setNotice('PDF selected for this application. Press Autofill when a resume field is available, or download it for manual upload.');
-      return;
-    }
-    setNotice('PDF attached. Save a named version separately to keep this draft in your library.'); diagnostic('office_resume_attached', { bytes: bytes.length });
+    const source = await snapshot();
+    const existing = selected?.docxPath && selected.name === name.trim() && source.revision === baselineRevision ? selected : undefined;
+    const version = existing ?? await loadResumeVersion(uid, await saveVersion(source));
+    if (!existing) setLibrary((current) => ({ ...current, versions: [version, ...current.versions] }));
+    const attached = await useApplicationDocument(context, isLetter ? 'cover_letter' : 'resume', version);
+    setNotice(attached ? `“${version.name}” saved and attached.` : `“${version.name}” saved and selected. Use Autofill when the upload field is available, or download the PDF to attach it yourself.`);
   });
   return { library, libraryError, refreshLibrary, session, generation, selectedId, selected, name, job, context, instruction, allowCloud, proposal, loaded, ready, busy, error, notice, dirty, pdf, confirmation, editorRef, setName, setInstruction, setAllowCloud, setReady, setError, setProposal, resolveConfirmation, chooseVersion, importFile, autoEdit, editLetterWithAi, generatingLetter, acceptProposal, undoAi, save, makeDefault, retryEditor, download, preview, closePreview: () => setPdf(null), useForApplication, close, changed: () => { setContentDirty(true); setChanges((count) => count + 1); setNotice(''); } };
 }

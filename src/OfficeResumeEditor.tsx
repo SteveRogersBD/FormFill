@@ -45,7 +45,7 @@ export function OfficeResumeEditor({ uid, kind = 'resume' }: { uid: string; kind
       <button className="button secondary" disabled={locked || !editor.ready} onClick={() => void editor.download('pdf')}>Download PDF</button>
       <button className="button secondary" disabled={locked || !editor.ready || !editor.name.trim()} onClick={() => void editor.save()}>Save new version</button>
       {editor.selected && <button className="button quiet" disabled={locked || !editor.ready || !editor.name.trim()} onClick={() => void editor.save(true)}>Replace selected version</button>}
-      {!isLetter && editor.context && <button className="button primary" disabled={locked || !editor.ready} onClick={() => void editor.useForApplication()}>Use for this application</button>}
+      {editor.context && <button className="button primary" disabled={locked || !editor.ready || !editor.name.trim()} onClick={() => void editor.useForApplication()}>Use for this application</button>}
     </div></footer>}
   </main>;
 }
