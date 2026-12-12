@@ -52,6 +52,7 @@ def selected_resume_entries(applicant: dict, command) -> dict:
 
 def draft_context(kind: str, command, *, format: str) -> dict:
     applicant = profile()
+    resume_tex = command.resume_tex if kind == "resume" and format == "latex" else ""
     paragraphs = [item.model_dump() for item in command.paragraphs]
     file_revision = None
     word_snapshot = bool(paragraphs and format == "docx")
@@ -83,7 +84,7 @@ def draft_context(kind: str, command, *, format: str) -> dict:
     revision = (
         command.draft_revision
         or file_revision
-        or sha256(repr(paragraphs).encode()).hexdigest()
+        or sha256((resume_tex or repr(paragraphs)).encode()).hexdigest()
     )
     context = {
         "workflow": kind,
@@ -117,7 +118,9 @@ def draft_context(kind: str, command, *, format: str) -> dict:
         )
     if format == "latex":
         context["structured_resume"] = True
-        if source_id:
+        if resume_tex:
+            context["resume_tex"] = resume_tex
+        elif source_id:
             context["facts"] = {
                 key: context["facts"][key]
                 for key in ("uploadedResume", "projects", "workExperience")
