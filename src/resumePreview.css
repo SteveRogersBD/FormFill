@@ -1,0 +1,4 @@
+.resume-preview { min-height: 380px; padding: 16px; border-radius: 10px; background: #e3e8e6; }
+.resume-preview > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; font-size: .8rem; }
+.resume-preview-pages { display: grid; gap: 14px; }
+.resume-preview canvas { display: block; width: 100%; height: auto; box-shadow: 0 2px 12px #16211c1a; background: white; }

@@ -36,11 +36,7 @@
 .resume-paper a { color: inherit; text-decoration: underline; }
 .resume-paper hr { border: 0; border-top: 1px solid #69756d; margin: 12px 0; }
 .resume-paper h1:has(> br:only-child)::before { content: 'Your name'; color: #a5aaa7; pointer-events: none; float: left; height: 0; }
-.resume-preview { min-height: 380px; padding: 16px; border-radius: 10px; background: #e3e8e6; }
-.resume-preview > header, .resume-pdf-dialog > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
-.resume-preview > header { font-size: .8rem; }
-.resume-preview-pages { display: grid; gap: 14px; }
-.resume-preview canvas { display: block; width: 100%; height: auto; box-shadow: 0 2px 12px #16211c1a; background: white; }
+.resume-pdf-dialog > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .resume-pdf-dialog { width: min(96vw, 900px); max-height: 92vh; padding: 20px; border: 1px solid #bfcdc3; border-radius: 14px; overflow-y: auto; }
 .resume-pdf-dialog::backdrop { background: #14261e80; }
 .resume-confirm-dialog { width: min(92vw, 460px); border: 1px solid #bfcdc3; border-radius: 14px; padding: 24px; color: #233c2e; }

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { pdfjs } from './resumeParser';
+import './resumePreview.css';
 
 export function ResumePreview({ bytes }: { bytes: Uint8Array | null }) {
   const container = useRef<HTMLDivElement>(null);
