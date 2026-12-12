@@ -8,3 +8,18 @@ chrome.action.onClicked.addListener((tab) => {
     chrome.sidePanel.open({ tabId: tab.id }),
   ]).catch(() => undefined);
 });
+import { captureSubmittedAnswers, trackedApplicationFor } from './applicationHistory';
+import type { ApplicationAnswer } from './data';
+
+
+chrome.runtime.onMessage.addListener((message: { type?: string; questions?: ApplicationAnswer[] }, sender, respond) => {
+  const tabId = sender.tab?.id;
+  if (message.type !== 'APPLYAI_CAPTURE_SUBMISSION' || typeof tabId !== 'number' || !Array.isArray(message.questions)) return false;
+  const frameId = sender.frameId ?? 0;
+  void trackedApplicationFor(tabId).then(async (application) => {
+    if (!application || application.url !== (frameId === 0 ? sender.url : sender.tab?.url)) return;
+    const questions = message.questions!.map((question) => ({ ...question, field_id: `frame-${frameId}-${question.field_id}` }));
+    await captureSubmittedAnswers(application, frameId, questions);
+  }).then(() => respond(true), () => respond(false));
+  return true;
+});

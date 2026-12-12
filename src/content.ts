@@ -714,7 +714,7 @@ function fieldsForHistory(fields: DetectedField[], form?: HTMLFormElement) {
 
 function captureApplicationSubmission(fields: DetectedField[], form: HTMLFormElement) {
   const questions = applicationAnswers(fieldsForHistory(fields, form));
-  if (questions.length) void chrome.runtime.sendMessage({ type: 'APPLYAI_CAPTURE_SUBMISSION', questions }).catch(() => undefined);
+  if (questions.length) void chrome.runtime.sendMessage?.({ type: 'APPLYAI_CAPTURE_SUBMISSION', questions }).catch(() => undefined);
 }
 
 function submitApplication(expected: DetectedField[]) {
@@ -839,6 +839,9 @@ function clearAnsweredMarker(event: Event) {
 const contentWorld = globalThis as typeof globalThis & { __applyAiPageListenerInstalled?: boolean };
 if (!contentWorld.__applyAiPageListenerInstalled) {
   contentWorld.__applyAiPageListenerInstalled = true;
+  document.addEventListener('submit', (event) => {
+    if (event.target instanceof HTMLFormElement) captureApplicationSubmission(scanFields(), event.target);
+  }, true);
   document.addEventListener('input', clearAnsweredMarker, true);
   document.addEventListener('change', clearAnsweredMarker, true);
   document.addEventListener('click', clearAnsweredMarker);
@@ -849,6 +852,10 @@ if (!contentWorld.__applyAiPageListenerInstalled) {
     }
     if (message?.type === 'APPLYAI_READ_JOB_PAGE') {
       sendResponse(readJobPage());
+      return false;
+    }
+    if (message?.type === 'APPLYAI_READ_APPLICATION_ANSWERS') {
+      sendResponse(applicationAnswers(fieldsForHistory(scanFields()), message.frameId));
       return false;
     }
     if (message?.type === 'APPLYAI_SCAN_FIELDS') {
