@@ -8,9 +8,9 @@ import { Dashboard } from '../Dashboard';
 import { CUSTOM_PREFERENCE_OPTION, emptyPreferences, preferencesSchema } from '../preferences';
 import { emptyProfile, resumeProfileSchema, workExperienceSchema } from '../profile';
 
-const mocks = vi.hoisted(() => ({ save: vi.fn(), loadProfile: vi.fn(), loadPreferences: vi.fn(), saveProfile: vi.fn(), saveResume: vi.fn(), parse: vi.fn(), extract: vi.fn() }));
+const mocks = vi.hoisted(() => ({ save: vi.fn(), loadProfile: vi.fn(), loadPreferences: vi.fn(), saveProfile: vi.fn(), saveResume: vi.fn(), parse: vi.fn(), extract: vi.fn(), applications: vi.fn() }));
 vi.mock('../data', () => ({
-  loadProfile: mocks.loadProfile, listApplications: async () => [],
+  loadProfile: mocks.loadProfile, listApplications: mocks.applications,
   loadPreferences: mocks.loadPreferences,
   savePreferences: mocks.save, saveProfile: mocks.saveProfile, saveResume: mocks.saveResume,
   deleteApplication: vi.fn(), getResumeUrl: vi.fn(), updateApplication: vi.fn(),
@@ -20,6 +20,7 @@ vi.mock('../ai', () => ({ extractResumeWithAI: mocks.extract }));
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.applications.mockResolvedValue([]);
   mocks.loadProfile.mockResolvedValue(emptyProfile());
   mocks.loadPreferences.mockResolvedValue(preferencesSchema.parse({ requiresSponsorship: 'no', sponsorshipFuture: 'yes' }));
   mocks.saveProfile.mockImplementation(async (profile) => ({ ...profile, updatedAt: 1 }));
@@ -33,6 +34,29 @@ async function renderDashboard() {
   await act(async () => { root.render(<Dashboard user={{ uid: 'test-user' } as User} onLogout={async () => {}} />); });
   return { host, root };
 }
+
+it('shows saved answers and document names alongside older applications', async () => {
+  const older = { id: 'old', company: 'Older company', role: 'Engineer', status: 'submitted', url: 'https://jobs.example.com/older' };
+  mocks.applications.mockResolvedValue([older, {
+    ...older, id: 'new', url: 'https://jobs.example.com/new',
+    details: {
+      questions: [{ field_id: 'field', question: 'Why this role?', answer: 'I want to build better tools.' }],
+      resume_version: { id: 'resume', name: 'Platform resume' },
+      cover_letter_version: { id: 'letter', name: 'Platform cover letter' },
+    },
+  }]);
+  const { host, root } = await renderDashboard();
+  try {
+    expect(host.querySelectorAll('.application-row')).toHaveLength(2);
+    const details = host.querySelectorAll<HTMLDetailsElement>('details.application-details');
+    expect(details).toHaveLength(1);
+    details[0].open = true;
+    expect(details[0].textContent).toContain('Why this role?');
+    expect(details[0].textContent).toContain('I want to build better tools.');
+    expect(details[0].textContent).toContain('Platform resume');
+    expect(details[0].textContent).toContain('Platform cover letter');
+  } finally { await act(async () => root.unmount()); host.remove(); }
+});
 
 describe('dashboard profile editors', () => {
   it('keeps project titles and multiple description lines together when editing and saving', async () => {
