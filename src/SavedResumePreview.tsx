@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { base64ToBytes } from './binary';
 import { getResumeAttachment, type VersionSummary } from './data';
+import { loadResumeVersion } from './resumeVersions';
 
 const ResumePreview = lazy(() => import('./ResumePreview').then(({ ResumePreview }) => ({ default: ResumePreview })));
 
@@ -20,7 +21,6 @@ export function SavedResumePreview({ uid, resume, savedAt }: SavedResumePreviewP
     async function load() {
       let path = resume.pdf_file_id;
       if (!path && resume.id) {
-        const { loadResumeVersion } = await import('./resumeVersions');
         const version = await loadResumeVersion(uid, resume.id);
         if (savedAt && version.updatedAt > savedAt && (version.revision ?? 1) > 1) {
           throw new Error('The saved resume version has changed.');
