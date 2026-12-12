@@ -15,6 +15,15 @@
 .resume-ai-card > .form-field, .resume-ai-card .field-grid, .resume-ai-card > details { margin-top: 14px; }
 .resume-ai-card .cloud-consent { margin: 12px 0; }
 .resume-ai-card > .field-hint { margin: 8px 0; }
+.resume-entry-controls { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.resume-entry-picker { position: relative; }
+.resume-entry-picker > summary { display: flex; }
+.resume-entry-picker > summary::marker { content: ''; }
+.resume-entry-picker > summary::after { content: '▾'; margin-left: 8px; }
+.resume-entry-options { position: absolute; right: 0; z-index: 6; display: grid; gap: 8px; width: min(260px, 65vw); max-height: 230px; overflow-y: auto; margin-top: 6px; padding: 12px; background: white; border: 1px solid #dde6e1; border-radius: 10px; box-shadow: 0 8px 22px #16211c1a; }
+.resume-entry-options label { display: flex; align-items: flex-start; gap: 8px; font-size: .8rem; overflow-wrap: anywhere; }
+.resume-entry-options input { margin: 2px 0 0; accent-color: #28764e; }
+.resume-entry-options p { margin: 0; font-size: .8rem; }
 .resume-studio summary { cursor: pointer; font-weight: 700; line-height: 1.5; }
 .resume-document-caption { display: flex; justify-content: space-between; gap: 12px; margin: 14px 0; font-size: .8rem; color: #536d5c; }
 .resume-word-editor { border: 1px solid #ccd7d0; border-radius: 12px; background: #e5eae7; }
