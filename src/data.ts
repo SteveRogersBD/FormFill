@@ -1,5 +1,5 @@
 import { apiRequest } from './auth';
-import { resumeProfileSchema, type ResumeProfile } from './profile';
+import { resumeProfileSchema, type Project, type ResumeProfile } from './profile';
 import { preferencesSchema, type Preferences } from './preferences';
 import { bytesToBase64 } from './binary';
 
@@ -55,6 +55,12 @@ export async function saveProfile(profile: ResumeProfile, uid: string) {
   const saved = resumeProfileSchema.parse({ ...profile, updatedAt: Date.now() });
   await apiRequest('users/me', 'PATCH', saved, uid);
   return saved;
+}
+
+export async function saveProjects(projects: Project[], uid: string) {
+  const changes = { projects, updatedAt: Date.now() };
+  await apiRequest('users/me', 'PATCH', changes, uid);
+  return changes;
 }
 
 export async function loadProfile(uid: string): Promise<ResumeProfile | null> {
