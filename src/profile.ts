@@ -151,7 +151,6 @@ export const PROFILE_FIELDS: { key: ProfileField; label: string; multiline?: boo
   { key: 'targetRole', label: 'Role you’re looking for' },
   { key: 'skills', label: 'Skills', list: true, multiline: true },
   { key: 'workExperience', label: 'Work experience', list: true, multiline: true },
-  { key: 'projects', label: 'Projects', list: true, multiline: true },
   { key: 'achievements', label: 'Achievements', list: true, multiline: true },
 ];
 
@@ -159,7 +158,8 @@ export const PROFILE_SECTIONS = [
   { id: 'personal', title: 'Personal', fields: ['fullName', 'preferredName', 'email', 'phone', 'streetAddress', 'city', 'state', 'postalCode', 'country', 'linkedin', 'github', 'portfolio', 'targetRole', 'currentTitle', 'currentCompany'] },
   { id: 'education', title: 'Education', fields: ['university', 'degree', 'major', 'graduationDate', 'gpa'] },
   { id: 'experience', title: 'Work Experience', fields: ['workExperience'] },
-  { id: 'skills', title: 'Skills', fields: ['skills', 'projects', 'achievements'] },
+  { id: 'skills', title: 'Skills', fields: ['skills', 'achievements'] },
+  { id: 'projects', title: 'Projects', fields: [] },
   { id: 'employment', title: 'Equal Employment', fields: [] },
 ] satisfies { id: string; title: string; fields: ProfileField[] }[];
 
