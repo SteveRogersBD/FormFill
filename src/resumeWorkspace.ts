@@ -30,8 +30,9 @@ async function documentChoice(target: ApplicationTarget, kind: ApplicationDocume
   return choice?.url === target.url ? choice : undefined;
 }
 
-export async function documentVersionForApplication(target: ApplicationTarget, kind: ApplicationDocumentKind): Promise<string | undefined> {
-  return (await documentChoice(target, kind))?.version.id;
+export async function documentVersionForApplication(target: ApplicationTarget, kind: ApplicationDocumentKind): Promise<Pick<ApplicationDocumentVersion, 'id' | 'name'> | undefined> {
+  const version = (await documentChoice(target, kind))?.version;
+  return version && { id: version.id, name: version.name };
 }
 
 export async function recordApplicationDocument(target: ApplicationTarget, kind: ApplicationDocumentKind, version: ApplicationDocumentVersion, selected = false): Promise<void> {

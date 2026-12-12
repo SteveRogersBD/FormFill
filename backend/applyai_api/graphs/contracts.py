@@ -122,10 +122,15 @@ class SubmittedAnswer(Contract):
     answer: AnswerText | list[AnswerText] | bool | None
 
 
+class SubmittedDocumentVersion(Contract):
+    id: UUID
+    name: ShortText = Field(min_length=1, max_length=120)
+
+
 class ApplicationDetails(Contract):
     questions: list[SubmittedAnswer] = Field(max_length=200)
-    resume_version_id: UUID | None = None
-    cover_letter_version_id: UUID | None = None
+    resume_version: SubmittedDocumentVersion | None = None
+    cover_letter_version: SubmittedDocumentVersion | None = None
 
 
 class ApplicationStatus(Contract):

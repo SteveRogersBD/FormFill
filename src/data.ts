@@ -18,12 +18,6 @@ export interface ApplicationDetails {
   cover_letter_version?: VersionSummary;
 }
 
-export interface ApplicationSubmission {
-  questions: ApplicationAnswer[];
-  resume_version_id?: string;
-  cover_letter_version_id?: string;
-}
-
 export interface ApplicationRecord {
   id: string;
   company: string;
@@ -104,11 +98,11 @@ export async function listApplications(uid: string): Promise<ApplicationRecord[]
   return records;
 }
 
-export async function saveApplication(uid: string, input: Omit<ApplicationRecord, 'id' | 'createdAt' | 'details'> & { details?: ApplicationSubmission }) {
+export async function saveApplication(uid: string, input: Omit<ApplicationRecord, 'id' | 'createdAt'>) {
   await apiRequest('applications', 'POST', input, uid);
 }
 
-export async function updateApplication(uid: string, id: string, status: ApplicationRecord['status'], details?: ApplicationSubmission) {
+export async function updateApplication(uid: string, id: string, status: ApplicationRecord['status'], details?: ApplicationDetails) {
   await apiRequest(`applications/${encodeURIComponent(id)}`, 'PATCH', { status, details }, uid);
 }
 

@@ -566,7 +566,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
         }
         if (!questions.length && matchingScan) questions = applicationAnswers(matchingScan.fields);
       }
-      const details = { questions, resume_version_id: resumeVersion, cover_letter_version_id: letterVersion };
+      const details = { questions, resume_version: resumeVersion, cover_letter_version: letterVersion };
       if (trackedApplication) await updateApplication(user.uid, trackedApplication.id, 'submitted', details);
       else await saveApplication(user.uid, {
         company: historyTarget.company.trim() || new URL(historyTarget.url).hostname,

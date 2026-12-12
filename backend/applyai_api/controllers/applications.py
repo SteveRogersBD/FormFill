@@ -233,13 +233,13 @@ def history():
 def history_details(details: ApplicationDetails) -> dict:
     snapshot = {"questions": [item.model_dump() for item in details.questions]}
     for key in ("resume", "cover_letter"):
-        identifier = getattr(details, f"{key}_version_id")
-        if identifier is None:
+        selected = getattr(details, f"{key}_version")
+        if selected is None:
             continue
-        version = documents.get_version(g.access_token, str(identifier))
+        version = documents.get_version(g.access_token, str(selected.id))
         if version is None or version["kind"] != key:
             raise APIError(400, "A selected document version is no longer available.")
-        snapshot[f"{key}_version"] = {"id": version["id"], "name": version["name"]}
+        snapshot[f"{key}_version"] = selected.model_dump(mode="json")
     return snapshot
 
 
