@@ -10,7 +10,7 @@ import { apiOrigin } from './api';
 import { completeJobContext, hostPermissionPattern, readApplicationJob, scanActivePage, scanFrame, type ApplicationScan } from './applicationPage';
 import { applicationFingerprint, clearWorkspace, loadWorkspace, prepareFill, saveWorkspace } from './applicationWorkspace';
 import { applicationDocument, applicationDocumentField, createResumeContext, documentVersionForApplication, recordApplicationDocument, type ApplicationDocumentKind } from './resumeWorkspace';
-import { applicationAnswers, submittedAnswers, trackApplication, trackedApplicationFor, type TrackedApplication } from './applicationHistory';
+import { captureSubmittedAnswers, submittedAnswers, trackApplication, trackedApplicationFor, type TrackedApplication } from './applicationHistory';
 import { matchQuestion } from './questions';
 import { beginDiagnosticRun, diagnostic, readDiagnosticLog } from './diagnostics';
 import { JobChat, type JobChatContext } from './JobChat';
@@ -545,7 +545,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     ? { uid: user.uid, tabId: matchingScan.tabId, url: matchingScan.url, company: company || matchingScan.company, role: role || matchingScan.role || matchingScan.title }
     : tracking;
   const trackedApplication = historyTarget ? applications.find((application) => application.url === historyTarget.url) : undefined;
-  const savedSubmission = trackedApplication?.status === 'submitted' && Boolean(trackedApplication.details);
+  const savedSubmission = trackedApplication?.status === 'submitted' && Boolean(trackedApplication.details?.questions.length);
 
   const confirmSubmitted = async () => {
     if (!historyTarget || busy || savedSubmission) return;
@@ -566,10 +566,13 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
           const live = tab?.url === historyTarget.url
             ? await (chrome.tabs.sendMessage(historyTarget.tabId, { type: 'APPLYAI_READ_APPLICATION_ANSWERS', frameId }, { frameId }) as Promise<ApplicationAnswer[]>).catch(() => undefined)
             : undefined;
-          return Array.isArray(live) && live.length ? live : applicationAnswers(fields.filter((field) => (field.frameId ?? 0) === frameId));
+          if (!Array.isArray(live) || !live.length) return [];
+          await captureSubmittedAnswers(historyTarget, frameId, live);
+          return live;
         }));
         questions.push(...remaining.flat());
       }
+      if (!questions.length) throw new Error('No answers could be read from the job form. If it is still open, return to that tab and try saving again.');
       const details = { questions, resume_version: resumeVersion, cover_letter_version: letterVersion };
       const saved = trackedApplication ? await updateApplication(user.uid, trackedApplication.id, 'submitted', details) : await saveApplication(user.uid, {
         company: historyTarget.company.trim() || new URL(historyTarget.url).hostname,
@@ -577,7 +580,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
         url: historyTarget.url, status: 'submitted', details,
       });
       setApplications((previous) => [saved, ...previous.filter((application) => application.id !== saved.id)]);
-      setNotice(questions.length ? 'Application and answers saved.' : 'Application saved. Answers were unavailable after the form closed.');
+      setNotice('Answers and any selected document versions saved. Open Applications in your dashboard to review them.');
       setFilled(false);
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not save this application.'); }
     finally { setBusy(false); }
