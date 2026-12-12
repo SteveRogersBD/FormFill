@@ -49,12 +49,15 @@ it('shows saved answers and document names alongside older applications', async 
   try {
     expect(host.querySelectorAll('.application-row')).toHaveLength(2);
     const details = host.querySelectorAll<HTMLDetailsElement>('details.application-details');
-    expect(details).toHaveLength(1);
-    details[0].open = true;
-    expect(details[0].textContent).toContain('Why this role?');
-    expect(details[0].textContent).toContain('I want to build better tools.');
-    expect(details[0].textContent).toContain('Platform resume');
-    expect(details[0].textContent).toContain('Platform cover letter');
+    expect(details).toHaveLength(2);
+    expect(details[0].textContent).toContain('No answers or document versions were saved for this record.');
+    expect(host.querySelector('.application-row a')).toBeNull();
+    details[1].querySelector('summary')!.click();
+    expect(details[1].open).toBe(true);
+    expect(details[1].textContent).toContain('Why this role?');
+    expect(details[1].textContent).toContain('I want to build better tools.');
+    expect(details[1].textContent).toContain('Platform resume');
+    expect(details[1].textContent).toContain('Platform cover letter');
   } finally { await act(async () => root.unmount()); host.remove(); }
 });
 

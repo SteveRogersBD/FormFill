@@ -145,6 +145,7 @@ async function mountWorkflow(withAiQuestions = false, withStandingQuestions = fa
     storage: { session: { get: async (key: string | null) => key === null ? Object.fromEntries(session) : { [key]: session.get(key) }, set: async (data: Record<string, unknown>) => { for (const [key, value] of Object.entries(data)) session.set(key, value); }, remove: async (key: string) => { session.delete(key); } } },
   });
   await import('../content');
+  await import('../background');
   await act(async () => { jobRoot.render(<ControlledApplication withAiQuestions={withAiQuestions} withStandingQuestions={withStandingQuestions} />); panelRoot.render(<SidePanel user={{ uid: 'fixture-user' } as User} onLogout={async () => {}} />); });
   return { job, panel, messages, session, navigate: (url: string) => { tabUrl = url; } };
 }
@@ -153,7 +154,6 @@ describe('complete contact autofill integration', () => {
   it('records manual edits and both version names after the submitted form navigates away', async () => {
     modelWork.save.mockImplementationOnce(async (_uid, input) => ({ ...input, id: 'saved' }));
     const { job, panel, navigate, session } = await mountWorkflow();
-    await import('../background');
     const byLabel = (label: string) => [...panel.querySelectorAll('button')].find((button) => button.textContent === label)!;
     await act(async () => byLabel('Autofill').click());
     await vi.waitFor(async () => {
