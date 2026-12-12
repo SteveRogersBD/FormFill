@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { JSONContent } from '@tiptap/core';
-import type { ResumeProfile } from './profile';
+import { formatProjects, type ResumeProfile } from './profile';
 
 export type ResumeDocument = JSONContent & { type: 'doc'; content: JSONContent[] };
 export interface ResumeTextTarget { id: string; index: number; from: number; to: number; text: string; }
@@ -68,7 +68,7 @@ export function documentFromProfile(profile: ResumeProfile): ResumeDocument {
     paragraph([profile.degree, profile.major, profile.graduationDate, profile.gpa ? `GPA: ${profile.gpa}` : ''].filter(Boolean).join(' · '));
   }
   if (profile.skills.length) { section('Skills'); paragraph(profile.skills.join(' · ')); }
-  for (const [title, items] of [['Projects', profile.projects], ['Achievements', profile.achievements]] as const) {
+  for (const [title, items] of [['Projects', formatProjects(profile.projects)], ['Achievements', profile.achievements]] as const) {
     if (items.length) { section(title); items.forEach(paragraph); }
   }
   return { type: 'doc', content };
