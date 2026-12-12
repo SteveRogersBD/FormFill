@@ -29,21 +29,17 @@ class ApplicationHistoryTest(TestCase):
             self.resume["id"]: {"id": self.resume["id"], "kind": "resume", "name": "Renamed"},
             self.letter["id"]: {"id": self.letter["id"], "kind": "cover_letter", "name": "Renamed"},
         }
-        self.addCleanup(
+        self.enterContext(
             patch("applyai_api.db.auth.get_user", return_value={"id": self.owner})
-            .start()
-            .reset_mock
         )
-        self.addCleanup(patch.stopall)
-        patch(
-            "applyai_api.db.documents.api_request",
-            side_effect=lambda method, path, *, token, params: [
-                versions[params["id"][3:]]
-            ]
-            if token == "test-token" and params["id"][3:] in versions
-            else [],
-        ).start()
-        self.rest = patch("applyai_api.db.applications.api_request").start()
+        def read_version(method, path, *, token, params):
+            version = versions.get(params["id"].removeprefix("eq."))
+            return [version] if token == "test-token" and version else []
+
+        self.enterContext(
+            patch("applyai_api.db.documents.api_request", side_effect=read_version)
+        )
+        self.rest = self.enterContext(patch("applyai_api.db.applications.api_request"))
 
     def test_creates_and_returns_a_snapshot_with_both_version_names(self):
         row = {"id": self.application_id, "details": self.details}
