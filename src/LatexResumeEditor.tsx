@@ -121,7 +121,7 @@ export function LatexResumeEditor({ uid }: { uid: string }) {
         }}>Save new version</button>
         {!saved || saved.id === editor.library.defaultId ? null :
           <button className="button quiet" disabled={Boolean(editor.action)} onClick={() => void editor.makeDefault()}>Make saved version default</button>}
-        {context && <button className="button primary" disabled={!preview.current || Boolean(editor.action)} onClick={() => {
+        {context && <button className="button primary" disabled={!preview.current || !draft.name.trim() || Boolean(editor.action)} onClick={() => {
           if (preview.current) void editor.useForApplication(preview.current);
         }}>Use for this application</button>}
       </div>

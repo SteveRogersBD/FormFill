@@ -2,11 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { loadProfile, resumeFileId } from './data';
 import { emptyProfile } from './profile';
 import { loadResumeLibrary, saveResumeVersion, setDefaultResume, type ResumeLibrary } from './resumeVersions';
-import { attachApplicationResume, loadResumeContext, type ResumeEditorContext } from './resumeWorkspace';
+import { useApplicationDocument, loadResumeContext, type ResumeEditorContext } from './resumeWorkspace';
 import starter from './resume-template.tex?raw';
 import { generateLatexResume, type LatexConversation } from './resumeLatex';
 import { resumePdfName } from './resumePdf';
-import { bytesToBase64 } from './binary';
 import { readApplicationJob } from './applicationPage';
 
 const initialJob = { company: '', role: '', description: '' };
@@ -162,7 +161,7 @@ export function useLatexResumeEditor(uid: string) {
     }
   };
 
-  const save = (pdf: Uint8Array) => runAction('Saving version…', async () => {
+  const saveVersion = async (pdf: Uint8Array) => {
     const { name, source, job } = current.current;
     const version = await saveResumeVersion(uid, {
       name,
@@ -171,8 +170,13 @@ export function useLatexResumeEditor(uid: string) {
       file: new File([pdf], resumePdfName(name), { type: 'application/pdf' }),
       ...(context ? { job: { company: job.company, role: job.role, url: context.url } } : {}),
     });
-    setLibrary(await loadResumeLibrary(uid));
+    setLibrary((previous) => ({ ...previous, versions: [version, ...previous.versions] }));
     if (current.current.source === source && current.current.name === name) update({ selectedId: version.id });
+    return version;
+  };
+
+  const save = (pdf: Uint8Array) => runAction('Saving version…', async () => {
+    const version = await saveVersion(pdf);
     setNotice(`Saved “${version.name}” with its LaTeX source and PDF.`);
   });
 
@@ -184,13 +188,13 @@ export function useLatexResumeEditor(uid: string) {
     setNotice('The selected saved version is now the default resume.');
   });
 
-  const useForApplication = (pdf: Uint8Array) => runAction('Attaching resume…', async () => {
+  const useForApplication = (pdf: Uint8Array) => runAction('Saving resume for this application…', async () => {
     if (!context) return;
-    const attached = await attachApplicationResume(context, {
-      name: resumePdfName(current.current.name),
-      data: bytesToBase64(pdf),
-    });
-    setNotice(attached ? 'PDF attached to this application.' : 'PDF selected. Use Autofill when a resume field is available.');
+    const { selectedId, source, name } = current.current;
+    const existing = library.versions.find((version) => version.id === selectedId && version.latexSource === source && version.name === name.trim());
+    const version = existing ?? await saveVersion(pdf);
+    const attached = await useApplicationDocument(context, 'resume', version);
+    setNotice(attached ? `“${version.name}” saved and attached.` : `“${version.name}” saved and selected. Use Autofill when the upload field is available.`);
   });
 
   const close = async () => {
