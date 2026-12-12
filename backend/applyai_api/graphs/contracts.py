@@ -115,17 +115,31 @@ class Revision(Contract):
     expected_revision: int = Field(ge=1)
 
 
-class ApplicationRecord(Contract):
+class SubmittedAnswer(Contract):
+    field_id: str = Field(min_length=1, max_length=400)
+    question: str = Field(min_length=1, max_length=4_000)
+    section: str = Field(default="", max_length=500)
+    answer: AnswerText | list[AnswerText] | bool | None
+
+
+class ApplicationDetails(Contract):
+    questions: list[SubmittedAnswer] = Field(max_length=200)
+    resume_version_id: UUID | None = None
+    cover_letter_version_id: UUID | None = None
+
+
+class ApplicationStatus(Contract):
+    status: Literal["in_progress", "submitted", "interview", "rejected", "offer"]
+    details: ApplicationDetails | None = None
+
+
+class ApplicationRecord(ApplicationStatus):
     company: ShortText = Field(min_length=1)
     role: ShortText = Field(min_length=1)
     url: str = Field(max_length=3000)
     status: Literal["in_progress", "submitted", "interview", "rejected", "offer"] = (
         "in_progress"
     )
-
-
-class ApplicationStatus(Contract):
-    status: Literal["in_progress", "submitted", "interview", "rejected", "offer"]
 
 
 class SaveDocument(Revision):
