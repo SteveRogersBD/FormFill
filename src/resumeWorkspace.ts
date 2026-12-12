@@ -1,7 +1,9 @@
 import { z } from 'zod';
 import { scanActivePage, scanFrame } from './applicationPage';
 import { getResumeAttachment } from './data';
-import { loadResumeLibrary } from './resumeVersions';
+import { loadResumeLibrary, type ResumeVersion } from './resumeVersions';
+import { trackApplication } from './applicationHistory';
+import type { DetectedField } from './fields';
 
 const contextSchema = z.object({
   id: z.string(), uid: z.string(), tabId: z.number().int(), url: z.string().url(), createdAt: z.number(),
@@ -9,6 +11,36 @@ const contextSchema = z.object({
 });
 export type ResumeEditorContext = z.infer<typeof contextSchema>;
 const attachmentSchema = z.object({ data: z.string().min(1).max(8_000_000, 'This PDF is too large for a temporary application choice. Download it and upload it manually, or use a smaller PDF.'), name: z.string().min(1).max(200) });
+export type ApplicationDocumentKind = 'resume' | 'cover_letter';
+type ApplicationDocumentVersion = Pick<ResumeVersion, 'id' | 'name' | 'pdfPath'>;
+type ApplicationDocumentChoice = { url: string; version: ApplicationDocumentVersion; selected: boolean };
+type ApplicationTarget = Pick<ResumeEditorContext, 'uid' | 'tabId' | 'url'>;
+const documentKey = ({ uid, tabId }: ApplicationTarget, kind: ApplicationDocumentKind) => `applyAiApplicationDocument:${uid}:${tabId}:${kind}`;
+
+export function applicationDocumentField(fields: DetectedField[], kind: ApplicationDocumentKind): DetectedField | undefined {
+  const coverLetter = /\bcover[\s-]*letter\b/i;
+  return fields.find((field) => field.type === 'file' && (kind === 'cover_letter'
+    ? coverLetter.test(field.label)
+    : !coverLetter.test(field.label) && /\b(resume|résumé|cv|curriculum)\b/i.test(field.label)));
+}
+
+async function documentChoice(target: ApplicationTarget, kind: ApplicationDocumentKind): Promise<ApplicationDocumentChoice | undefined> {
+  const key = documentKey(target, kind);
+  const choice = (await chrome.storage.session.get(key))[key] as ApplicationDocumentChoice | undefined;
+  return choice?.url === target.url ? choice : undefined;
+}
+
+export async function documentVersionForApplication(target: ApplicationTarget, kind: ApplicationDocumentKind): Promise<string | undefined> {
+  return (await documentChoice(target, kind))?.version.id;
+}
+
+export async function recordApplicationDocument(target: ApplicationTarget, kind: ApplicationDocumentKind, version: ApplicationDocumentVersion, selected = false): Promise<void> {
+  const previous = await documentChoice(target, kind);
+  if (!selected && previous?.selected) return;
+  await chrome.storage.session.set({ [documentKey(target, kind)]: {
+    url: target.url, version: { id: version.id, name: version.name, pdfPath: version.pdfPath }, selected,
+  } satisfies ApplicationDocumentChoice });
+}
 
 export async function createResumeContext(uid: string, tabId: number, url: string, kind: 'resume' | 'cover-letter' = 'resume'): Promise<ResumeEditorContext> {
   const suffix = kind === 'cover-letter' ? ':cover-letter' : '';
