@@ -9,6 +9,8 @@ import { emptyPreferences, type Preferences } from './preferences';
 import { apiOrigin } from './api';
 import { completeJobContext, hostPermissionPattern, readApplicationJob, scanActivePage, scanFrame, type ApplicationScan } from './applicationPage';
 import { applicationFingerprint, clearWorkspace, loadWorkspace, prepareFill, saveWorkspace } from './applicationWorkspace';
+import { applicationDocument, applicationDocumentField, recordApplicationDocument, type ApplicationDocumentKind } from './resumeWorkspace';
+import { trackApplication } from './applicationHistory';
 import { matchQuestion } from './questions';
 import { beginDiagnosticRun, diagnostic, readDiagnosticLog } from './diagnostics';
 import { JobChat, type JobChatContext } from './JobChat';
@@ -169,8 +171,8 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
       filledValues: Record<string, string>;
       dispatchedIds: Set<string>;
       transportErrors: string[];
-      resumeAttachedId: string;
-      resumeError: string;
+      attemptedDocuments: Set<string>;
+      documentErrors: string[];
     },
     previousExtractionWarning = '',
   ): Promise<void> => {
@@ -225,25 +227,27 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
       return [{ field, value: entry.value }];
     });
     const instantKnown = Object.fromEntries(instantTargets.map(({ field, value }) => [field.id, value]));
-    const cleanResumeField = rawFields.find((field) => field.type === 'file' && /\b(resume|cv|curriculum)\b/i.test(field.label) && !needsExtraction(field, rawFields));
-
-    const attachResumeForField = async (resumeField: DetectedField) => {
-      if (shared.resumeAttachedId === resumeField.id) return;
-      shared.resumeAttachedId = resumeField.id;
+    const attachDocumentForField = async (kind: ApplicationDocumentKind, field: DetectedField) => {
+      if (field.currentValue || shared.attemptedDocuments.has(field.id)) return;
+      shared.attemptedDocuments.add(field.id);
       try {
-        const { applicationResume } = await import('./resumeWorkspace');
-        const attachment = await applicationResume(uid, tabId, rawScan.url, currentProfile.resumePath);
-        if (attachment && token === operation.current && owner.current === uid) {
-          await queueFieldFill(resumeField, '', { fieldId: resumeField.frameFieldId ?? resumeField.id, ...attachment });
-        }
+        const target = { uid, tabId, url: rawScan.url };
+        const choice = await applicationDocument(target, kind, currentProfile.resumePath);
+        if (!choice || token !== operation.current || owner.current !== uid) return;
+        await queueFieldFill(field, '', { fieldId: field.frameFieldId ?? field.id, ...choice.attachment });
+        if (choice.version && shared.outcomeMap[field.id] === 'verified') await recordApplicationDocument(target, kind, choice.version);
       } catch (reason) {
-        shared.resumeError = reason instanceof Error ? reason.message : 'Could not download your resume.';
+        shared.documentErrors.push(reason instanceof Error ? reason.message : 'Could not download an application document.');
       }
     };
+    const queueDocuments = (fields: DetectedField[], cleanOnly: boolean) => (['resume', 'cover_letter'] as const).flatMap((kind) => {
+      const field = applicationDocumentField(fields, kind);
+      return field && (!cleanOnly || !needsExtraction(field, fields)) ? [attachDocumentForField(kind, field)] : [];
+    });
 
     const instantWork = Promise.all([
       ...instantTargets.map(({ field, value }) => queueFieldFill(field, value)),
-      cleanResumeField ? attachResumeForField(cleanResumeField) : Promise.resolve(),
+      ...queueDocuments(rawFields, true),
     ]);
     const contextWork = (async () => {
       const enriched = await completeJobContext(rawScan);
@@ -273,10 +277,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
       return;
     }
 
-    const extractedResumeField = application.fields.find((field) => field.type === 'file' && /\b(resume|cv|curriculum)\b/i.test(field.label));
-    if (extractedResumeField && shared.resumeAttachedId !== extractedResumeField.id) {
-      void attachResumeForField(extractedResumeField);
-    }
+    const documentWork = queueDocuments(application.fields, false);
 
     const targetTab = await chrome.tabs.get(tabId);
     if (targetTab.url !== application.url) throw new Error('The application page changed while answers were being prepared. Press Autofill again on the job application.');
@@ -313,7 +314,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
       if (field && canPlan(field) && fitsControl(field, entry.value)) void queueFieldFill(field, entry.value);
     }
 
-    await Promise.all([instantWork, ...pendingFills]);
+    await Promise.all([instantWork, ...documentWork, ...pendingFills]);
     if (token !== operation.current || owner.current !== uid) return;
 
     const after = await rescanApplicationFrames(tabId, application, false);
@@ -366,7 +367,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     setUnanswered(markings.fields);
     const changed = applicationFingerprint(after) !== applicationFingerprint(application);
     setStale(changed);
-    const details = [shared.resumeError, ...shared.transportErrors, ...applicationPlan.warnings];
+    const details = [...shared.documentErrors, ...shared.transportErrors, ...applicationPlan.warnings];
     if (failedIds.length) details.push(`${failedIds.length} control(s) rejected an answer or could not be verified.`);
     if (!markings.marked) details.push('Answers were filled, but page highlighting was unavailable. Refresh the application page after reloading the extension.');
     if (details.length) setError([...new Set(details)].join(' '));
@@ -458,14 +459,15 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
       const currentPreferences = latestPreferences ?? preferences;
       diagnostic('saved_context_loaded', { profileLoaded: Boolean(latestProfile), preferencesLoaded: Boolean(latestPreferences), populatedProfileKeys: Object.entries(currentProfile).filter(([, value]) => (typeof value === 'string' && value.trim()) || (Array.isArray(value) && value.length)).map(([key]) => key), populatedPreferenceKeys: Object.entries(currentPreferences).filter(([, value]) => typeof value === 'string' && value.trim()).map(([key]) => key), hasResume: Boolean(currentProfile.resumePath), eeoSharingEnabled: currentPreferences.eeoOptIn });
       setProfile(currentProfile); setPreferences(currentPreferences);
+      await trackApplication({ uid, tabId: tab.id, url: attempt.scan.url, company: attempt.scan.company, role: attempt.scan.role || attempt.scan.title });
       await runAutofillPass(tab.id, attempt.scan, currentProfile, currentPreferences, token, uid, 0, {
         outcomeMap: {},
         skippedReasons: new Map(),
         filledValues: {},
         dispatchedIds: new Set(),
         transportErrors: [],
-        resumeAttachedId: '',
-        resumeError: '',
+        attemptedDocuments: new Set(),
+        documentErrors: [],
       });
     } catch (reason) { diagnostic('autofill_aborted', { errorType: reason instanceof Error ? reason.name : 'UnknownError', stage: 'scan_plan_or_fill' }); setError(reason instanceof Error ? reason.message : 'Could not autofill this page. Try again.'); }
     finally { setBusy(false); }
