@@ -10,7 +10,7 @@ import { apiOrigin } from './api';
 import { completeJobContext, hostPermissionPattern, readApplicationJob, scanActivePage, scanFrame, type ApplicationScan } from './applicationPage';
 import { applicationFingerprint, clearWorkspace, loadWorkspace, prepareFill, saveWorkspace } from './applicationWorkspace';
 import { applicationDocument, applicationDocumentField, createResumeContext, documentVersionForApplication, recordApplicationDocument, type ApplicationDocumentKind } from './resumeWorkspace';
-import { captureSubmittedAnswers, submittedAnswers, trackApplication, trackedApplicationFor, type TrackedApplication } from './applicationHistory';
+import { applicationAnchor, applicationsAnchor, captureSubmittedAnswers, submittedAnswers, trackApplication, trackedApplicationFor, type TrackedApplication } from './applicationHistory';
 import { matchQuestion } from './questions';
 import { beginDiagnosticRun, diagnostic, readDiagnosticLog } from './diagnostics';
 import { JobChat, type JobChatContext } from './JobChat';
@@ -690,6 +690,13 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
       }} /></label>
       <button className="button secondary wide" onClick={confirmSubmitted} disabled={busy || savedSubmission}>{savedSubmission ? 'Already saved as submitted' : 'I submitted this application'}</button>
     </section>}
-    <section className="panel-section recent-applications"><div className="panel-section-heading"><h2>Recent applications</h2><a href="dashboard.html" target="_blank">View all</a></div>{applications.length === 0 ? <p className="empty-state">Your confirmed applications will appear here.</p> : applications.slice(0, 3).map((application) => <div className="mini-application" key={application.id}><span>{application.role || application.company || 'Application'}</span><i>{application.status.replace('_', ' ')}</i></div>)}</section>
+    <section className="panel-section recent-applications">
+      <div className="panel-section-heading"><h2>Recent applications</h2><a href={`dashboard.html${applicationsAnchor}`} target="_blank">View all</a></div>
+      {applications.length === 0 ? <p className="empty-state">Your confirmed applications will appear here.</p> : applications.slice(0, 3).map((application) => (
+        <a className="mini-application" key={application.id} href={`dashboard.html${applicationAnchor(application.id)}`} target="_blank">
+          <span>{application.role || application.company || 'Application'}</span><i>{application.status.replace('_', ' ')}</i>
+        </a>
+      ))}
+    </section>
   </main>;
 }
