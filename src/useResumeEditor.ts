@@ -2,11 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { emptyProfile, resumeProfileSchema, type ResumeProfile } from './profile';
 import { loadProfile } from './data';
 import { loadResumeDocument, loadResumeLibrary, saveResumeVersion, setDefaultResume, type ResumeLibrary } from './resumeVersions';
-import { attachApplicationResume, loadResumeContext, type ResumeEditorContext } from './resumeWorkspace';
+import { useApplicationDocument, loadResumeContext, type ResumeEditorContext } from './resumeWorkspace';
 import { resumePdfName, type ResumePdf } from './resumePdf';
 import { documentFromProfile, documentFromText, resumeDocumentSchema, type ResumeDocument, type ResumeTextTarget } from './resumeDocument';
 import type { ResumeDocumentHandle } from './ResumeDocumentEditor';
-import { bytesToBase64 } from './binary';
 import { tailorResume, type ResumeProposal, type WordConversation } from './resumeTailoring';
 import { diagnostic } from './diagnostics';
 import { readApplicationJob } from './applicationPage';
@@ -172,16 +171,23 @@ export function useResumeEditor(uid: string) {
     change(proposal.document); setNotice('AI changes accepted in your document. Use Undo to restore the previous text.');
   };
 
+  const saveVersion = async (replace = false) => {
+    if (!documentEditor.current) throw new Error('Wait for the resume editor to load.');
+    const pdf = await documentEditor.current.exportPdf(name);
+    const version = await saveResumeVersion(uid, { name, profile: draft, document, file: new File([pdf.bytes], resumePdfName(name), { type: 'application/pdf' }), ...(context ? { job: { company: job.company, role: job.role, url: context.url } } : {}), ...(replace && selected ? { replace: selected } : {}) });
+    setPdf(null); setLibrary((current) => ({ ...current, versions: [version, ...current.versions.filter((item) => item.id !== version.id)] }));
+    setSelectedId(version.id); setDraft(version.profile); setBaseline(document); setName(version.name); setSelection([]);
+    return version;
+  };
+
   const save = async (replace = false) => {
     if (busy || !documentEditor.current || proposal) return;
     if (replace && (!selected || !await confirmChange(`Replace “${selected.name}” with this draft? Save a new version to keep both.`))) return;
     setBusy('Saving resume…'); setError(''); setNotice('');
     try {
-      const pdf = await documentEditor.current.exportPdf(name);
-      const version = await saveResumeVersion(uid, { name, profile: draft, document, file: new File([pdf.bytes], resumePdfName(name), { type: 'application/pdf' }), ...(context ? { job: { company: job.company, role: job.role, url: context.url } } : {}), ...(replace && selected ? { replace: selected } : {}) });
-      const saved = await loadResumeLibrary(uid);
-      setPdf(null); setLibrary(saved); setSelectedId(version.id); setDraft(version.profile); setBaseline(document); setName(version.name); setSelection([]); setNotice('Resume text, formatting and PDF saved. Your dashboard profile is unchanged.');
-      diagnostic('resume_version_saved', { replaced: replace, versions: saved.versions.length });
+      await saveVersion(replace);
+      setNotice('Resume text, formatting and PDF saved. Your dashboard profile is unchanged.');
+      diagnostic('resume_version_saved', { replaced: replace });
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not save the version. Your draft is still here.'); }
     finally { setBusy(''); }
   };
@@ -219,13 +225,11 @@ export function useResumeEditor(uid: string) {
 
   const useForApplication = async () => {
     if (!context || !documentEditor.current || busy || proposal) return;
-    setBusy('Attaching resume…'); setError(''); setNotice('');
+    setBusy('Saving resume for this application…'); setError(''); setNotice('');
     try {
-      const pdf = await documentEditor.current.exportPdf(name);
-      const attachment = { data: bytesToBase64(pdf.bytes), name: resumePdfName(name) };
-      if (!await attachApplicationResume(context, attachment)) { setNotice('Resume selected for this application. Press Autofill to attach it when a resume upload is available, or download and upload it manually.'); return; }
-      setNotice('Resume attached to this application. This draft is not saved to your library until you choose Save new version.');
-      diagnostic('resume_editor_attached', { bytes: pdf.bytes.length });
+      const version = selected?.document && !dirty && selected.name === name.trim() ? selected : await saveVersion();
+      const attached = await useApplicationDocument(context, 'resume', version);
+      setNotice(attached ? `“${version.name}” saved and attached.` : `“${version.name}” saved and selected. Use Autofill when the upload field is available.`);
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not attach the resume. Download the PDF and upload it manually.'); }
     finally { setBusy(''); }
   };
