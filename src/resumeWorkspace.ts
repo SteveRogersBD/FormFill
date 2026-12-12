@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { scanActivePage, scanFrame } from './applicationPage';
-import { getResumeAttachment } from './data';
+import { getResumeAttachment, resumeFileId, type VersionSummary } from './data';
 import { loadResumeLibrary, type ResumeVersion } from './resumeVersions';
 import { trackApplication } from './applicationHistory';
 import type { DetectedField } from './fields';
@@ -12,7 +12,7 @@ const contextSchema = z.object({
 export type ResumeEditorContext = z.infer<typeof contextSchema>;
 const attachmentSchema = z.object({ data: z.string().min(1).max(8_000_000, 'This PDF is too large for a temporary application choice. Download it and upload it manually, or use a smaller PDF.'), name: z.string().min(1).max(200) });
 export type ApplicationDocumentKind = 'resume' | 'cover_letter';
-type ApplicationDocumentVersion = Pick<ResumeVersion, 'id' | 'name' | 'pdfPath'>;
+type ApplicationDocumentVersion = Pick<ResumeVersion, 'name' | 'pdfPath'> & { id?: string };
 type ApplicationDocumentChoice = { url: string; version: ApplicationDocumentVersion; selected: boolean };
 type ApplicationTarget = Pick<ResumeEditorContext, 'uid' | 'tabId' | 'url'>;
 const documentKey = ({ uid, tabId }: ApplicationTarget, kind: ApplicationDocumentKind) => `applyAiApplicationDocument:${uid}:${tabId}:${kind}`;
@@ -30,9 +30,9 @@ async function documentChoice(target: ApplicationTarget, kind: ApplicationDocume
   return choice?.url === target.url ? choice : undefined;
 }
 
-export async function documentVersionForApplication(target: ApplicationTarget, kind: ApplicationDocumentKind): Promise<Pick<ApplicationDocumentVersion, 'id' | 'name'> | undefined> {
+export async function documentVersionForApplication(target: ApplicationTarget, kind: ApplicationDocumentKind): Promise<VersionSummary | undefined> {
   const version = (await documentChoice(target, kind))?.version;
-  return version && { id: version.id, name: version.name };
+  return version && { id: version.id, name: version.name.slice(0, 120), pdf_file_id: resumeFileId(version.pdfPath) };
 }
 
 export async function recordApplicationDocument(target: ApplicationTarget, kind: ApplicationDocumentKind, version: ApplicationDocumentVersion, selected = false): Promise<void> {
@@ -72,7 +72,9 @@ export async function applicationDocument(target: ApplicationTarget, kind: Appli
   const version = library.versions.find((item) => item.id === library.defaultId)
     ?? library.versions.find((item) => item.pdfPath === fallbackPath);
   const path = version?.pdfPath || fallbackPath;
-  return path ? { attachment: await getResumeAttachment(path), version } : null;
+  if (!path) return null;
+  const attachment = await getResumeAttachment(path);
+  return { attachment, version: version ?? { name: attachment.name, pdfPath: path } };
 }
 
 export async function useApplicationDocument(context: ResumeEditorContext, kind: ApplicationDocumentKind, version: ApplicationDocumentVersion): Promise<boolean> {
