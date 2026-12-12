@@ -60,34 +60,37 @@ export async function loadResumeContext(uid: string, id: string): Promise<Resume
   return parsed.data;
 }
 
-export async function chooseApplicationResume(context: ResumeEditorContext, attachment: { data: string; name: string }): Promise<void> {
-  if ((await chrome.tabs.get(context.tabId)).url !== context.url) throw new Error('The job page changed. Reopen the resume editor on the intended application.');
-  const selected = attachmentSchema.parse(attachment);
-  await chrome.storage.session.set({ [`applyAiSelectedResume:${context.uid}:${context.tabId}`]: { url: context.url, attachment: selected } });
-}
-
-export async function applicationResume(uid: string, tabId: number, url: string, fallbackPath: string): Promise<{ data: string; name: string } | null> {
-  const key = `applyAiSelectedResume:${uid}:${tabId}`;
+export async function applicationDocument(target: ApplicationTarget, kind: ApplicationDocumentKind, fallbackPath = '') {
+  const previous = await documentChoice(target, kind);
+  if (previous) return { attachment: await getResumeAttachment(previous.version.pdfPath), version: previous.version };
+  if (kind === 'cover_letter') return null;
+  const key = `applyAiSelectedResume:${target.uid}:${target.tabId}`;
   const selected = z.object({ url: z.string(), attachment: attachmentSchema }).safeParse((await chrome.storage.session.get(key))[key]);
-  if (selected.success && selected.data.url === url) return selected.data.attachment;
-  const library = await loadResumeLibrary(uid);
-  const path = library.versions.find((version) => version.id === library.defaultId)?.pdfPath || fallbackPath;
-  return path ? getResumeAttachment(path) : null;
+  if (selected.success && selected.data.url === target.url) return { attachment: selected.data.attachment };
+  const library = await loadResumeLibrary(target.uid);
+  const version = library.versions.find((item) => item.id === library.defaultId)
+    ?? library.versions.find((item) => item.pdfPath === fallbackPath);
+  const path = version?.pdfPath || fallbackPath;
+  return path ? { attachment: await getResumeAttachment(path), version } : null;
 }
 
-export async function attachApplicationResume(context: ResumeEditorContext, attachment: { data: string; name: string }): Promise<boolean> {
-  await chooseApplicationResume(context, attachment);
-  const attempt = await scanActivePage(context.tabId, false);
-  const scan = 'scan' in attempt ? attempt.scan : await scanFrame(context.tabId, 0);
-  const target = scan.fields.find((item) => item.type === 'file' && /\b(resume|cv|curriculum)\b/i.test(item.label));
-  if (!target) return false;
+export async function useApplicationDocument(context: ResumeEditorContext, kind: ApplicationDocumentKind, version: ApplicationDocumentVersion): Promise<boolean> {
+  if ((await chrome.tabs.get(context.tabId)).url !== context.url) throw new Error('The job page changed. Reopen the editor on the intended application.');
+  const attempt = await scanActivePage(context.tabId, false, false);
+  const scan = 'scan' in attempt ? attempt.scan : await scanFrame(context.tabId, 0, false, false);
   if (scan.url !== context.url || (await chrome.tabs.get(context.tabId)).url !== context.url) {
-    throw new Error('The application or upload field changed. Reopen the editor or download the PDF for manual upload.');
+    throw new Error('The application changed. Reopen the editor on the intended application.');
   }
+  await trackApplication({ uid: context.uid, tabId: context.tabId, url: context.url, company: scan.company, role: scan.role || scan.title });
+  await recordApplicationDocument(context, kind, version, true);
+  const target = applicationDocumentField(scan.fields, kind);
+  if (!target) return false;
+  const attachment = await getResumeAttachment(version.pdfPath);
+  if ((await chrome.tabs.get(context.tabId)).url !== context.url) throw new Error('The application changed. Your document version was saved.');
   const fieldId = target.frameFieldId ?? target.id;
   const result = await chrome.tabs.sendMessage(context.tabId, {
-    type: 'APPLYAI_FILL_FIELDS',
-    values: {},
+    type: 'APPLYAI_FILL_FIELD',
+    fieldId,
     resume: { fieldId, ...attachment },
   }, { frameId: target.frameId ?? 0 }) as { filled?: number; failed?: string[] };
   if (!result?.filled || result.failed?.includes(fieldId)) {
@@ -98,6 +101,6 @@ export async function attachApplicationResume(context: ResumeEditorContext, atta
 
 export async function clearResumeSessions(uid: string): Promise<void> {
   const saved = await chrome.storage.session.get(null);
-  const keys = Object.keys(saved).filter((key) => key.startsWith(`applyAiChat:${uid}:`) || key.startsWith(`applyAiSelectedResume:${uid}:`) || key.startsWith(`applyAiResumeSession:${uid}:`) || ((key.startsWith('applyAiResumeContext:') || key.startsWith('applyAiResumeDraft:')) && (saved[key] as { uid?: unknown } | undefined)?.uid === uid));
+  const keys = Object.keys(saved).filter((key) => key.startsWith(`applyAiChat:${uid}:`) || key.startsWith(`applyAiSelectedResume:${uid}:`) || key.startsWith(`applyAiApplicationDocument:${uid}:`) || key.startsWith(`applyAiResumeSession:${uid}:`) || ((key.startsWith('applyAiResumeContext:') || key.startsWith('applyAiResumeDraft:')) && (saved[key] as { uid?: unknown } | undefined)?.uid === uid));
   if (keys.length) await chrome.storage.session.remove(keys);
 }
