@@ -23,6 +23,7 @@ from ..graphs.contracts import (
 from ..graphs.model import ModelRun, generate
 from ..graphs.output import ExtractedApplication
 from ..graphs.sessions import public_session, run_turn, start, unlocked
+from .files import user_path
 from .workflow_inputs import authenticate, session_id, validated
 
 controller = Blueprint("applications", __name__, url_prefix="/api/applications")
@@ -236,10 +237,16 @@ def history_details(details: ApplicationDetails) -> dict:
         selected = getattr(details, f"{key}_version")
         if selected is None:
             continue
-        version = documents.get_version(g.access_token, str(selected.id))
-        if version is None or version["kind"] != key:
-            raise APIError(400, "A selected document version is no longer available.")
-        snapshot[f"{key}_version"] = selected.model_dump(mode="json")
+        if selected.pdf_file_id:
+            if not user_path(selected.pdf_file_id).endswith(".pdf"):
+                raise APIError(400, "The saved document must be a PDF.")
+        elif selected.id:
+            version = documents.get_version(g.access_token, str(selected.id))
+            if version is None or version["kind"] != key:
+                raise APIError(400, "A selected document version is no longer available.")
+        else:
+            raise APIError(400, "Provide a saved document version or PDF.")
+        snapshot[f"{key}_version"] = selected.model_dump(mode="json", exclude_none=True)
     return snapshot
 
 
