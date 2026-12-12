@@ -3,6 +3,27 @@ import { resumeProfileSchema, type ResumeProfile } from './profile';
 import { preferencesSchema, type Preferences } from './preferences';
 import { bytesToBase64 } from './binary';
 
+export interface ApplicationAnswer {
+  field_id: string;
+  question: string;
+  section: string;
+  answer: string | string[] | boolean | null;
+}
+
+interface VersionSummary { id: string; name: string }
+
+export interface ApplicationDetails {
+  questions: ApplicationAnswer[];
+  resume_version?: VersionSummary;
+  cover_letter_version?: VersionSummary;
+}
+
+export interface ApplicationSubmission {
+  questions: ApplicationAnswer[];
+  resume_version_id?: string;
+  cover_letter_version_id?: string;
+}
+
 export interface ApplicationRecord {
   id: string;
   company: string;
@@ -10,6 +31,7 @@ export interface ApplicationRecord {
   url: string;
   status: 'submitted' | 'in_progress' | 'interview' | 'rejected' | 'offer';
   createdAt?: number;
+  details?: ApplicationDetails | null;
 }
 
 type ProfileRow = { data: Record<string, unknown>; updated_at: string | null };
@@ -82,12 +104,12 @@ export async function listApplications(uid: string): Promise<ApplicationRecord[]
   return records;
 }
 
-export async function saveApplication(uid: string, input: Omit<ApplicationRecord, 'id' | 'createdAt'>) {
+export async function saveApplication(uid: string, input: Omit<ApplicationRecord, 'id' | 'createdAt' | 'details'> & { details?: ApplicationSubmission }) {
   await apiRequest('applications', 'POST', input, uid);
 }
 
-export async function updateApplication(uid: string, id: string, status: ApplicationRecord['status']) {
-  await apiRequest(`applications/${encodeURIComponent(id)}`, 'PATCH', { status }, uid);
+export async function updateApplication(uid: string, id: string, status: ApplicationRecord['status'], details?: ApplicationSubmission) {
+  await apiRequest(`applications/${encodeURIComponent(id)}`, 'PATCH', { status, details }, uid);
 }
 
 export async function deleteApplication(uid: string, id: string) {
