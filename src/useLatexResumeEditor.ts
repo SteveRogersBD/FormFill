@@ -133,8 +133,11 @@ export function useLatexResumeEditor(uid: string) {
       update({ job });
       const sourceVersion = library.versions.find((version) => version.id === (initial.selectedId || library.defaultId));
       const sourcePath = sourceVersion?.pdfPath || profile.resumePath;
+      const resumeTex = initial.source.trim() ? initial.source : initial.template || starter;
+      const usePdf = !initial.source.trim() || resumeTex.trim() === starter.trim();
       const result = await generateLatexResume({
-        resumeFileId: sourcePath ? resumeFileId(sourcePath) : undefined,
+        resumeTex,
+        resumeFileId: usePdf && sourcePath ? resumeFileId(sourcePath) : undefined,
         job,
         instruction: initial.instruction,
         projectIds: initial.projectIds,
