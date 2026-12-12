@@ -9,7 +9,7 @@ import { emptyProfile, workExperienceSchema } from '../profile';
 import { emptyPreferences } from '../preferences';
 import { SidePanel } from '../SidePanel';
 
-const modelWork = vi.hoisted(() => ({ current: null as Promise<unknown> | null, fill: null as Promise<unknown> | null, prepare: vi.fn(), device: vi.fn(), cloud: vi.fn(), submit: vi.fn(), appCheck: false, sharing: true, notionQuestions: false, conditionalRace: false, resume: false }));
+const modelWork = vi.hoisted(() => ({ current: null as Promise<unknown> | null, fill: null as Promise<unknown> | null, prepare: vi.fn(), device: vi.fn(), cloud: vi.fn(), submit: vi.fn(), save: vi.fn(), appCheck: false, sharing: true, notionQuestions: false, conditionalRace: false, resume: false }));
 const pronounsQuestion = 'What pronouns would you like our team to use when addressing you?';
 const anchorQuestion = 'We work from our offices on Mondays, Tuesdays, and Thursdays (Anchor Days). If you need an accommodation, we’ll partner with you and explore reasonable options consistent with applicable law. Are you able to commit to working from one of our offices on Anchor Days each week?';
 
@@ -17,7 +17,7 @@ vi.mock('../api', () => ({ apiOrigin: 'https://api.example.com' }));
 vi.mock('../resumeVersions', () => ({ loadResumeLibrary: async () => ({ versions: [], defaultId: '' }) }));
 vi.mock('../data', () => ({
   loadProfile: async () => ({ ...emptyProfile(), resumePath: modelWork.resume ? 'resumes/fixture-user/resume.pdf' : '', updatedAt: 1, fullName: 'Riley Example', email: 'riley@example.test', phone: '+15550101234', postalCode: '60601', linkedin: 'https://linkedin.com/in/riley-example', skills: ['TypeScript'], workExperience: modelWork.notionQuestions ? [workExperienceSchema.parse({ id: 'founder', jobType: 'Full-time', jobTitle: 'Founder', current: true })] : [] }),
-  loadPreferences: async () => ({ ...emptyPreferences(), requiredOfficeAttendance: 'yes', willingToRelocateUS: 'yes', eeoOptIn: modelWork.sharing, raceEthnicity: 'Asian', pronouns: 'He/Him', gender: 'Male', veteranStatus: 'I am not a veteran', remotePreference: 'hybrid' }), listApplications: async () => [], getResumeAttachment: vi.fn(), saveApplication: vi.fn(), updateApplication: vi.fn(),
+  loadPreferences: async () => ({ ...emptyPreferences(), requiredOfficeAttendance: 'yes', willingToRelocateUS: 'yes', eeoOptIn: modelWork.sharing, raceEthnicity: 'Asian', pronouns: 'He/Him', gender: 'Male', veteranStatus: 'I am not a veteran', remotePreference: 'hybrid' }), listApplications: async () => [], getResumeAttachment: vi.fn(), saveApplication: modelWork.save, updateApplication: vi.fn(),
 }));
 vi.mock('../auth', () => ({
   apiRequest: (path: string, _method: string, body: { questions: { id: string; label: string; options: string[] }[]; job: unknown; share_sensitive: boolean }) => {
@@ -120,10 +120,20 @@ async function mountWorkflow(withAiQuestions = false, withStandingQuestions = fa
   const listeners: ((message: unknown, sender: any, respond: (value: unknown) => void) => boolean)[] = [];
   const messages: unknown[] = [];
   const session = new Map<string, unknown>();
+  let tabUrl = location.href;
   vi.stubGlobal('CSS', { escape: (value: string) => value });
   vi.stubGlobal('chrome', {
-    runtime: { onMessage: { addListener: (value: typeof listeners[number]) => { listeners.push(value); }, removeListener: (value: typeof listeners[number]) => { const index = listeners.indexOf(value); if (index >= 0) listeners.splice(index, 1); } } },
-    tabs: { query: async () => [{ id: 1, url: location.href }], get: async () => ({ id: 1, url: location.href }), sendMessage: async (_tab: number, message: unknown) => {
+    action: { onClicked: { addListener: vi.fn() } },
+    runtime: {
+      sendMessage: async (message: unknown) => new Promise((resolve) => {
+        for (const listener of listeners) {
+          if (listener(message, { url: tabUrl, frameId: 0, tab: { id: 1, url: tabUrl } }, resolve)) return;
+        }
+        resolve(undefined);
+      }),
+      onMessage: { addListener: (value: typeof listeners[number]) => { listeners.push(value); }, removeListener: (value: typeof listeners[number]) => { const index = listeners.indexOf(value); if (index >= 0) listeners.splice(index, 1); } },
+    },
+    tabs: { query: async () => [{ id: 1, url: tabUrl }], get: async () => ({ id: 1, url: tabUrl }), sendMessage: async (_tab: number, message: unknown) => {
       messages.push(message); panel.hidden = true;
       const response = new Promise((resolve) => listeners[0](message, {}, resolve));
       const messageType = (message as { type: string }).type;
@@ -132,14 +142,45 @@ async function mountWorkflow(withAiQuestions = false, withStandingQuestions = fa
       finally { panel.hidden = false; }
     } },
     scripting: { executeScript: async () => [{ frameId: 0 }] }, permissions: { contains: async () => true },
-    storage: { session: { get: async (key: string) => ({ [key]: session.get(key) }), set: async (data: Record<string, unknown>) => { for (const [key, value] of Object.entries(data)) session.set(key, value); }, remove: async (key: string) => { session.delete(key); } } },
+    storage: { session: { get: async (key: string | null) => key === null ? Object.fromEntries(session) : { [key]: session.get(key) }, set: async (data: Record<string, unknown>) => { for (const [key, value] of Object.entries(data)) session.set(key, value); }, remove: async (key: string) => { session.delete(key); } } },
   });
   await import('../content');
   await act(async () => { jobRoot.render(<ControlledApplication withAiQuestions={withAiQuestions} withStandingQuestions={withStandingQuestions} />); panelRoot.render(<SidePanel user={{ uid: 'fixture-user' } as User} onLogout={async () => {}} />); });
-  return { job, panel, messages, session };
+  return { job, panel, messages, session, navigate: (url: string) => { tabUrl = url; } };
 }
 
 describe('complete contact autofill integration', () => {
+  it('records manual edits and both version names after the submitted form navigates away', async () => {
+    const { job, panel, navigate, session } = await mountWorkflow();
+    await import('../background');
+    const byLabel = (label: string) => [...panel.querySelectorAll('button')].find((button) => button.textContent === label)!;
+    await act(async () => byLabel('Autofill').click());
+    await vi.waitFor(async () => {
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+      expect(panel.textContent).toContain('Autofilled');
+    }, { timeout: 6000 });
+    const { recordApplicationDocument } = await import('../resumeWorkspace');
+    const target = { uid: 'fixture-user', tabId: 1, url: location.href };
+    const resume = { id: 'resume-id', name: 'Engineering resume', pdfPath: 'resume.pdf' };
+    const letter = { id: 'letter-id', name: 'Engineering letter', pdfPath: 'letter.pdf' };
+    await recordApplicationDocument(target, 'resume', resume, true);
+    await recordApplicationDocument(target, 'cover_letter', letter, true);
+    job.querySelector<HTMLTextAreaElement>('#essay')!.value = 'A personal answer entered after Autofill.';
+    await act(async () => job.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    expect([...session.keys()]).toContain('applyAiSubmittedAnswers:fixture-user:1:0');
+    navigate(new URL('/thanks', location.href).href);
+    await act(async () => byLabel('I submitted this application').click());
+    expect(modelWork.save).toHaveBeenCalledExactlyOnceWith('fixture-user', expect.objectContaining({
+      url: location.href,
+      status: 'submitted',
+      details: {
+        questions: expect.arrayContaining([expect.objectContaining({ question: 'Why are you interested?', answer: 'A personal answer entered after Autofill.' })]),
+        resume_version: { id: resume.id, name: resume.name },
+        cover_letter_version: { id: letter.id, name: letter.name },
+      },
+    }));
+  });
+
   it('attaches the saved dashboard PDF to an upload whose button label is Attach', async () => {
     modelWork.resume = true;
     const { getResumeAttachment } = await import('../data');
