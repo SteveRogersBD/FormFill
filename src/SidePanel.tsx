@@ -3,14 +3,14 @@ import { canPlan, fitsControl, savedPlan, type PlannerInput, type PlannerResult 
 import type { DetectedField } from './fields';
 import { extractApplication, needsExtraction } from './applicationExtraction';
 import type { User } from './auth';
-import { listApplications, loadPreferences, loadProfile, saveApplication, updateApplication, type ApplicationRecord } from './data';
+import { listApplications, loadPreferences, loadProfile, saveApplication, updateApplication, type ApplicationAnswer, type ApplicationRecord } from './data';
 import { emptyProfile, type ResumeProfile } from './profile';
 import { emptyPreferences, type Preferences } from './preferences';
 import { apiOrigin } from './api';
 import { completeJobContext, hostPermissionPattern, readApplicationJob, scanActivePage, scanFrame, type ApplicationScan } from './applicationPage';
 import { applicationFingerprint, clearWorkspace, loadWorkspace, prepareFill, saveWorkspace } from './applicationWorkspace';
-import { applicationDocument, applicationDocumentField, recordApplicationDocument, type ApplicationDocumentKind } from './resumeWorkspace';
-import { trackApplication } from './applicationHistory';
+import { applicationDocument, applicationDocumentField, documentVersionForApplication, recordApplicationDocument, type ApplicationDocumentKind } from './resumeWorkspace';
+import { applicationAnswers, submittedAnswers, trackApplication, trackedApplicationFor, type TrackedApplication } from './applicationHistory';
 import { matchQuestion } from './questions';
 import { beginDiagnosticRun, diagnostic, readDiagnosticLog } from './diagnostics';
 import { JobChat, type JobChatContext } from './JobChat';
@@ -131,6 +131,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
   const [preferences, setPreferences] = useState<Preferences>(emptyPreferences());
   const [applications, setApplications] = useState<ApplicationRecord[]>([]);
   const [scan, setScan] = useState<ApplicationScan | null>(null);
+  const [tracking, setTracking] = useState<TrackedApplication | undefined>();
   const [values, setValues] = useState<Record<string, string>>({});
   const [confirmed, setConfirmed] = useState<Record<string, boolean>>({});
   const [company, setCompany] = useState('');
@@ -318,6 +319,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     if (token !== operation.current || owner.current !== uid) return;
 
     const after = await rescanApplicationFrames(tabId, application, false);
+    setScan(after);
     const filledCount = Object.values(shared.outcomeMap).filter((status) => status === 'verified').length;
     const failedIds = Object.entries(shared.outcomeMap).filter(([, status]) => status === 'failed').map(([fieldId]) => fieldId);
     diagnostic('fill_results', { pass: pass + 1, filled: filledCount, failed: failedIds.map((fieldId) => ({ fieldId })), transportFailures: shared.transportErrors.length });
@@ -522,23 +524,62 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     }
   };
 
+  useEffect(() => {
+    let disposed = false;
+    const refreshTracking = async () => {
+      const [active] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+      if (typeof active?.id !== 'number') return;
+      const tracked = await trackedApplicationFor(active.id);
+      if (!disposed) setTracking(tracked?.uid === user.uid ? tracked : undefined);
+    };
+    const onTrackingChanged = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+      if (area === 'session' && Object.keys(changes).some((key) => key.startsWith('applyAiTrackedApplication:'))) void refreshTracking().catch(() => undefined);
+    };
+    void refreshTracking().catch(() => undefined);
+    chrome.storage.onChanged?.addListener(onTrackingChanged);
+    return () => { disposed = true; chrome.storage.onChanged?.removeListener(onTrackingChanged); };
+  }, [user.uid]);
+
+  const matchingScan = scan && (!tracking || (tracking.tabId === scan.tabId && tracking.url === scan.url)) ? scan : null;
+  const historyTarget = matchingScan?.tabId !== undefined && matchingScan
+    ? { uid: user.uid, tabId: matchingScan.tabId, url: matchingScan.url, company: company || matchingScan.company, role: role || matchingScan.role || matchingScan.title }
+    : tracking;
+  const trackedApplication = historyTarget ? applications.find((application) => application.url === historyTarget.url) : undefined;
+  const savedSubmission = trackedApplication?.status === 'submitted' && Boolean(trackedApplication.details);
+
   const confirmSubmitted = async () => {
-    if (!scan) return;
+    if (!historyTarget || busy || savedSubmission) return;
     setBusy(true); setError('');
     try {
-      const url = new URL(scan.url);
-      const existing = applications.find((application) => application.url === scan.url);
-      if (existing?.status !== 'submitted') {
-        if (existing) await updateApplication(user.uid, existing.id, 'submitted');
-        else await saveApplication(user.uid, { company: company.trim(), role: role.trim(), url: scan.url, status: 'submitted' });
+      const [captured, resumeVersion, letterVersion] = await Promise.all([
+        submittedAnswers(historyTarget),
+        documentVersionForApplication(historyTarget, 'resume'),
+        documentVersionForApplication(historyTarget, 'cover_letter'),
+      ]);
+      let questions = captured;
+      if (!questions.length) {
+        const tab = await chrome.tabs.get(historyTarget.tabId).catch(() => null);
+        if (tab?.url === historyTarget.url) {
+          const frames = new Set(matchingScan?.fields.map((field) => field.frameId ?? 0) ?? [0]);
+          const live = await Promise.allSettled([...frames].map((frameId) => chrome.tabs.sendMessage(historyTarget.tabId, { type: 'APPLYAI_READ_APPLICATION_ANSWERS', frameId }, { frameId }) as Promise<ApplicationAnswer[]>));
+          questions = live.flatMap((result) => result.status === 'fulfilled' && Array.isArray(result.value) ? result.value : []);
+        }
+        if (!questions.length && matchingScan) questions = applicationAnswers(matchingScan.fields);
       }
-      setApplications(await listApplications(user.uid)); setNotice(`${existing ? 'Updated' : 'Saved'} ${role.trim() || 'this application'} as submitted.`); setFilled(false);
-      setCompany(url.hostname); setRole('');
+      const details = { questions, resume_version_id: resumeVersion, cover_letter_version_id: letterVersion };
+      if (trackedApplication) await updateApplication(user.uid, trackedApplication.id, 'submitted', details);
+      else await saveApplication(user.uid, {
+        company: historyTarget.company.trim() || new URL(historyTarget.url).hostname,
+        role: historyTarget.role.trim() || 'Application',
+        url: historyTarget.url, status: 'submitted', details,
+      });
+      setApplications(await listApplications(user.uid));
+      setNotice(questions.length ? 'Application and answers saved.' : 'Application saved. Answers were unavailable after the form closed.');
+      setFilled(false);
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not save this application.'); }
     finally { setBusy(false); }
   };
 
-  const trackedApplication = scan ? applications.find((application) => application.url === scan.url) : undefined;
   const controlSteps = async (action: string) => {
     if (!scan?.tabId) return;
     setPaused(action === 'pause');
