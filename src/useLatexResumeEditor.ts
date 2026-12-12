@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { loadProfile, resumeFileId } from './data';
-import { emptyProfile } from './profile';
+import { emptyProfile, projectEntries } from './profile';
 import { loadResumeLibrary, saveResumeVersion, setDefaultResume, type ResumeLibrary } from './resumeVersions';
 import { useApplicationDocument, loadResumeContext, type ResumeEditorContext } from './resumeWorkspace';
 import starter from './resume-template.tex?raw';
@@ -56,13 +56,17 @@ export function useLatexResumeEditor(uid: string) {
       const saved = versions.versions.find((item) => item.id === versions.defaultId && item.latexSource);
       const job = application ? { company: application.company, role: application.role, description: application.description } : initialJob;
       const restored = storage[storageKey] as Draft | undefined;
+      const profile = savedProfile ?? emptyProfile();
+      const projectIds = new Set(projectEntries(profile.projects).map(({ id }) => id));
+      const experienceIds = new Set(profile.workExperience.map(({ id }) => id));
       setLibrary(versions);
-      setProfile(savedProfile ?? emptyProfile());
+      setProfile(profile);
       setContext(application);
       setDraft(restored?.uid === uid ? {
         uid, source: restored.source, template: restored.template, name: restored.name,
         selectedId: restored.selectedId, instruction: restored.instruction, job: restored.job,
-        projectIds: restored.projectIds ?? [], experienceIds: restored.experienceIds ?? [],
+        projectIds: (restored.projectIds ?? []).filter((id) => projectIds.has(id)),
+        experienceIds: (restored.experienceIds ?? []).filter((id) => experienceIds.has(id)),
       } : {
         ...current.current,
         source: saved?.latexSource ?? starter,
