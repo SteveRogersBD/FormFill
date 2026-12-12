@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { type ApplicationRecord } from './data';
+import { resumeAttachmentName, type ApplicationRecord } from './data';
 import { SavedResumePreview } from './SavedResumePreview';
 
 interface SavedApplicationProps {
@@ -14,6 +14,7 @@ export function SavedApplication({ application, uid, onStatusChange, onDelete }:
   const resumePanel = useId();
   const { details } = application;
   const resume = details?.resume_version;
+  const filename = resume?.pdf_file_id ? resumeAttachmentName(resume.pdf_file_id) : resume?.name;
   const posting = URL.canParse(application.url) ? new URL(application.url) : null;
 
   return <article className="card applications-card saved-application">
@@ -38,7 +39,7 @@ export function SavedApplication({ application, uid, onStatusChange, onDelete }:
     {details ? <>
       <dl className="application-details saved-application-documents">
         <div><dt>Resume version</dt><dd>{resume && (resume.id || resume.pdf_file_id)
-          ? <button className="text-button" aria-expanded={showResume} aria-controls={resumePanel} onClick={() => setShowResume(!showResume)}>{resume.name}</button>
+          ? <>{resume.name !== filename && <div>{resume.name}</div>}<button className="text-button" aria-expanded={showResume} aria-controls={resumePanel} onClick={() => setShowResume(!showResume)}>{filename}</button></>
           : resume?.name ?? 'No version recorded'}</dd></div>
         <div><dt>Cover letter version</dt><dd>{details.cover_letter_version?.name ?? 'No version recorded'}</dd></div>
       </dl>
