@@ -125,8 +125,9 @@ class SubmittedAnswer(Contract):
 
 
 class SubmittedDocumentVersion(Contract):
-    id: UUID
+    id: UUID | None = None
     name: ShortText = Field(min_length=1, max_length=120)
+    pdf_file_id: str | None = Field(default=None, max_length=200)
 
 
 class ApplicationDetails(Contract):
