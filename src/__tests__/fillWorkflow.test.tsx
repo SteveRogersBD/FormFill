@@ -126,7 +126,7 @@ async function mountWorkflow(withAiQuestions = false, withStandingQuestions = fa
     action: { onClicked: { addListener: vi.fn() } },
     runtime: {
       sendMessage: async (message: unknown) => new Promise((resolve) => {
-        for (const listener of listeners) {
+        for (const listener of listeners.slice(1)) {
           if (listener(message, { url: tabUrl, frameId: 0, tab: { id: 1, url: tabUrl } }, resolve)) return;
         }
         resolve(undefined);

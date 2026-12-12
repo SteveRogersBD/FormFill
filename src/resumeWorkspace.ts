@@ -90,8 +90,8 @@ export async function useApplicationDocument(context: ResumeEditorContext, kind:
   if ((await chrome.tabs.get(context.tabId)).url !== context.url) throw new Error('The application changed. Your document version was saved.');
   const fieldId = target.frameFieldId ?? target.id;
   const result = await chrome.tabs.sendMessage(context.tabId, {
-    type: 'APPLYAI_FILL_FIELD',
-    fieldId,
+    type: 'APPLYAI_FILL_FIELDS',
+    values: {},
     resume: { fieldId, ...attachment },
   }, { frameId: target.frameId ?? 0 }) as { filled?: number; failed?: string[] };
   if (!result?.filled || result.failed?.includes(fieldId)) {
