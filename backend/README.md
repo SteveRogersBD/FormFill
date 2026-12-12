@@ -15,9 +15,11 @@ in `applyai_api/controllers` and call the Supabase data access code in
    The legacy `anon` API key also works in the publishable key field.
    For AI workflows, also set `SUPABASE_SECRET_KEY` and `OPENAI_API_KEY`.
    Keep both keys on the backend. Existing installations should apply
-   migrations `004` through `012` in order after the original migrations.
+   migrations `004` through `013` in order after the original migrations.
    Migration `012` adds the private editor drafts for the Docker document
    service. Apply it before you start that service.
+   Migration `013` adds submitted question and answer snapshots and the names
+   of the resume and cover letter versions used.
    `ALLOWED_ORIGINS` is optional. Set it to a comma-separated list of exact
    client origins when connecting a browser client.
 4. Run from the repository root in PowerShell:
@@ -92,8 +94,8 @@ session's most recent result. For a new generation, use a new request ID.
 | POST | `/api/applications/plans/<id>/questions/<field_id>/answer` | Revise an individual answer. |
 | PATCH | `/api/applications/plans/<id>/questions/<field_id>` | Save a manual edit, approval, and optional job-scoped answer memory. |
 | POST | `/api/applications/plans/<id>/chat` | Ask about the job using the session context. |
-| GET, POST | `/api/applications` | List or create application history. |
-| PATCH, DELETE | `/api/applications/<id>` | Update status or remove a history entry. |
+| GET, POST | `/api/applications` | List or create application history with optional submitted details. |
+| PATCH, DELETE | `/api/applications/<id>` | Update status and optional submitted details or remove an entry. |
 | GET, POST | `/api/document-versions` | List a library or save a named version from a draft session. |
 | POST, PATCH | `/api/document-versions/resume-files[/<id>]` | Save or replace a reviewed PDF resume version. |
 | GET, DELETE | `/api/document-versions/<id>` | Reopen or remove a saved version. |

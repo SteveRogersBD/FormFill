@@ -258,7 +258,9 @@ def update_history(identifier: str):
     changes = {"status": command.status}
     if command.details is not None:
         changes["details"] = history_details(command.details)
-    result = applications.update_application(g.access_token, session_id(identifier), changes)
+    result = applications.update_application(
+        g.access_token, session_id(identifier), changes
+    )
     if result is None:
         raise APIError(404, "Application not found.")
     return jsonify(result)
