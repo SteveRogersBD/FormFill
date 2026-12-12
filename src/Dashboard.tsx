@@ -1,12 +1,14 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import type { User } from './auth';
-import { deleteApplication, getResumeUrl, listApplications, loadPreferences, loadProfile, savePreferences, saveProfile, saveResume, updateApplication, type ApplicationRecord } from './data';
-import { emptyProfile, PROFILE_FIELDS, PROFILE_SECTIONS, resumeProfileSchema, type ProfileField, type ResumeProfile } from './profile';
+import { deleteApplication, getResumeUrl, listApplications, loadPreferences, loadProfile, savePreferences, saveProfile, saveProjects, saveResume, updateApplication, type ApplicationRecord } from './data';
+import { emptyProfile, PROFILE_FIELDS, PROFILE_SECTIONS, projectEntries, resumeProfileSchema, type ProfileField, type ResumeProfile } from './profile';
 import { CUSTOM_PREFERENCE_OPTION, customPreferenceAnswer, emptyPreferences, EMPLOYMENT_OVERVIEW_KEYS, PREFERENCE_FIELDS, PREFERENCE_GROUPS, preferenceAnswer, preferenceSelections, preferencesSchema, withCustomPreferenceAnswer, type AnswerKey, type PreferenceField, type Preferences } from './preferences';
 import { ProfileSection } from './ProfileSection';
 import { ProfileEditor } from './ProfileEditor';
 import { ProfileFieldsEditor } from './ProfileFieldsEditor';
 import { WorkExperienceEditor } from './WorkExperienceEditor';
+import { ProjectsEditor } from './ProjectsEditor';
+import { ProjectCards } from './ProjectCards';
 import { ExperienceTimeline } from './ExperienceTimeline';
 import { findProfileValue } from './fields';
 import { applicationAnchor, applicationsAnchor } from './applicationHistory';
@@ -124,7 +126,12 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => Prom
     try {
       const { extractProfile } = await import('./resumeParser');
       const extracted = await extractProfile(selected);
-      setProfile((current) => ({ ...extracted, github: current.github, resumePath: current.resumePath }));
+      setProfile((current) => ({
+        ...extracted,
+        github: current.github,
+        resumePath: current.resumePath,
+        projects: current.projects.some((entry) => typeof entry !== 'string') ? current.projects : extracted.projects,
+      }));
       setMessage('Resume parsed in this browser. Review every field and fill in anything that was missed.');
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not read this PDF.'); }
     finally { setWorking(false); }
@@ -132,7 +139,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => Prom
 
   const updateField = (key: ProfileField, rawValue: string) => {
     const field = PROFILE_FIELDS.find((item) => item.key === key);
-    const value = field?.list ? rawValue.split(field.key === 'skills' ? /\n|,/ : field.key === 'projects' ? /\n\s*\n/ : /\n/).map((item) => item.trim()).filter(Boolean) : rawValue;
+    const value = field?.list ? rawValue.split(field.key === 'skills' ? /\n|,/ : /\n/).map((item) => item.trim()).filter(Boolean) : rawValue;
     setDraftProfile((current) => ({ ...current, [key]: value }));
   };
 
@@ -147,6 +154,17 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => Prom
       if (editing === 'employment') {
         const saved = await savePreferences(preferencesSchema.parse(draftPreferences), user.uid);
         setPreferences(saved); setMessage('Standing answers saved. Scanned forms will use them from now on.');
+      } else if (editing === 'projects') {
+        const validated = resumeProfileSchema.shape.projects.safeParse(draftProfile.projects);
+        if (!validated.success) {
+          const issue = validated.error.issues[0];
+          const row = issue.path[0];
+          setEditorError(typeof row === 'number' ? `Project ${row + 1}: ${issue.message}` : issue.message);
+          return;
+        }
+        const saved = await saveProjects(projectEntries(validated.data), user.uid);
+        setProfile((current) => ({ ...current, ...saved }));
+        setMessage('Your projects are saved.');
       } else {
         const validated = resumeProfileSchema.safeParse(draftProfile);
         if (!validated.success) {
@@ -214,7 +232,9 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => Prom
       const extracted = await extractResumeWithAI(text);
       setProfile((current) => ({
         ...current,
-        ...Object.fromEntries(Object.entries(extracted).filter(([key, value]) => key !== 'resumePath' && (Array.isArray(value) ? value.length : value))),
+        ...Object.fromEntries(Object.entries(extracted).filter(([key, value]) => key !== 'resumePath'
+          && !(key === 'projects' && current.projects.some((entry) => typeof entry !== 'string'))
+          && (Array.isArray(value) ? value.length : value))),
       }));
       setMessage('OpenAI extracted resume details. Review them before saving.');
     } catch (reason) { setMessage(''); setError(reason instanceof Error ? reason.message : 'AI extraction failed. Your imported details are still available.'); }
@@ -247,7 +267,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => Prom
   const section = PROFILE_SECTIONS.find((item) => item.id === editing);
   const sectionCompletion = [Boolean(profile.fullName && profile.email), Boolean(profile.university), profile.workExperience.some((entry) => entry.jobTitle && entry.company), Boolean(profile.skills.length), Boolean(preferences.workAuthorized && preferences.sponsorshipNowOrFuture)];
   const completeSections = sectionCompletion.filter(Boolean).length;
-  const nextIncompleteSection = PROFILE_SECTIONS.find((_, index) => !sectionCompletion[index]) ?? PROFILE_SECTIONS[0];
+  const nextIncompleteSection = PROFILE_SECTIONS.filter(({ id }) => id !== 'projects').find((_, index) => !sectionCompletion[index]) ?? PROFILE_SECTIONS[0];
 
   return <div className="dashboard-shell">
     <aside className="dashboard-sidebar">
@@ -296,7 +316,10 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => Prom
               <ProfileSection id="experience" title="Work Experience" onEdit={() => openEditor('experience')} disabled={!loaded || working}><ExperienceTimeline entries={profile.workExperience} /></ProfileSection>
               <ProfileSection id="skills" title="Skills" onEdit={() => openEditor('skills')} disabled={!loaded || working}>
                 {profile.skills.length ? <div className="skills-chips">{profile.skills.map((skill, index) => <span className="skill-chip" key={`${skill}-${index}`}>{skill}</span>)}</div> : <p className="profile-empty">Add the skills you want to bring to your next role.</p>}
-                {(['projects', 'achievements'] as const).map((key) => profile[key].length > 0 && <div className="profile-supporting-details" key={key}><h3>{key === 'projects' ? 'Projects' : 'Achievements'}</h3><ul>{profile[key].map((item, index) => <li key={index}>{item}</li>)}</ul></div>)}
+                {profile.achievements.length > 0 && <div className="profile-supporting-details"><h3>Achievements</h3><ul>{profile.achievements.map((item, index) => <li key={index}>{item}</li>)}</ul></div>}
+              </ProfileSection>
+              <ProfileSection id="projects" title="Projects" onEdit={() => openEditor('projects')} disabled={!loaded || working}>
+                <ProjectCards entries={projectEntries(profile.projects)} />
               </ProfileSection>
               <div id="standing-answers"><ProfileSection id="employment" title="Equal Employment" onEdit={() => openEditor('employment')} disabled={!loaded || working}>
                 <p className="employment-intro">Common application questions, answered once. Voluntary answers stay optional.</p>
@@ -322,6 +345,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => Prom
     </div>}
     {!showingApplications && editing && section && <ProfileEditor title={section.title} busy={working} error={editorError} onClose={() => setEditing(null)} onSave={saveEditor}>
       {editing === 'experience' ? <WorkExperienceEditor value={draftProfile.workExperience} onChange={(entries) => setDraftProfile((current) => ({ ...current, workExperience: entries }))} />
+        : editing === 'projects' ? <ProjectsEditor value={projectEntries(draftProfile.projects)} onChange={(projects) => setDraftProfile((current) => ({ ...current, projects }))} />
         : editing === 'employment' ? <div className="standing-groups">{PREFERENCE_GROUPS.map((group) => <details className="standing-group" key={group.id} open={group.id === 'work-eligibility' || group.id === 'voluntary'}><summary><strong>{group.title}</strong><span className="field-count">{group.fields.filter(({ key }) => Boolean(preferenceAnswer(String(draftPreferences[key])))).length}/{group.fields.length}</span></summary><div className="field-grid">{group.fields.map((field) => <div className={`form-field ${field.multiline || field.multiple ? 'span-two' : ''}`} key={field.key} id={`sa-${field.key}`}><span id={`label-${field.key}`}>{field.label}</span><PreferenceControl field={field} value={String(draftPreferences[field.key])} onChange={(value) => updatePreference(field.key, value)} />{field.hint && <small className="field-note">{field.hint}</small>}</div>)}</div>{group.id === 'voluntary' && <label className="cloud-consent"><input type="checkbox" checked={draftPreferences.eeoOptIn} onChange={(event) => setDraftPreferences((current) => ({ ...current, eeoOptIn: event.target.checked }))} /> Use my voluntary answers when forms ask. Sharing stays off unless I enable this.</label>}</details>)}</div>
         : <ProfileFieldsEditor fields={section.fields} profile={draftProfile} onChange={updateField} />}
       <div className="editor-footer"><span className="field-note">Changes are saved only when you choose Update.</span><button type="button" className="button quiet" disabled={working} onClick={() => setEditing(null)}>Cancel</button></div>
