@@ -21,3 +21,4 @@ __pycache__/
 infra/onlyoffice/deployment.local.json
 infra/onlyoffice/onlyoffice.env
 infra/onlyoffice/application.env
+.env.localdev
