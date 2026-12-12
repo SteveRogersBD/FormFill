@@ -1,6 +1,6 @@
 import json
 from dataclasses import dataclass
-from typing import TypeVar
+from typing import TypeVar, overload
 
 from flask import current_app
 from openai import APIError as OpenAIError
@@ -82,9 +82,17 @@ def record_usage(run: ModelRun, response) -> None:
     )
 
 
+@overload
+def generate(run: ModelRun, rules: str, context: dict, turn: dict, output: type[Output]) -> Output: ...
+
+
+@overload
+def generate(run: ModelRun, rules: str, context: dict, turn: dict, output: None) -> str: ...
+
+
 def generate(
-    run: ModelRun, rules: str, context: dict, turn: dict, output: type[Output]
-) -> Output:
+    run: ModelRun, rules: str, context: dict, turn: dict, output: type[Output] | None
+) -> Output | str:
     settings = current_app.config
     if not settings["OPENAI_API_KEY"]:
         raise APIError(503, "The OpenAI API key is not configured.")
@@ -100,14 +108,19 @@ def generate(
         with OpenAI(
             api_key=settings["OPENAI_API_KEY"], timeout=60, max_retries=0
         ) as client:
-            response = client.responses.parse(
-                model=settings["OPENAI_MODEL"],
-                input=messages,
-                text_format=output,
-                max_output_tokens=MAX_OUTPUT_TOKENS,
-                store=False,
+            options = {
+                "model": settings["OPENAI_MODEL"],
+                "input": messages,
+                "max_output_tokens": MAX_OUTPUT_TOKENS,
+                "store": False,
                 **cache_options,
-            )
+            }
+            if output is None:
+                response = client.responses.create(**options)
+                draft = response.output_text
+            else:
+                response = client.responses.parse(text_format=output, **options)
+                draft = response.output_parsed
     except APITimeoutError:
         raise APIError(
             504, "OpenAI timed out. The previous draft is still available."
@@ -127,6 +140,6 @@ def generate(
         current_app.logger.warning(
             "Workflow usage settlement failed; reservation retained."
         )
-    if response.status != "completed" or response.output_parsed is None:
+    if response.status != "completed" or not draft:
         raise APIError(422, "OpenAI did not return a complete draft or answer.")
-    return response.output_parsed
+    return draft
