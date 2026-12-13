@@ -1,26 +1,149 @@
 # ApplyAI
 
-ApplyAI is a Chrome extension for reviewing resume details, tailoring documents, and filling job applications. The extension uses the [Flask API](backend/README.md), which runs the LangGraph workflows with OpenAI and uses Supabase for accounts, application history, and private files.
+ApplyAI is a Chrome extension that helps job seekers reuse reviewed profile details, prepare tailored documents, and fill supported job application forms. It proposes answers for the applicant to review. The applicant controls what to edit and submit.
 
-## Run the extension
+## Tech stack
 
-1. Set up Supabase and the Flask API using the [backend instructions](backend/README.md).
-2. Choose a build mode and copy its example file to the matching ignored env file:
-   - Local Flask API: copy `.env.example` to `.env.localdev`, then run `npm run build:local`.
-   - Production Vercel API: copy `.env.production.example` to `.env.production`, then run `npm run build:production` (or `npm run build`).
-3. Both examples point the document editor to `http://localhost:8080`. Change `VITE_DOCUMENT_SERVICE_URL` if your Docker document service uses another origin. See the [Docker instructions](infra/onlyoffice/README.md).
-4. Run `npm ci` before the first build. In Chrome, open `chrome://extensions`, enable Developer mode, and load the `dist` directory as an unpacked extension. Click **Reload** after each rebuild so Chrome uses that mode's API URL and permissions.
-5. Open ApplyAI and sign in with your Supabase email and password. If email confirmation is enabled, confirm the email and then return to ApplyAI to sign in.
+| Area | Technology |
+| --- | --- |
+| Browser extension | Chrome Manifest V3, TypeScript, React, Vite |
+| API | Python, Flask |
+| AI workflows | LangGraph and the OpenAI Responses API |
+| Accounts and data | Supabase Auth, Postgres, private Supabase Storage |
+| Resume and cover letter editing | ONLYOFFICE, a Node.js document service, and an isolated TeX Live worker in Docker |
 
-The build mode sets both the API URL in the extension and the matching host permission and Content Security Policy. Old entries on Chrome's Errors page can remain after a rebuild; clear them before checking errors from the newly loaded build. Keep OpenAI and Supabase secret keys in `backend/.env.local` or the Vercel project environment.
+## Features
 
-## Use ApplyAI
+- Review and edit a reusable profile, resume files, and common answers.
+- Scan supported job application forms in Chrome and fill fields with reviewed profile facts.
+- Draft answers for questions that need job context, then review or edit each suggestion.
+- Tailor resumes and cover letters, keep versions, and attach a selected resume to an application.
+- Track application history and revise drafts through a saved workflow session.
+- Keep final submission under the applicant’s control. ApplyAI does not submit a form automatically.
 
-- In the dashboard, review your profile and standing answers. Import a PDF locally or opt in to AI extraction. Choose whether to upload the PDF when saving.
-- Open a job application and click the ApplyAI toolbar icon. Grant access to the site when prompted. **Autofill** scans the form, uses saved facts, and asks the API for additional answers. Review the form and any outstanding questions before using the separate **Submit application** button.
-- Use job chat to ask about the posting or revise a particular answer using the controls beside the question. Follow-up instructions use the backend workflow session and revision.
-- Use the [resume and cover letter studio](RESUME_EDITOR.md) to review proposed edits, save versions, and attach a selected resume to the current application.
+## Requirements
 
-## Checks
+- Google Chrome desktop with support for Manifest V3 and Side Panel extensions.
+- Node.js 24.12 or newer and npm.
+- Python 3.12.
+- A Supabase project with email and password sign-in enabled.
+- An OpenAI API key for AI-generated application and document drafts.
+- Docker Desktop with Linux containers and at least 8 GB available to Docker if you want the ONLYOFFICE document studio. The basic profile and form workflow can run without this optional service.
 
-Run `npm run typecheck`, `npm test`, and `npm run build`. Backend setup, routes, and smoke checks are described in the [backend guide](backend/README.md).
+## Run locally
+
+### 1. Set up Supabase
+
+Create a Supabase project and enable the email and password provider under Authentication. Apply every SQL file in `backend/migrations/` in numeric order, from `001_profiles.sql` through `013_application_details.sql`, using the Supabase SQL Editor or your migration process. These migrations create the profile, file storage, workflow, application history, and document tables.
+
+If email confirmation is enabled, follow the confirmation email before signing in to the extension.
+
+### 2. Build and load the Chrome extension
+
+Run these commands from the repository root. They install JavaScript packages, create a local build configuration, and produce the unpacked extension in `dist/`.
+
+**Windows PowerShell:**
+
+```powershell
+npm ci
+Copy-Item .env.example .env.localdev
+# Edit .env.localdev. Keep VITE_API_URL at http://127.0.0.1:5000 for local Flask.
+# Keep VITE_DOCUMENT_SERVICE_URL at http://localhost:8080 only if you start the optional Docker service.
+# Otherwise set VITE_DOCUMENT_SERVICE_URL= before building.
+npm run build:local
+```
+
+**macOS or Linux:**
+
+```bash
+npm ci
+cp .env.example .env.localdev
+# Edit .env.localdev with the same values described above.
+# Otherwise set VITE_DOCUMENT_SERVICE_URL= before building.
+npm run build:local
+```
+
+In Chrome, open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked**, and select this project’s `dist` folder. Copy the extension ID shown on that page. After rebuilding, use **Reload** on the extension card so Chrome loads the new build.
+
+### 3. Configure and start the Flask API
+
+In a second terminal, create the Python environment from the `backend` folder, copy the example configuration, fill in your project values, and start Flask.
+
+**Windows PowerShell:**
+
+```powershell
+cd backend
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+Copy-Item .env.example .env.local
+# Edit .env.local before starting Flask.
+python -m pip install -r requirements.txt
+python -m flask --app app run --host 127.0.0.1 --port 5000
+```
+
+Check `http://127.0.0.1:5000/health` for `{"ok":true}` before signing in.
+
+**macOS or Linux:**
+
+```bash
+cd backend
+python3.12 -m venv .venv
+source .venv/bin/activate
+cp .env.example .env.local
+# Edit .env.local before starting Flask.
+python -m pip install -r requirements.txt
+python -m flask --app app run --host 127.0.0.1 --port 5000
+```
+
+Set these values in `backend/.env.local`:
+
+- `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` from your Supabase project.
+- `SUPABASE_SECRET_KEY` for server-side file and workflow operations. Keep this key on the backend.
+- `OPENAI_API_KEY` for AI drafting. The app can still use known profile facts without AI generation.
+- `ALLOWED_ORIGINS` to the exact extension origin, in this format: `chrome-extension://YOUR_EXTENSION_ID`. Replace `YOUR_EXTENSION_ID` with the ID from `chrome://extensions`, then restart Flask.
+
+The optional `OPENAI_MODEL`, daily usage limits, and reference prompt settings are documented in `backend/.env.example`. Never put Supabase secret or OpenAI keys in a `VITE_*` variable or in the extension build.
+
+Open the ApplyAI extension, create an account, review your profile, then open a job application and use the ApplyAI toolbar button. Grant site access when Chrome asks. Review filled fields and suggestions before submitting on the job site.
+
+### 4. Optional: run the document studio
+
+The resume and cover letter studio can use a local ONLYOFFICE and document service stack. Apply migration `012_office_sessions.sql` first if you have not already applied all migrations. Make sure `backend/.env.local` contains `SUPABASE_URL` and `SUPABASE_SECRET_KEY`. Keep `VITE_DOCUMENT_SERVICE_URL=http://localhost:8080` in `.env.localdev`, then, from the repository root, run:
+
+```bash
+docker compose -f infra/onlyoffice/compose.local.yaml up --build
+```
+
+The first start downloads and initializes the document server. When it is ready, `http://localhost:8080/api/health` should return a ready status. Rebuild the extension after changing `.env.localdev`. Stop the service with:
+
+```bash
+docker compose -f infra/onlyoffice/compose.local.yaml down
+```
+
+If you do not want to run Docker, clear `VITE_DOCUMENT_SERVICE_URL` in `.env.localdev` and rebuild. This leaves the optional ONLYOFFICE features disabled and uses the extension’s local resume editor. See [`infra/onlyoffice/README.md`](infra/onlyoffice/README.md) for hosted deployment instructions.
+
+## Production build
+
+Copy `.env.production.example` to `.env.production`, then set `VITE_API_URL` to your deployed Flask API and `VITE_DOCUMENT_SERVICE_URL` to your deployed HTTPS document service, or clear it to disable that service. Set `ALLOWED_ORIGINS` in the API environment to the exact production extension origin. Build with:
+
+```bash
+npm run build:production
+```
+
+The equivalent shortcut is `npm run build`. Deploy the Flask API with `backend` as the Vercel project root. Configure its secrets in Vercel’s environment settings. See [`backend/README.md`](backend/README.md) for API, deployment, and migration details.
+
+## Developer commands
+
+Run from the repository root:
+
+```bash
+npm run typecheck
+npm test
+npm run build
+```
+
+The document service also provides `npm ci` and `npm run check` from `document-service/`.
+
+## Configuration and data safety
+
+The archive includes example environment files only. Copy an example to the local filename named above and add your own credentials. Do not share `.env.local`, `.env.production`, service account keys, or real API secrets. The extension sends requests to the configured API; OpenAI and Supabase secret keys remain on the backend.
