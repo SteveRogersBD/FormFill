@@ -3,6 +3,7 @@ import { applicationAnswers } from './applicationHistory';
 import type { ApplicationScan } from './applicationPage';
 import { installQuestionBots } from './pageAssistant';
 import { openResumeOverlay } from './resumeOverlay';
+import { findApplyButton, isJobrightJobUrl, readJobrightJob } from './jobright';
 
 function inferContentPageContext(hostname: string, title: string, heading = '') {
   const host = hostname.toLowerCase();
@@ -461,6 +462,51 @@ function readJobPage(): ApplicationScan {
     company: job.company || context.company,
     role: job.role || context.role,
   };
+}
+
+let jobrightCapture: { channel: string; url?: string; stop: () => void } | null = null;
+// Keep this value in sync with jobright.ts.
+const JOBRIGHT_CAPTURE_SOURCE = 'applyai-jobright-capture';
+
+function listenForJobrightDestination(channel: string) {
+  jobrightCapture?.stop();
+  const capture: { channel: string; url?: string; stop: () => void } = { channel, stop: () => undefined };
+  const onMessage = (event: MessageEvent) => {
+    if (event.source !== window || event.origin !== location.origin) return;
+    const data = event.data as { source?: string; channel?: string; url?: string } | null;
+    if (data?.source !== JOBRIGHT_CAPTURE_SOURCE || data.channel !== channel || typeof data.url !== 'string' || !/^https?:\/\//i.test(data.url)) return;
+    if (!capture.url) capture.url = data.url;
+  };
+  window.addEventListener('message', onMessage);
+  capture.stop = () => {
+    window.removeEventListener('message', onMessage);
+    if (jobrightCapture === capture) jobrightCapture = null;
+  };
+  jobrightCapture = capture;
+  return capture;
+}
+
+async function clickJobrightApply(channel: string) {
+  const button = findApplyButton(document);
+  if (!button) return { clicked: false, error: 'No Apply button was found on this JobRight page.' };
+  const capture = channel ? listenForJobrightDestination(channel) : null;
+  button.click();
+  if (!capture) return { clicked: true };
+  const started = Date.now();
+  while (!capture.url && Date.now() - started < 2000) await new Promise((resolve) => setTimeout(resolve, 50));
+  const capturedUrl = capture.url;
+  capture.stop();
+  return { clicked: true, capturedUrl };
+}
+
+function disarmJobrightCapture(channel: string) {
+  jobrightCapture?.stop();
+  window.postMessage({ source: JOBRIGHT_CAPTURE_SOURCE, channel, stop: true }, location.origin);
+}
+
+function readJobrightMessage() {
+  if (!isJobrightJobUrl(location.href)) return { job: null, applyAvailable: false };
+  return readJobrightJob(document, location.href);
 }
 
 function setValue(element: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement, value: string) {
