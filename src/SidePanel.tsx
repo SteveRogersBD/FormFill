@@ -948,6 +948,16 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     <section className="panel-intro"><p className="eyebrow">APPLICATION ASSISTANT</p><h1>Let’s fill this out.</h1><p className="muted">Your profile stays yours. You choose what gets filled.</p></section>
     <ProfileLinkShortcuts key={`links:${user.uid}`} profile={profile} />
     <JobChat key={`chat:${user.uid}`} loadJob={(previous) => loadChatJob(previous, user.uid)} available={Boolean(apiOrigin)} />
+    {!jobrightMode && activeTab && (savedJobHint || jobChoice) && <section className="saved-job-hint" aria-label="Saved JobRight job">
+      <p className="field-hint">{savedJobHint ? `Job details from JobRight: ${savedJobHint.job.role} at ${savedJobHint.job.company}.` : 'No saved JobRight job will be used on this page.'}</p>
+      <label className="saved-job-choice"><span>Job details source</span>
+        <select aria-label="Job description source" value={!jobChoice ? 'auto' : jobChoice.jobId === null ? 'none' : jobChoice.jobId} onChange={(event) => { void chooseSavedJob(event.target.value); }}>
+          <option value="auto">Automatic</option>
+          {savedJobs.map((job) => <option key={job.id} value={job.id}>{`${job.role} at ${job.company}, saved ${new Date(job.savedAt).toLocaleDateString()}`}</option>)}
+          <option value="none">Do not use a saved job</option>
+        </select>
+      </label>
+    </section>}
     {error && <div className="notice error compact-notice" role="alert">{error}</div>}{notice && <div className="notice success compact-notice" role="status">{notice}</div>}
     {unanswered.length > 0 && <details className="notice info compact-notice" aria-label="Questions needing attention"><summary>{unanswered.length} unresolved question{unanswered.length === 1 ? '' : 's'}</summary><ul>{unanswered.map((field) => <li key={`${field.frameId ?? 0}-${field.id}`}><strong>{field.label}</strong><p className="field-hint">{field.reason}</p></li>)}</ul></details>}
     {optionalUnanswered.length > 0 && <details className="compact-notice" aria-label="Optional questions left blank"><summary>{optionalUnanswered.length} optional question{optionalUnanswered.length === 1 ? '' : 's'} left blank</summary><ul>{optionalUnanswered.map((field) => <li key={`${field.frameId ?? 0}-${field.id}`}><strong>{field.label}</strong><p className="field-hint">{field.reason}</p></li>)}</ul></details>}
@@ -961,13 +971,25 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
       {diagnosticStatus && <p className="field-hint" role="status">{diagnosticStatus}</p>}
       {diagnosticFallback && <textarea aria-label="Diagnostic logs" readOnly rows={8} value={diagnosticFallback} onFocus={(event) => event.target.select()} />}
     </details>
-    <label className="show-steps"><input type="checkbox" checked={showSteps} disabled={busy} onChange={(event) => setShowSteps(event.target.checked)} /> Show Steps</label>
-    {busy && showSteps && scan && <div><button className="button secondary" onClick={() => { void controlSteps(paused ? 'resume' : 'pause'); }}>{paused ? 'Resume' : 'Pause'}</button><button className="button secondary" onClick={() => { void controlSteps('stop'); }}>Stop</button></div>}
-    <button className="button primary wide scan-button" onClick={() => { void autofill(); }} disabled={loading || !restored || busy}>{busy ? 'Autofilling…' : 'Autofill'}</button>
-    {Boolean(apiOrigin) && <p className="field-hint autofill-cloud-hint">Autofill can send job details, profile facts, and saved answers to OpenAI.</p>}
-    <button className="button secondary wide" disabled={loading || busy} onClick={() => { void openDocumentEditor('resume'); }}>Edit Resume</button>
-    {import.meta.env.VITE_DOCUMENT_SERVICE_URL && <button className="button secondary wide" disabled={loading || busy} onClick={() => { void openDocumentEditor('cover-letter'); }}>Edit Cover Letter</button>}
-    <p className="field-hint">Opens a floating editor on the job page. Start with your default resume or choose another saved version.</p>
+    {jobrightMode ? (
+      <JobRightCard
+        job={jobrightJob}
+        status={jobrightStatus}
+        busy={busy}
+        onApply={() => { void applyToJob(); }}
+        onRead={() => { void readJobrightNow(); }}
+        onRetry={() => setJobrightNonce((value) => value + 1)}
+        onRemove={() => { void removeJobrightJob(); }}
+      />
+    ) : <>
+      <label className="show-steps"><input type="checkbox" checked={showSteps} disabled={busy} onChange={(event) => setShowSteps(event.target.checked)} /> Show Steps</label>
+      {busy && showSteps && scan && <div><button className="button secondary" onClick={() => { void controlSteps(paused ? 'resume' : 'pause'); }}>{paused ? 'Resume' : 'Pause'}</button><button className="button secondary" onClick={() => { void controlSteps('stop'); }}>Stop</button></div>}
+      <button className="button primary wide scan-button" onClick={() => { void autofill(); }} disabled={loading || !restored || busy}>{busy ? 'Autofilling…' : 'Autofill'}</button>
+      {Boolean(apiOrigin) && <p className="field-hint autofill-cloud-hint">Autofill can send job details, profile facts, and saved answers to OpenAI.</p>}
+      <button className="button secondary wide" disabled={loading || busy} onClick={() => { void openDocumentEditor('resume'); }}>Edit Resume</button>
+      {import.meta.env.VITE_DOCUMENT_SERVICE_URL && <button className="button secondary wide" disabled={loading || busy} onClick={() => { void openDocumentEditor('cover-letter'); }}>Edit Cover Letter</button>}
+      <p className="field-hint">Opens a floating editor on the job page. Start with your default resume or choose another saved version.</p>
+    </>}
     {scan && <section className="panel-section" aria-label="Submit application"><h2>Submit application</h2><p className="field-hint">Review the application on the job page, including any highlighted unanswered fields. This sends the form through the site’s submit button.</p><button className="button primary wide" onClick={submitPage} disabled={busy || stale || !scan.fields.length || submissionRequested || trackedApplication?.status === 'submitted'}>{submissionRequested ? 'Submission requested' : 'Submit application'}</button><p className="field-hint">The job site will block submission if required answers are still missing.</p></section>}
     {historyTarget && <section className="confirm-card">
       <p className="eyebrow">{filled ? 'AFTER YOU SUBMIT' : 'APPLICATION TRACKING'}</p>
