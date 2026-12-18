@@ -912,6 +912,26 @@ if (!contentWorld.__applyAiPageListenerInstalled) {
       sendResponse(readJobPage());
       return false;
     }
+    if (message?.type === 'APPLYAI_READ_JOBRIGHT_JOB') {
+      sendResponse(readJobrightMessage());
+      return false;
+    }
+    if (message?.type === 'APPLYAI_PRECLICK_JOBRIGHT_APPLY') {
+      const button = isJobrightJobUrl(location.href) ? findApplyButton(document) : undefined;
+      sendResponse({ found: Boolean(button), label: button ? cleanLabelText(button.textContent) : '' });
+      return false;
+    }
+    if (message?.type === 'APPLYAI_CLICK_JOBRIGHT_APPLY') {
+      void clickJobrightApply(typeof message.channel === 'string' ? message.channel : '').then(sendResponse).catch((reason) => {
+        sendResponse({ clicked: false, error: reason instanceof Error ? reason.message : 'Could not press the Apply button on this JobRight page.' });
+      });
+      return true;
+    }
+    if (message?.type === 'APPLYAI_DISARM_JOBRIGHT_APPLY') {
+      disarmJobrightCapture(typeof message.channel === 'string' ? message.channel : '');
+      sendResponse({ stopped: true });
+      return false;
+    }
     if (message?.type === 'APPLYAI_READ_APPLICATION_ANSWERS') {
       sendResponse(applicationAnswers(fieldsForHistory(scanFields()), message.frameId));
       return false;
