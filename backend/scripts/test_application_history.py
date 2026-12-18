@@ -85,6 +85,24 @@ class ApplicationHistoryTest(TestCase):
         self.assertEqual(status.status_code, 200, status.json)
         self.assertEqual(self.rest.call_args.kwargs["json"], {"status": "interview"})
 
+    def test_keeps_an_optional_job_description_with_details(self):
+        details = {**self.details, "job_description": "Full job description."}
+        row = {"id": self.application_id, "details": details}
+        self.rest.return_value = [row]
+        response = self.client.patch(
+            f"/api/applications/{self.application_id}",
+            headers=self.headers,
+            json={"status": "submitted", "details": details},
+        )
+        self.assertEqual(response.status_code, 200, response.json)
+        self.assertEqual(self.rest.call_args.kwargs["json"]["details"], details)
+        rejected = self.client.patch(
+            f"/api/applications/{self.application_id}",
+            headers=self.headers,
+            json={"status": "submitted", "details": {**self.details, "job_description": "x" * 35_001}},
+        )
+        self.assertEqual(rejected.status_code, 400, rejected.json)
+
     def test_rejects_a_missing_version_or_a_version_of_the_wrong_kind(self):
         for version in ({"id": str(uuid4()), "name": "Other user's file"}, self.letter):
             with self.subTest(version=version):
