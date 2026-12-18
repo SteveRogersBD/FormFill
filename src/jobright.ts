@@ -1,6 +1,7 @@
 import type { SavedJob } from './savedJobs';
 
 export const SAVED_JOB_DESCRIPTION_LIMIT = 35_000;
+export const APPLY_WATCH_TTL_MS = 20_000;
 const JOB_PATH = /^\/jobs\/info\/([^/?#]+)\/?$/;
 
 export function isJobrightHost(hostname: string): boolean {

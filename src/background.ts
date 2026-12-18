@@ -1,5 +1,6 @@
 import { captureSubmittedAnswers, trackedApplicationFor } from './applicationHistory';
 import type { ApplicationAnswer } from './data';
+import { APPLY_WATCH_TTL_MS } from './jobright';
 
 chrome.action.onClicked.addListener((tab) => {
   if (typeof tab.id !== 'number') return;
@@ -51,7 +52,7 @@ chrome.runtime.onMessage.addListener((message: {
   return true;
 });
 
-export const APPLY_WATCH_TTL_MS = 20_000;
+export { APPLY_WATCH_TTL_MS } from './jobright';
 export const APPLY_WATCH_STORAGE_KEY = 'applyAiApplyWatch';
 export const applyWatchResultKey = (uid: string) => `applyAiApplyResult:${uid}`;
 
