@@ -129,7 +129,7 @@ export function useLatexResumeEditor(uid: string) {
     setNotice('');
     const initial = current.current;
     try {
-      const job = context ? await readApplicationJob(context.tabId, context.url) : initial.job;
+      const job = context ? await readApplicationJob(context.tabId, context.url, uid) : initial.job;
       update({ job });
       const sourceVersion = library.versions.find((version) => version.id === (initial.selectedId || library.defaultId));
       const sourcePath = sourceVersion?.pdfPath || profile.resumePath;

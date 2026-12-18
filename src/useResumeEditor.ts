@@ -156,7 +156,7 @@ export function useResumeEditor(uid: string) {
     if (aiScope === 'selection' && !selection.length) { setError('Select text in the resume before asking AI to edit the selection.'); return; }
     setBusy('Preparing AI changes…'); setError(''); setNotice(''); setProposal(null);
     try {
-      const currentJob = context ? await readApplicationJob(context.tabId, context.url) : job;
+      const currentJob = context ? await readApplicationJob(context.tabId, context.url, uid) : job;
       setJob(currentJob);
       const result = await tailorResume(document, currentJob, instruction, aiScope === 'selection' ? selection : undefined, aiConversation.current);
       aiConversation.current = result.conversation;
