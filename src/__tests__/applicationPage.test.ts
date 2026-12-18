@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { completeJobContext, hostPermissionPattern, inferApplicationContext, isGreenhouseHost, readApplicationJob, scanActivePage } from '../applicationPage';
-import { saveSavedJob, type SavedJob } from '../savedJobs';
+import { saveApplicationJobTarget, saveSavedJob, type SavedJob } from '../savedJobs';
 
 afterEach(() => vi.unstubAllGlobals());
 describe('full job context', () => {
@@ -171,6 +171,23 @@ describe('saved JobRight job context', () => {
     const withSaved = await completeJobContext(application, 'user', 3);
     expect(withSaved.description).toBe('Full JobRight description');
     expect(withSaved.contextWarning).toBeUndefined();
+  });
+
+  it('uses the saved job for the employer tab opened by Apply to this job', async () => {
+    await saveSavedJob('user', savedJob({ savedAt: Date.now() - 1_000 }));
+    await saveApplicationJobTarget('user', 3, 'job-1');
+    const result = await completeJobContext({ ...application, company: '', role: 'Software Intern', description: 'Page description' }, 'user', 3);
+    expect(result.description).toBe('Full JobRight description');
+  });
+
+  it('does not let a role-only or company-only match replace the page description', async () => {
+    await saveSavedJob('user', savedJob({ savedAt: Date.now() - 1_000 }));
+    const roleOnly = await completeJobContext({ ...application, company: 'Other Co', role: 'Software Engineer Intern', description: 'Page description' }, 'user', 3);
+    expect(roleOnly.description).toBe('Page description');
+    const companyOnly = await completeJobContext({ ...application, company: 'Prophet', role: 'Accountant', description: 'Page description' }, 'user', 3);
+    expect(companyOnly.description).toBe('Page description');
+    const roleOnlyWithoutText = await completeJobContext({ ...application, company: 'Other Co', role: 'Software Engineer Intern' }, 'user', 3);
+    expect(roleOnlyWithoutText.description).toBe('Full JobRight description');
   });
 
   it('reads the saved job description in readApplicationJob when the page has none', async () => {

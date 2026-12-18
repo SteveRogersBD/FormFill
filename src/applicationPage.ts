@@ -1,5 +1,5 @@
 import type { DetectedField } from './fields';
-import { applySavedJob, resolveSavedJob } from './savedJobs';
+import { applySavedJob, isSavedJobAuthoritative, resolveSavedJob } from './savedJobs';
 
 export type ApplicationPlatform = 'greenhouse' | 'standard';
 
@@ -31,10 +31,11 @@ export async function completeJobContext(scan: ApplicationScan, uid?: string, ta
   const saved = uid
     ? await resolveSavedJob(uid, { url: scan.url, company: scan.company, role: scan.role || scan.title }, tabId).catch(() => undefined)
     : undefined;
-  // The JobRight posting is the source of truth for its jobs, even when the
-  // application page contains its own description. The recent-job match is a
-  // last resort, so a page's own description still wins for other applications.
-  if (saved && saved.match !== 'recent') return applySavedJob(scan, saved.job);
+  // The JobRight posting is the source of truth for its jobs: an explicit
+  // choice, the employer tab opened by Apply, a URL match, or a company and
+  // role match. Role-only, company-only, and recent matches only fill missing
+  // text, so a page's own or linked description still wins for other sources.
+  if (saved && isSavedJobAuthoritative(saved.match)) return applySavedJob(scan, saved.job);
   if (scan.description?.trim()) return scan;
   const missing = { ...scan, contextWarning: 'The full job description was not found. Profile-based answers can proceed; company-specific details are limited.' };
   const fallback = (result: ApplicationScan) => (saved ? applySavedJob(result, saved.job) : result);
