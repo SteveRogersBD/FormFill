@@ -246,13 +246,15 @@ describe('JobRight job flow', () => {
     expect(order.indexOf('hook')).toBeLessThan(order.indexOf('content:APPLYAI_CLICK_JOBRIGHT_APPLY'));
     expect(panel.runtimeSend).toHaveBeenCalledWith({ type: 'APPLYAI_ARM_APPLY_WATCH', uid: 'user', windowId: 7, tabId: 1, jobrightUrl });
     expect(panel.chrome.permissions.contains).toHaveBeenCalledWith({ permissions: ['tabs'] });
-    expect(panel.executeScript).toHaveBeenCalledWith(expect.objectContaining({ world: 'MAIN', target: { tabId: 1, frameIds: [0] }, func: expect.any(Function) }));
+    expect(panel.executeScript).toHaveBeenCalledWith(expect.objectContaining({ world: 'MAIN', target: { tabId: 1, frameIds: [0] }, func: expect.any(Function), args: [expect.any(String), expect.any(Number), 'applyai-jobright-capture'] }));
     await act(async () => {
       const result = { watchId: 'watch-1', kind: 'newTab', tabId: 9, url: employerUrl, at: Date.now() };
       for (const listener of panel.runtimeListeners) listener({ type: 'APPLYAI_APPLY_WATCH_RESULT', result });
     });
     await vi.waitFor(() => expect(panel.chrome.tabs.update).toHaveBeenCalledWith(9, { active: true }));
     expect(panel.runtimeSend).toHaveBeenCalledWith({ type: 'APPLYAI_CANCEL_APPLY_WATCH', watchId: 'watch-1' });
+    expect(panel.runtimeSend.mock.calls.filter(([request]) => request.type === 'APPLYAI_CANCEL_APPLY_WATCH')).toHaveLength(1);
+    expect(sessionStore.get('applyAiApplicationJobTarget:user:9')).toEqual({ jobId: job.id, at: expect.any(Number) });
   });
 
   it('opens the captured employer URL in a new active tab', async () => {
@@ -270,6 +272,7 @@ describe('JobRight job flow', () => {
     await act(async () => { button('Apply to this job').click(); });
     await vi.waitFor(() => expect(panel.chrome.tabs.create).toHaveBeenCalledWith({ url: employerUrl, active: true }));
     expect(panel.runtimeSend).toHaveBeenCalledWith({ type: 'APPLYAI_CANCEL_APPLY_WATCH', watchId: 'watch-2' });
+    expect(sessionStore.get('applyAiApplicationJobTarget:user:22')).toEqual({ jobId: job.id, at: expect.any(Number) });
   });
 
   it('clicks once without a watcher when the optional tabs permission is denied', async () => {
@@ -295,7 +298,7 @@ describe('JobRight job flow', () => {
 
   it('shows the saved JobRight job hint on the employer tab and lets the applicant change it', async () => {
     const second = { ...job, id: 'job-2', url: 'https://jobright.ai/jobs/info/job-2', role: 'Product Designer', company: 'Other Co' };
-    const panel = await showPanel({ activeUrl: employerUrl, local: { 'applyAiSavedJobs:user': [job, second] } });
+    const panel = await showPanel({ activeUrl: employerUrl, local: { 'applyAiSavedJobs:user': [job, second] }, session: { 'applyAiApplicationJobTarget:user:1': { jobId: job.id, at: Date.now() } } });
     await vi.waitFor(() => expect(host.textContent).toContain('Job details from JobRight: Software Engineer Intern at Prophet.'));
     expect([...host.querySelectorAll<HTMLSelectElement>('select[aria-label="Job description source"] option')].map((option) => option.textContent)).toEqual(expect.arrayContaining(['Automatic', 'Do not use a saved job']));
     await act(async () => {
@@ -315,19 +318,26 @@ describe('JobRight job flow', () => {
     expect(button('Autofill')).toBeTruthy();
   });
 
-  it('saves the job description with submitted application answers', async () => {
+  it('labels a weak saved-job match as a fallback used only without page text', async () => {
+    await showPanel({ activeUrl: employerUrl, local: { 'applyAiSavedJobs:user': [job] } });
+    await vi.waitFor(() => expect(host.textContent).toContain('Saved JobRight job: Software Engineer Intern at Prophet. Used only when this page has no job description.'));
+    expect(host.textContent).not.toContain('Job details from JobRight:');
+  });
+
+  const submittedSession = (description: string) => {
     const scan = {
       fields: [{ id: 'frame-0-essay', frameId: 0, frameFieldId: 'essay', label: 'Why do you want to join?', type: 'textarea', required: true, options: [], selector: '[data-applyai-field="essay"]' }],
-      title: 'Apply', url: employerUrl, platform: 'standard', company: 'Prophet', role: 'Software Engineer Intern', description: 'Full JobRight description', tabId: 1,
+      title: 'Apply', url: employerUrl, platform: 'standard', company: 'Prophet', role: 'Software Engineer Intern', description, tabId: 1,
     };
     const workspace = { version: 2, uid: 'user', tabId: 1, scan, plan: null, values: {}, confirmed: {}, manualDone: {}, edited: [], company: 'Prophet', role: 'Software Engineer Intern', outcomes: {}, updatedAt: 1 };
-    await showPanel({
-      activeUrl: employerUrl,
-      session: {
-        'applyAiWorkspace:user': workspace,
-        'applyAiSubmittedAnswers:user:1:0': { url: employerUrl, questions: [{ field_id: 'frame-0-essay', question: 'Why do you want to join?', section: '', answer: 'Because.' }] },
-      },
-    });
+    return {
+      'applyAiWorkspace:user': workspace,
+      'applyAiSubmittedAnswers:user:1:0': { url: employerUrl, questions: [{ field_id: 'frame-0-essay', question: 'Why do you want to join?', section: '', answer: 'Because.' }] },
+    };
+  };
+
+  it('saves the job description with submitted application answers', async () => {
+    await showPanel({ activeUrl: employerUrl, session: submittedSession('Full JobRight description') });
     const save = vi.mocked(saveApplication);
     save.mockResolvedValueOnce({ id: 'saved', company: 'Prophet', role: 'Software Engineer Intern', url: employerUrl, status: 'submitted' });
     await vi.waitFor(() => expect(button('I submitted this application')).toBeTruthy());
@@ -338,5 +348,16 @@ describe('JobRight job flow', () => {
       url: employerUrl, status: 'submitted',
       details: { job_description: 'Full JobRight description', questions: [expect.objectContaining({ question: 'Why do you want to join?', answer: 'Because.' })] },
     });
+  });
+
+  it('caps the saved job description at 35,000 characters', async () => {
+    await showPanel({ activeUrl: employerUrl, session: submittedSession('x'.repeat(40_000)) });
+    const save = vi.mocked(saveApplication);
+    save.mockResolvedValueOnce({ id: 'saved', company: 'Prophet', role: 'Software Engineer Intern', url: employerUrl, status: 'submitted' });
+    await vi.waitFor(() => expect(button('I submitted this application')).toBeTruthy());
+    await act(async () => { button('I submitted this application').click(); });
+    await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
+    const details = save.mock.calls[0][1].details!;
+    expect(details.job_description).toBe('x'.repeat(35_000));
   });
 });

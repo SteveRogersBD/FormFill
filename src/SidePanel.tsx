@@ -15,8 +15,8 @@ import { matchQuestion } from './questions';
 import { beginDiagnosticRun, diagnostic, readDiagnosticLog } from './diagnostics';
 import { JobChat, type JobChatContext } from './JobChat';
 import { ProfileLinkShortcuts } from './ProfileLinkShortcuts';
-import { APPLY_WATCH_TTL_MS, captureJobrightDestination, isJobrightJobUrl } from './jobright';
-import { listSavedJobs, readApplicationJobChoice, removeSavedJob, resolveSavedJob, saveApplicationJobChoice, saveSavedJob, type JobChoice, type ResolvedSavedJob, type SavedJob } from './savedJobs';
+import { APPLY_WATCH_TTL_MS, captureJobrightDestination, isJobrightJobUrl, JOBRIGHT_CAPTURE_SOURCE, SAVED_JOB_DESCRIPTION_LIMIT } from './jobright';
+import { isSavedJobAuthoritative, listSavedJobs, readApplicationJobChoice, removeSavedJob, resolveSavedJob, saveApplicationJobChoice, saveApplicationJobTarget, saveSavedJob, type JobChoice, type ResolvedSavedJob, type SavedJob } from './savedJobs';
 import { JobRightCard, type JobRightCardStatus } from './JobRightCard';
 
 type UnansweredQuestion = { id: string; label: string; reason: string; frameId?: number };
@@ -118,6 +118,7 @@ function waitForApplyResult(uid: string, watchId: string, timeoutMs: number, reg
     };
     const timer = setTimeout(() => finish(null), timeoutMs);
     register(() => finish(null));
+    if (settled) return;
     chrome.runtime?.onMessage?.addListener?.(onMessage);
     chrome.storage?.onChanged?.addListener?.(onChanged);
     if (watchId) {
@@ -748,8 +749,8 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
         questions.push(...remaining.flat());
       }
       if (!questions.length) throw new Error('No answers could be read from the job form. If it is still open, return to that tab and try saving again.');
-      const jobDescription = (matchingScan?.description ?? scan?.description ?? '').trim();
-    const details = { questions, resume_version: resumeVersion, cover_letter_version: letterVersion, ...(jobDescription ? { job_description: jobDescription } : {}) };
+      const jobDescription = (matchingScan?.description ?? scan?.description ?? '').trim().slice(0, SAVED_JOB_DESCRIPTION_LIMIT);
+      const details = { questions, resume_version: resumeVersion, cover_letter_version: letterVersion, ...(jobDescription ? { job_description: jobDescription } : {}) };
       const saved = trackedApplication ? await updateApplication(user.uid, trackedApplication.id, 'submitted', details) : await saveApplication(user.uid, {
         company: historyTarget.company.trim() || new URL(historyTarget.url).hostname,
         role: historyTarget.role.trim() || 'Application',
@@ -853,12 +854,19 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     let channel = '';
     let cancelled = false;
     let stopWaiting: (() => void) | null = null;
+    let cleaned = false;
     const cleanup = () => {
       cancelled = true;
       stopWaiting?.();
       stopWaiting = null;
+      if (cleaned) return;
+      cleaned = true;
       cancelApplyWatch(watchId);
-      if (channel) void sendToJobrightTab(tabId, { type: 'APPLYAI_DISARM_JOBRIGHT_APPLY', channel }).catch(() => undefined);
+      if (channel) {
+        try {
+          void Promise.resolve(chrome.tabs.sendMessage(tabId, { type: 'APPLYAI_DISARM_JOBRIGHT_APPLY', channel }, { frameId: 0 })).catch(() => undefined);
+        } catch { /* The JobRight tab may already be gone. */ }
+      }
       if (applyCleanup.current === cleanup) applyCleanup.current = null;
     };
     applyCleanup.current = cleanup;
@@ -890,14 +898,18 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
       const watchPromise = watchId ? waitForApplyResult(uid, watchId, APPLY_WATCH_TTL_MS, (cancel) => { stopWaiting = cancel; }) : Promise.resolve(null);
       channel = randomId();
       // Install the destination hook in the page world before pressing Apply.
-      await chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, world: 'MAIN', func: captureJobrightDestination, args: [channel, Math.max(1000, APPLY_WATCH_TTL_MS - (Date.now() - watchStarted))] }).catch(() => undefined);
+      await chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, world: 'MAIN', func: captureJobrightDestination, args: [channel, Math.max(1000, APPLY_WATCH_TTL_MS - (Date.now() - watchStarted)), JOBRIGHT_CAPTURE_SOURCE] }).catch(() => undefined);
       if (cancelled) return;
       const clicked = await sendToJobrightTab<{ clicked?: boolean; capturedUrl?: string; error?: string }>(tabId, { type: 'APPLYAI_CLICK_JOBRIGHT_APPLY', channel });
       if (cancelled) return;
       if (!clicked?.clicked) throw new Error(clicked?.error || 'Could not press the Apply button on this JobRight page.');
       if (clicked.capturedUrl) {
         cleanup();
-        await chrome.tabs.create({ url: clicked.capturedUrl, active: true });
+        const created = await chrome.tabs.create({ url: clicked.capturedUrl, active: true });
+        if (created?.id) {
+          await saveApplicationJobTarget(uid, created.id, jobrightJob.id).catch(() => undefined);
+          setChoiceVersion((version) => version + 1);
+        }
         return;
       }
       const result = await watchPromise;
@@ -909,11 +921,17 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
       }
       cleanup();
       if (result.kind === 'newTab') {
+        await saveApplicationJobTarget(uid, result.tabId, jobrightJob.id).catch(() => undefined);
+        setChoiceVersion((version) => version + 1);
         await chrome.tabs.update(result.tabId, { active: true }).catch(() => undefined);
         return;
       }
       // JobRight navigated the same tab: move the application to a new tab and restore JobRight.
       const created = await chrome.tabs.create({ url: result.url, active: true }).catch(() => undefined);
+      if (created?.id) {
+        await saveApplicationJobTarget(uid, created.id, jobrightJob.id).catch(() => undefined);
+        setChoiceVersion((version) => version + 1);
+      }
       await chrome.tabs.update(tabId, { url: jobrightJob.url }).catch(() => undefined);
       if (created?.id) await chrome.tabs.update(created.id, { active: true }).catch(() => undefined);
     } catch (reason) {
@@ -949,7 +967,10 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     <ProfileLinkShortcuts key={`links:${user.uid}`} profile={profile} />
     <JobChat key={`chat:${user.uid}`} loadJob={(previous) => loadChatJob(previous, user.uid)} available={Boolean(apiOrigin)} />
     {!jobrightMode && activeTab && (savedJobHint || jobChoice) && <section className="saved-job-hint" aria-label="Saved JobRight job">
-      <p className="field-hint">{savedJobHint ? `Job details from JobRight: ${savedJobHint.job.role} at ${savedJobHint.job.company}.` : 'No saved JobRight job will be used on this page.'}</p>
+      <p className="field-hint">{savedJobHint ? isSavedJobAuthoritative(savedJobHint.match)
+        ? `Job details from JobRight: ${savedJobHint.job.role} at ${savedJobHint.job.company}.`
+        : `Saved JobRight job: ${savedJobHint.job.role} at ${savedJobHint.job.company}. Used only when this page has no job description.`
+        : 'No saved JobRight job will be used on this page.'}</p>
       <label className="saved-job-choice"><span>Job details source</span>
         <select aria-label="Job description source" value={!jobChoice ? 'auto' : jobChoice.jobId === null ? 'none' : jobChoice.jobId} onChange={(event) => { void chooseSavedJob(event.target.value); }}>
           <option value="auto">Automatic</option>
