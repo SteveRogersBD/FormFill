@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { completeJobContext, hostPermissionPattern, inferApplicationContext, isGreenhouseHost, readApplicationJob, scanActivePage } from '../applicationPage';
+import { saveSavedJob, type SavedJob } from '../savedJobs';
 
 afterEach(() => vi.unstubAllGlobals());
 describe('full job context', () => {
@@ -102,6 +103,90 @@ describe('Greenhouse application context', () => {
       platform: 'standard',
       company: '',
       role: 'Product Designer',
+    });
+  });
+});
+
+describe('saved JobRight job context', () => {
+  const local = new Map<string, unknown>();
+  const session = new Map<string, unknown>();
+  const storageArea = (store: Map<string, unknown>) => ({
+    get: async (key: string | null) => (key === null ? Object.fromEntries(store) : { [key]: store.get(key) }),
+    set: async (data: Record<string, unknown>) => { for (const [key, value] of Object.entries(data)) store.set(key, structuredClone(value)); },
+    remove: async (keys: string | string[]) => { for (const key of Array.isArray(keys) ? keys : [keys]) store.delete(key); },
+  });
+  const savedJob = (overrides: Partial<SavedJob> = {}): SavedJob => ({
+    id: 'job-1',
+    url: 'https://jobright.ai/jobs/info/job-1',
+    source: 'jobright',
+    company: 'Prophet',
+    role: 'Software Engineer Intern',
+    location: 'New York, NY',
+    employmentType: 'Intern',
+    pay: '',
+    description: 'Full JobRight description',
+    savedAt: Date.now(),
+    ...overrides,
+  });
+  const application = {
+    fields: [], title: 'Apply', url: 'https://jobs.ashbyhq.com/prophet/apply', platform: 'standard' as const, company: 'Prophet', role: 'Software Engineer Intern',
+  };
+
+  beforeEach(() => {
+    local.clear();
+    session.clear();
+    vi.stubGlobal('chrome', { storage: { local: storageArea(local), session: storageArea(session) } });
+  });
+
+  it('prefers the matched JobRight posting over the page description', async () => {
+    await saveSavedJob('user', savedJob());
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+    const result = await completeJobContext({ ...application, description: 'Page description', contextWarning: 'Old warning' }, 'user', 3);
+    expect(result.description).toBe('Full JobRight description');
+    expect(result.contextWarning).toBeUndefined();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('keeps the page description for another source when only the recent fallback matches', async () => {
+    await saveSavedJob('user', savedJob({ savedAt: Date.now() - 1_000 }));
+    const result = await completeJobContext({ ...application, company: 'Other Co', role: 'Accountant', description: 'Page description' }, 'user', 3);
+    expect(result.description).toBe('Page description');
+  });
+
+  it('uses the linked posting before the recent fallback', async () => {
+    await saveSavedJob('user', savedJob({ savedAt: Date.now() - 1_000 }));
+    const fetch = vi.fn().mockResolvedValue({ ok: true, text: async () => '<div data-job-description>Linked posting description</div>' });
+    vi.stubGlobal('fetch', fetch);
+    const result = await completeJobContext({ ...application, company: 'Other Co', role: 'Accountant', jobUrl: 'https://jobs.ashbyhq.com/prophet/posting' }, 'user', 3);
+    expect(result.description).toBe('Linked posting description');
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it('fills a missing description from the recent saved job and keeps today\'s warning without one', async () => {
+    const withoutSaved = await completeJobContext(application, 'user', 3);
+    expect(withoutSaved.contextWarning).toContain('The full job description was not found');
+    expect(withoutSaved.description).toBeUndefined();
+    await saveSavedJob('user', savedJob());
+    const withSaved = await completeJobContext(application, 'user', 3);
+    expect(withSaved.description).toBe('Full JobRight description');
+    expect(withSaved.contextWarning).toBeUndefined();
+  });
+
+  it('reads the saved job description in readApplicationJob when the page has none', async () => {
+    await saveSavedJob('user', savedJob());
+    vi.stubGlobal('chrome', {
+      storage: { local: storageArea(local), session: storageArea(session) },
+      tabs: {
+        get: vi.fn().mockResolvedValue({ url: application.url }),
+        sendMessage: vi.fn().mockResolvedValue({ ...application, fields: [] }),
+      },
+      scripting: { executeScript: vi.fn().mockResolvedValue([{ frameId: 0 }]) },
+    });
+    expect(await readApplicationJob(42, application.url, 'user')).toEqual({
+      company: 'Prophet',
+      role: 'Software Engineer Intern',
+      description: 'Full JobRight description',
     });
   });
 });
