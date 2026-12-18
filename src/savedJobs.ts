@@ -18,7 +18,13 @@ export const savedJobSchema = z.object({
 });
 export type SavedJob = z.infer<typeof savedJobSchema>;
 
-export type SavedJobMatch = 'url' | 'company_role' | 'role' | 'company' | 'recent' | 'chosen';
+export type SavedJobMatch = 'url' | 'company_role' | 'role' | 'company' | 'recent' | 'chosen' | 'apply';
+
+// Only these matches make the JobRight posting the source of truth for the job
+// description. Role, company, and recent matches only fill missing text.
+export function isSavedJobAuthoritative(match: SavedJobMatch): boolean {
+  return match === 'chosen' || match === 'apply' || match === 'url' || match === 'company_role';
+}
 export interface ResolvedSavedJob {
   job: SavedJob;
   match: SavedJobMatch;
@@ -33,6 +39,13 @@ export interface SavedJobQuery {
 const savedJobsKey = (uid: string) => `applyAiSavedJobs:${uid}`;
 const jobChoicePrefix = (uid: string) => `applyAiApplicationJob:${uid}:`;
 const jobChoiceKey = (uid: string, tabId: number) => `${jobChoicePrefix(uid)}${tabId}`;
+const jobTargetPrefix = (uid: string) => `applyAiApplicationJobTarget:${uid}:`;
+const jobTargetKey = (uid: string, tabId: number) => `${jobTargetPrefix(uid)}${tabId}`;
+export const APPLY_JOB_TARGET_TTL_MS = 2 * 60 * 60 * 1000;
+interface ApplyJobTarget {
+  jobId: string;
+  at: number;
+}
 
 function localStore() {
   return typeof chrome !== 'undefined' ? chrome.storage?.local : undefined;
@@ -98,7 +111,7 @@ export function clearSavedJobs(uid: string): Promise<void> {
     if (session) {
       try {
         const stored = await session.get(null);
-        const choiceKeys = Object.keys(stored).filter((key) => key.startsWith(jobChoicePrefix(uid)));
+        const choiceKeys = Object.keys(stored).filter((key) => key.startsWith(jobChoicePrefix(uid)) || key.startsWith(jobTargetPrefix(uid)));
         if (choiceKeys.length) await session.remove(choiceKeys);
       } catch { /* Session storage may be unavailable. */ }
     }
@@ -198,16 +211,43 @@ export async function saveApplicationJobChoice(uid: string, tabId: number, url: 
   else await session.set({ [key]: { url, jobId } satisfies JobChoice });
 }
 
+export async function saveApplicationJobTarget(uid: string, tabId: number, jobId: string, now = Date.now()): Promise<void> {
+  const session = sessionStore();
+  if (!session || !uid) return;
+  await session.set({ [jobTargetKey(uid, tabId)]: { jobId, at: now } satisfies ApplyJobTarget });
+}
+
+export async function readApplicationJobTarget(uid: string, tabId: number, now = Date.now()): Promise<string | undefined> {
+  const session = sessionStore();
+  if (!session || !uid) return undefined;
+  try {
+    const key = jobTargetKey(uid, tabId);
+    const stored = (await session.get(key))[key] as Partial<ApplyJobTarget> | undefined;
+    if (!stored || typeof stored.jobId !== 'string' || typeof stored.at !== 'number') return undefined;
+    return now - stored.at <= APPLY_JOB_TARGET_TTL_MS ? stored.jobId : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function resolveSavedJob(uid: string, query: SavedJobQuery, tabId?: number, now = Date.now()): Promise<ResolvedSavedJob | undefined> {
   if (!uid) return undefined;
   const savedJobs = await listSavedJobs(uid);
   if (!savedJobs.length) return undefined;
-  if (tabId !== undefined && query.url) {
-    const choice = await readApplicationJobChoice(uid, tabId, query.url);
-    if (choice) {
-      if (choice.jobId === null) return undefined;
-      const chosen = savedJobs.find((job) => job.id === choice.jobId);
-      if (chosen) return { job: chosen, match: 'chosen' };
+  if (tabId !== undefined) {
+    // An explicit choice wins over the job opened by the Apply button.
+    if (query.url) {
+      const choice = await readApplicationJobChoice(uid, tabId, query.url);
+      if (choice) {
+        if (choice.jobId === null) return undefined;
+        const chosen = savedJobs.find((job) => job.id === choice.jobId);
+        if (chosen) return { job: chosen, match: 'chosen' };
+      }
+    }
+    const targetId = await readApplicationJobTarget(uid, tabId, now);
+    if (targetId) {
+      const target = savedJobs.find((job) => job.id === targetId);
+      if (target) return { job: target, match: 'apply' };
     }
   }
   return matchSavedJob(query, savedJobs, now);

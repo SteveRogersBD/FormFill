@@ -1,13 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  APPLY_JOB_TARGET_TTL_MS,
   applySavedJob,
   clearSavedJobs,
+  isSavedJobAuthoritative,
   listSavedJobs,
   matchSavedJob,
   readApplicationJobChoice,
+  readApplicationJobTarget,
   removeSavedJob,
   resolveSavedJob,
   saveApplicationJobChoice,
+  saveApplicationJobTarget,
   saveSavedJob,
   SAVED_JOB_LIMIT,
   SAVED_JOB_MAX_AGE_MS,
@@ -77,6 +81,7 @@ describe('saved job storage', () => {
     await saveSavedJob('user', savedJob({ id: 'job-2', url: 'https://jobright.ai/jobs/info/job-2' }));
     expect((await removeSavedJob('user', 'job-1')).map((job) => job.id)).toEqual(['job-2']);
     await saveApplicationJobChoice('user', 4, 'https://jobs.example.com/apply', 'job-2');
+    await saveApplicationJobTarget('user', 4, 'job-2');
     await clearSavedJobs('user');
     expect(await listSavedJobs('user')).toEqual([]);
     expect(session.size).toBe(0);
@@ -145,6 +150,42 @@ describe('saved job overrides', () => {
     expect(await resolveSavedJob('user', { url, company: 'Other', role: 'Designer' }, 7, now)).toMatchObject({ match: 'company_role', job: { id: 'job-2' } });
     await saveApplicationJobChoice('user', 7, url, undefined);
     expect(await readApplicationJobChoice('user', 7, url)).toBeUndefined();
+  });
+});
+
+describe('apply target for the employer tab', () => {
+  const url = 'https://boards.greenhouse.io/prophet/jobs/1';
+  const now = 10 * day;
+
+  it('marks only explicit, URL, and company-role matches as authoritative', () => {
+    expect(isSavedJobAuthoritative('chosen')).toBe(true);
+    expect(isSavedJobAuthoritative('apply')).toBe(true);
+    expect(isSavedJobAuthoritative('url')).toBe(true);
+    expect(isSavedJobAuthoritative('company_role')).toBe(true);
+    expect(isSavedJobAuthoritative('role')).toBe(false);
+    expect(isSavedJobAuthoritative('company')).toBe(false);
+    expect(isSavedJobAuthoritative('recent')).toBe(false);
+  });
+
+  it('keeps the job opened by Apply even when the employer page matches nothing', async () => {
+    await saveSavedJob('user', savedJob({ id: 'job-1', savedAt: now }));
+    await saveSavedJob('user', savedJob({ id: 'job-2', url: 'https://jobright.ai/jobs/info/job-2', company: 'Other', role: 'Designer', savedAt: now }));
+    await saveApplicationJobTarget('user', 9, 'job-1', now);
+    expect(await readApplicationJobTarget('user', 9, now)).toBe('job-1');
+    expect(await resolveSavedJob('user', { url, company: '', role: 'Software Intern' }, 9, now)).toMatchObject({ match: 'apply', job: { id: 'job-1' } });
+    expect(await readApplicationJobTarget('user', 9, now + APPLY_JOB_TARGET_TTL_MS + 1)).toBeUndefined();
+    expect(await resolveSavedJob('user', { url, company: '', role: 'Accountant Intern' }, 9, now + APPLY_JOB_TARGET_TTL_MS + 1)).toMatchObject({ match: 'recent', job: { id: 'job-2' } });
+  });
+
+  it('lets an explicit choice override the apply target and falls back to automatic when that job is gone', async () => {
+    await saveSavedJob('user', savedJob({ id: 'job-1', savedAt: now }));
+    await saveSavedJob('user', savedJob({ id: 'job-2', url: 'https://jobright.ai/jobs/info/job-2', company: 'Other', role: 'Designer', savedAt: now }));
+    await saveApplicationJobTarget('user', 9, 'job-1', now);
+    await saveApplicationJobChoice('user', 9, url, 'job-2');
+    expect(await resolveSavedJob('user', { url, company: '', role: '' }, 9, now)).toMatchObject({ match: 'chosen', job: { id: 'job-2' } });
+    await saveApplicationJobChoice('user', 9, url, undefined);
+    await removeSavedJob('user', 'job-1');
+    expect(await resolveSavedJob('user', { url, company: '', role: '' }, 9, now)).toMatchObject({ match: 'recent', job: { id: 'job-2' } });
   });
 });
 
