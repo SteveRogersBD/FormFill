@@ -16,6 +16,7 @@ ApplyAI is a Chrome extension that helps job seekers reuse reviewed profile deta
 
 - Review and edit a reusable profile, resume files, and common answers.
 - Scan supported job application forms in Chrome and fill fields with reviewed profile facts.
+- Read JobRight job pages, save the job on this computer, and open the employer application in a new tab from the panel.
 - Draft answers for questions that need job context, then review or edit each suggestion.
 - Tailor resumes and cover letters, keep versions, and attach a selected resume to an application.
 - Track application history and revise drafts through a saved workflow session.
@@ -121,6 +122,10 @@ docker compose -f infra/onlyoffice/compose.local.yaml down
 ```
 
 If you do not want to run Docker, clear `VITE_DOCUMENT_SERVICE_URL` in `.env.localdev` and rebuild. This leaves the optional ONLYOFFICE features disabled and uses the extension’s local resume editor. See [`infra/onlyoffice/README.md`](infra/onlyoffice/README.md) for hosted deployment instructions.
+
+## JobRight job flow
+
+Open a JobRight job page (for example `https://jobright.ai/jobs/info/<id>`), then open the ApplyAI side panel. ApplyAI reads the job and saves it on this computer, up to 10 jobs. Click **Apply to this job** to press JobRight’s own Apply button and open the employer page in a new tab. ApplyAI follows that tab and uses the saved JobRight job text with **Autofill**. Applying does not start until you press Autofill. Chrome asks once for the optional `tabs` permission on the first Apply click so ApplyAI can find the new tab. Saved jobs and their per-tab choices are removed when you sign out.
 
 ## Production build
 
