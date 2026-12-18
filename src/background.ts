@@ -12,7 +12,33 @@ chrome.action.onClicked.addListener((tab) => {
   ]).catch(() => undefined);
 });
 
-chrome.runtime.onMessage.addListener((message: { type?: string; questions?: ApplicationAnswer[] }, sender, respond) => {
+chrome.runtime.onMessage.addListener((message: {
+  type?: string;
+  questions?: ApplicationAnswer[];
+  uid?: string;
+  watchId?: string;
+  windowId?: number;
+  tabId?: number;
+  jobrightUrl?: string;
+}, sender, respond) => {
+  if (message.type === 'APPLYAI_ARM_APPLY_WATCH') {
+    const { uid, windowId, tabId, jobrightUrl } = message;
+    if (typeof uid !== 'string' || !uid || typeof windowId !== 'number' || typeof tabId !== 'number' || typeof jobrightUrl !== 'string') {
+      respond({ error: 'Invalid watch request.' });
+      return false;
+    }
+    void armApplyWatch({ uid, windowId, tabId, jobrightUrl }).then(respond, () => respond({ error: 'Could not start the new-tab watcher.' }));
+    return true;
+  }
+  if (message.type === 'APPLYAI_CANCEL_APPLY_WATCH') {
+    if (typeof message.watchId !== 'string' || !message.watchId) { respond({ cancelled: false }); return false; }
+    void cancelApplyWatch(message.watchId).then((cancelled) => respond({ cancelled }), () => respond({ cancelled: false }));
+    return true;
+  }
+  if (message.type === 'APPLYAI_CLEAR_APPLY_WATCH') {
+    void clearApplyWatch(typeof message.uid === 'string' ? message.uid : '').then(() => respond({ cleared: true }), () => respond({ cleared: false }));
+    return true;
+  }
   const tabId = sender.tab?.id;
   if (message.type !== 'APPLYAI_CAPTURE_SUBMISSION' || typeof tabId !== 'number' || !Array.isArray(message.questions)) return false;
   const frameId = sender.frameId ?? 0;
@@ -87,4 +113,84 @@ export function applyWatchResult(watch: ApplyWatch, event: ApplyTabEvent, now = 
   }
   if (event.tabId === watch.tabId || event.windowId !== watch.windowId) return undefined;
   return { watchId: watch.watchId, kind: 'newTab', tabId: event.tabId, url, at: now };
+}
+
+let applyWatch: ApplyWatch | undefined;
+let applyWatchTimer: ReturnType<typeof setTimeout> | undefined;
+
+async function storedApplyWatch(): Promise<ApplyWatch | undefined> {
+  if (applyWatch) return applyWatch;
+  try {
+    const stored = (await chrome.storage.session.get(APPLY_WATCH_STORAGE_KEY))[APPLY_WATCH_STORAGE_KEY] as ApplyWatch | undefined;
+    if (stored && typeof stored.watchId === 'string' && typeof stored.uid === 'string' && typeof stored.windowId === 'number' && typeof stored.tabId === 'number') applyWatch = stored;
+  } catch { /* Session storage is unavailable; keep any in-memory watch. */ }
+  return applyWatch;
+}
+
+async function forgetApplyWatch(): Promise<void> {
+  applyWatch = undefined;
+  if (applyWatchTimer !== undefined) { clearTimeout(applyWatchTimer); applyWatchTimer = undefined; }
+  try { await chrome.storage.session.remove(APPLY_WATCH_STORAGE_KEY); } catch { /* Session storage is unavailable. */ }
+}
+
+async function armApplyWatch(input: Omit<ApplyWatch, 'watchId' | 'startedAt'>): Promise<{ watchId: string }> {
+  const next: ApplyWatch = { ...input, watchId: crypto.randomUUID(), startedAt: Date.now() };
+  applyWatch = next;
+  if (applyWatchTimer !== undefined) clearTimeout(applyWatchTimer);
+  applyWatchTimer = setTimeout(() => { if (applyWatch?.watchId === next.watchId) void forgetApplyWatch(); }, APPLY_WATCH_TTL_MS);
+  try {
+    await chrome.storage.session.remove(applyWatchResultKey(next.uid));
+    await chrome.storage.session.set({ [APPLY_WATCH_STORAGE_KEY]: next });
+  } catch { /* The in-memory watch still works while the worker is awake. */ }
+  return { watchId: next.watchId };
+}
+
+async function cancelApplyWatch(watchId: string): Promise<boolean> {
+  const current = await storedApplyWatch();
+  if (!current || current.watchId !== watchId) return false;
+  await forgetApplyWatch();
+  return true;
+}
+
+async function clearApplyWatch(uid: string): Promise<void> {
+  const current = await storedApplyWatch().catch(() => undefined);
+  if (!current || !uid || current.uid === uid) await forgetApplyWatch();
+  if (uid) {
+    try { await chrome.storage.session.remove(applyWatchResultKey(uid)); } catch { /* Session storage is unavailable. */ }
+  }
+}
+
+async function finishApplyWatch(current: ApplyWatch, result: ApplyWatchResult): Promise<void> {
+  applyWatch = undefined;
+  if (applyWatchTimer !== undefined) { clearTimeout(applyWatchTimer); applyWatchTimer = undefined; }
+  try {
+    await chrome.storage.session.set({ [applyWatchResultKey(current.uid)]: result });
+    await chrome.storage.session.remove(APPLY_WATCH_STORAGE_KEY);
+  } catch { /* The panel also receives the message below. */ }
+  try {
+    await Promise.resolve(chrome.runtime.sendMessage({ type: 'APPLYAI_APPLY_WATCH_RESULT', result })).catch(() => undefined);
+  } catch { /* No panel is open to receive the result. */ }
+}
+
+async function handleApplyTabEvent(event: ApplyTabEvent): Promise<void> {
+  const current = activeApplyWatch(await storedApplyWatch());
+  if (!current) {
+    if (applyWatch) await forgetApplyWatch();
+    return;
+  }
+  const result = applyWatchResult(current, event);
+  if (result) await finishApplyWatch(current, result);
+}
+
+// The watcher only observes tabs while a watch is armed by the apply click.
+if (typeof chrome !== 'undefined' && chrome.tabs?.onCreated) {
+  chrome.tabs.onCreated.addListener((tab) => {
+    void handleApplyTabEvent({ kind: 'created', tabId: tab.id ?? -1, windowId: tab.windowId, url: tab.pendingUrl || tab.url });
+  });
+}
+if (typeof chrome !== 'undefined' && chrome.tabs?.onUpdated) {
+  chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+    if (!changeInfo.url && changeInfo.status !== 'complete') return;
+    void handleApplyTabEvent({ kind: 'updated', tabId, windowId: tab.windowId, url: changeInfo.url || tab.url || tab.pendingUrl });
+  });
 }
