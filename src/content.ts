@@ -3,7 +3,7 @@ import { applicationAnswers } from './applicationHistory';
 import type { ApplicationScan } from './applicationPage';
 import { installQuestionBots } from './pageAssistant';
 import { openResumeOverlay } from './resumeOverlay';
-import { findApplyButton, isJobrightJobUrl, readJobrightJob } from './jobright';
+import { findApplyButton, isJobrightJobUrl, JOBRIGHT_CAPTURE_SOURCE, readJobrightJob } from './jobright';
 
 function inferContentPageContext(hostname: string, title: string, heading = '') {
   const host = hostname.toLowerCase();
@@ -465,8 +465,6 @@ function readJobPage(): ApplicationScan {
 }
 
 let jobrightCapture: { channel: string; url?: string; stop: () => void } | null = null;
-// Keep this value in sync with jobright.ts.
-const JOBRIGHT_CAPTURE_SOURCE = 'applyai-jobright-capture';
 
 function listenForJobrightDestination(channel: string) {
   jobrightCapture?.stop();

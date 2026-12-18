@@ -236,12 +236,12 @@ export function readJobrightJob(doc: Document, url: string): { job: SavedJob | n
   return { job: parseJobrightDocument(doc, url), applyAvailable: Boolean(findApplyButton(doc)) };
 }
 
+export const JOBRIGHT_CAPTURE_SOURCE = 'applyai-jobright-capture';
+
 // Runs in the page's main world before the Apply button is clicked. A click
 // from the content script has no user activation, so popups can be blocked;
 // this records the destination and lets the panel open the new tab itself.
-export function captureJobrightDestination(channel: string, durationMs: number): void {
-  // Keep this value in sync with content.ts.
-  const source = 'applyai-jobright-capture';
+export function captureJobrightDestination(channel: string, durationMs: number, source: string = JOBRIGHT_CAPTURE_SOURCE): void {
   const scope = window as typeof window & { __applyAiJobrightCapture?: { channel: string; cleanup: () => void } };
   scope.__applyAiJobrightCapture?.cleanup();
   const send = (value: unknown) => {
