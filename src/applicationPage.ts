@@ -1,4 +1,5 @@
 import type { DetectedField } from './fields';
+import { applySavedJob, resolveSavedJob } from './savedJobs';
 
 export type ApplicationPlatform = 'greenhouse' | 'standard';
 
@@ -26,17 +27,25 @@ function greenhousePostingUrl(applicationUrl: string): URL | undefined {
   return new URL(`/${board}/jobs/${job}`, url.origin);
 }
 
-export async function completeJobContext(scan: ApplicationScan): Promise<ApplicationScan> {
+export async function completeJobContext(scan: ApplicationScan, uid?: string, tabId = scan.tabId): Promise<ApplicationScan> {
+  const saved = uid
+    ? await resolveSavedJob(uid, { url: scan.url, company: scan.company, role: scan.role || scan.title }, tabId).catch(() => undefined)
+    : undefined;
+  // The JobRight posting is the source of truth for its jobs, even when the
+  // application page contains its own description. The recent-job match is a
+  // last resort, so a page's own description still wins for other applications.
+  if (saved && saved.match !== 'recent') return applySavedJob(scan, saved.job);
   if (scan.description?.trim()) return scan;
   const missing = { ...scan, contextWarning: 'The full job description was not found. Profile-based answers can proceed; company-specific details are limited.' };
+  const fallback = (result: ApplicationScan) => (saved ? applySavedJob(result, saved.job) : result);
   const url = scan.jobUrl ? new URL(scan.jobUrl, scan.url) : greenhousePostingUrl(scan.url);
-  if (!url) return missing;
+  if (!url) return fallback(missing);
   // Site access is already granted for the application. Never follow a link to
   // an unrelated origin or include user cookies in the extension request.
-  if (url.origin !== new URL(scan.url).origin || !/^https?:$/.test(url.protocol)) return missing;
+  if (url.origin !== new URL(scan.url).origin || !/^https?:$/.test(url.protocol)) return fallback(missing);
   try {
     const response = await fetch(url.href, { credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(10_000) });
-    if (!response.ok) return missing;
+    if (!response.ok) return fallback(missing);
     const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
     let description = doc.querySelector('.ashby-job-posting-description, .job__description, #content .content, [data-job-description], .posting-description, [itemprop="description"]')?.textContent?.trim() ?? '';
     if (!description) {
@@ -53,8 +62,8 @@ export async function completeJobContext(scan: ApplicationScan): Promise<Applica
         if (object['@graph']) queue.push(object['@graph']);
       }
     }
-    return description ? { ...scan, description, contextWarning: undefined } : missing;
-  } catch { return missing; }
+    return description ? { ...scan, description, contextWarning: undefined } : fallback(missing);
+  } catch { return fallback(missing); }
 }
 
 export async function scanFrame(tabId: number, frameId: number, capture = false, scout: boolean | 'missing' = true): Promise<ApplicationScan> {
@@ -108,7 +117,7 @@ export async function scanActivePage(tabId: number, capture = true, scout: boole
   };
 }
 
-export async function readApplicationJob(tabId: number, url: string): Promise<{ company: string; role: string; description: string }> {
+export async function readApplicationJob(tabId: number, url: string, uid?: string): Promise<{ company: string; role: string; description: string }> {
   const changed = 'The job page changed. Reopen the editor on the intended application.';
   if ((await chrome.tabs.get(tabId)).url !== url) throw new Error(changed);
   const readFrame = async (frameId: number) => await chrome.tabs.sendMessage(tabId, { type: 'APPLYAI_READ_JOB_PAGE' }, { frameId }) as ApplicationScan;
@@ -117,11 +126,11 @@ export async function readApplicationJob(tabId: number, url: string): Promise<{ 
     return readFrame(0);
   });
   if (main.url !== url) throw new Error(changed);
-  let job = await completeJobContext(main);
+  let job = await completeJobContext(main, uid, tabId);
   if (!job.description?.trim()) {
     // Use job details from frames Chrome already allows us to read.
     const frames = await injectApplicationFrames(tabId).catch(() => []);
-    const results = await Promise.allSettled(frames.filter((id) => id !== 0).map(async (id) => completeJobContext(await readFrame(id))));
+    const results = await Promise.allSettled(frames.filter((id) => id !== 0).map(async (id) => completeJobContext(await readFrame(id), uid, tabId)));
     const match = results.find((result) => result.status === 'fulfilled' && result.value.description?.trim());
     if (match?.status === 'fulfilled') job = match.value;
   }
