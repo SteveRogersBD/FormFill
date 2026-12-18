@@ -105,3 +105,56 @@ export function clearSavedJobs(uid: string): Promise<void> {
     if (storage) await storage.remove(savedJobsKey(uid));
   });
 }
+
+function normalizedText(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function normalizeCompany(value: string): string {
+  return normalizedText(value).replace(/\b(inc|llc|ltd|corp|corporation|co|plc|gmbh)\b/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function significantWords(value: string): string[] {
+  return normalizedText(value).split(' ').filter((word) => word.length > 1);
+}
+
+function rolesMatch(left: string, right: string): boolean {
+  const first = normalizedText(left);
+  const second = normalizedText(right);
+  if (!first || !second) return false;
+  if (first === second) return true;
+  const leftWords = significantWords(left);
+  const rightWords = significantWords(right);
+  const [shorter, longer] = leftWords.length <= rightWords.length ? [leftWords, rightWords] : [rightWords, leftWords];
+  return shorter.length > 0 && shorter.every((word) => longer.includes(word));
+}
+
+function normalizedUrl(value: string): string {
+  return value.trim().replace(/#.*$/, '').replace(/\/+$/, '').toLowerCase();
+}
+
+export function matchSavedJob(query: SavedJobQuery, savedJobs: readonly SavedJob[], now = Date.now()): ResolvedSavedJob | undefined {
+  const queryUrl = query.url ? normalizedUrl(query.url) : '';
+  const byUrl = savedJobs.find((job) => (query.id && job.id === query.id) || (queryUrl && normalizedUrl(job.url) === queryUrl));
+  if (byUrl) return { job: byUrl, match: 'url' };
+
+  const company = normalizeCompany(query.company ?? '');
+  const role = query.role ?? '';
+  if (company && role) {
+    const both = savedJobs.find((job) => normalizeCompany(job.company) === company && rolesMatch(job.role, role));
+    if (both) return { job: both, match: 'company_role' };
+  }
+  if (role) {
+    const byRole = savedJobs.filter((job) => rolesMatch(job.role, role));
+    if (byRole.length === 1) return { job: byRole[0], match: 'role' };
+  }
+  if (company) {
+    const byCompany = savedJobs.filter((job) => normalizeCompany(job.company) === company);
+    if (byCompany.length === 1) return { job: byCompany[0], match: 'company' };
+  }
+  // The newest job is only a last resort so a page's own description still
+  // wins when the application did not come from JobRight.
+  const newest = savedJobs[0];
+  if (newest && now - newest.savedAt <= SAVED_JOB_MAX_AGE_MS) return { job: newest, match: 'recent' };
+  return undefined;
+}
