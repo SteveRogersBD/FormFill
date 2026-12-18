@@ -200,3 +200,89 @@ export function parseJobrightDocument(doc: Document, url: string, now = Date.now
     savedAt: now,
   };
 }
+
+const APPLY_LABELS = new Set(['apply now', 'apply on employer site', 'apply', 'apply for this job', 'apply to this job', 'apply now on employer site']);
+
+function isVisibleElement(element: Element): boolean {
+  if (element.closest('[hidden], [aria-hidden="true"]')) return false;
+  for (let node: Element | null = element; node; node = node.parentElement) {
+    const style = getComputedStyle(node);
+    if (style.display === 'none' || style.visibility === 'hidden') return false;
+  }
+  return true;
+}
+
+function isDisabledElement(element: Element): boolean {
+  return element.hasAttribute('disabled') || element.getAttribute('aria-disabled') === 'true'
+    || ((element instanceof HTMLButtonElement || element instanceof HTMLInputElement) && element.disabled);
+}
+
+// JobRight labels its own apply control "APPLY NOW" or "Apply on Employer Site".
+// Skip its "Apply With Autofill" promotion and any form submit control.
+export function findApplyButton(doc: Document): HTMLElement | undefined {
+  return [...doc.querySelectorAll<HTMLElement>('button, a, [role="button"]')].find((element) => {
+    const text = cleanText(element.textContent ?? '').toLowerCase();
+    if (!APPLY_LABELS.has(text) || /autofill/.test(text)) return false;
+    if (element instanceof HTMLButtonElement && element.type === 'submit' && (element.form || element.getAttribute('type') === 'submit')) return false;
+    if (element.getAttribute('type')?.toLowerCase() === 'submit') return false;
+    return !isDisabledElement(element) && isVisibleElement(element);
+  });
+}
+
+export function readJobrightJob(doc: Document, url: string): { job: SavedJob | null; applyAvailable: boolean } {
+  if (!isJobrightJobUrl(url)) return { job: null, applyAvailable: false };
+  return { job: parseJobrightDocument(doc, url), applyAvailable: Boolean(findApplyButton(doc)) };
+}
+
+// Runs in the page's main world before the Apply button is clicked. A click
+// from the content script has no user activation, so popups can be blocked;
+// this records the destination and lets the panel open the new tab itself.
+export function captureJobrightDestination(channel: string, durationMs: number): void {
+  // Keep this value in sync with content.ts.
+  const source = 'applyai-jobright-capture';
+  const scope = window as typeof window & { __applyAiJobrightCapture?: { channel: string; cleanup: () => void } };
+  scope.__applyAiJobrightCapture?.cleanup();
+  const send = (value: unknown) => {
+    if (typeof value !== 'string' || !value.trim()) return;
+    try {
+      const target = new URL(value, location.href);
+      if (!/^https?:$/.test(target.protocol) || target.origin === location.origin) return;
+      window.postMessage({ source, channel, url: target.href }, location.origin);
+    } catch { /* Not a web address. */ }
+  };
+  const originalOpen = window.open;
+  window.open = function (url?: string | URL) {
+    send(url === undefined ? '' : String(url));
+    return { closed: false, focus() {}, blur() {}, close() {}, postMessage() {} } as unknown as Window;
+  } as unknown as typeof window.open;
+  const onClick = (event: MouseEvent) => {
+    const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
+    if (!link) return;
+    try {
+      const url = new URL(link.getAttribute('href') ?? '', location.href);
+      if (!/^https?:$/.test(url.protocol) || url.origin === location.origin) return;
+      send(url.href);
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    } catch { /* Ignore malformed links. */ }
+  };
+  let timer = 0;
+  const cleanup = () => {
+    if (timer) clearTimeout(timer);
+    timer = 0;
+    window.open = originalOpen;
+    document.removeEventListener('click', onClick, true);
+    window.removeEventListener('message', onMessage);
+    if (scope.__applyAiJobrightCapture === record) delete scope.__applyAiJobrightCapture;
+  };
+  const onMessage = (event: MessageEvent) => {
+    if (event.source !== window || event.origin !== location.origin) return;
+    const data = event.data as { source?: string; channel?: string; stop?: boolean } | null;
+    if (data?.source === source && data.channel === channel && data.stop === true) cleanup();
+  };
+  const record = { channel, cleanup };
+  document.addEventListener('click', onClick, true);
+  window.addEventListener('message', onMessage);
+  timer = window.setTimeout(cleanup, durationMs);
+  scope.__applyAiJobrightCapture = record;
+}
