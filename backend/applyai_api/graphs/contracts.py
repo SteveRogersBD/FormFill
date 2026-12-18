@@ -137,6 +137,7 @@ class ApplicationDetails(Contract):
     questions: list[SubmittedAnswer] = Field(max_length=200)
     resume_version: SubmittedDocumentVersion | None = None
     cover_letter_version: SubmittedDocumentVersion | None = None
+    job_description: JobDescription | None = None
 
 
 class ApplicationStatus(Contract):
