@@ -63,6 +63,7 @@ export interface ApplyWatch {
   tabId: number;
   jobrightUrl: string;
   startedAt: number;
+  newTabIds?: number[];
 }
 
 export type ApplyWatchKind = 'newTab' | 'sameTab';
@@ -80,6 +81,7 @@ export interface ApplyTabEvent {
   tabId: number;
   windowId?: number;
   url?: string;
+  openerTabId?: number;
 }
 
 export function activeApplyWatch(watch: ApplyWatch | undefined, now = Date.now()): ApplyWatch | undefined {
@@ -109,11 +111,16 @@ export function applyWatchResult(watch: ApplyWatch, event: ApplyTabEvent, now = 
   if (!activeApplyWatch(watch, now)) return undefined;
   const url = webUrl(event.url);
   if (!url || isJobrightUrl(url)) return undefined;
-  if (event.kind === 'updated' && event.tabId === watch.tabId && event.windowId === watch.windowId) {
-    return { watchId: watch.watchId, kind: 'sameTab', tabId: event.tabId, url, at: now };
+  if (event.tabId === watch.tabId) {
+    return event.kind === 'updated' && event.windowId === watch.windowId
+      ? { watchId: watch.watchId, kind: 'sameTab', tabId: event.tabId, url, at: now }
+      : undefined;
   }
-  if (event.tabId === watch.tabId || event.windowId !== watch.windowId) return undefined;
-  return { watchId: watch.watchId, kind: 'newTab', tabId: event.tabId, url, at: now };
+  if (event.windowId !== watch.windowId) return undefined;
+  // Only a tab created after the click, opened by the JobRight tab, or seen as a
+  // new tab whose address was pending counts. Older tabs loading on their own do not.
+  const isNew = event.kind === 'created' || event.openerTabId === watch.tabId || Boolean(watch.newTabIds?.includes(event.tabId));
+  return isNew ? { watchId: watch.watchId, kind: 'newTab', tabId: event.tabId, url, at: now } : undefined;
 }
 
 let applyWatch: ApplyWatch | undefined;
@@ -173,6 +180,13 @@ async function finishApplyWatch(current: ApplyWatch, result: ApplyWatchResult): 
   } catch { /* No panel is open to receive the result. */ }
 }
 
+async function rememberApplyTab(current: ApplyWatch, tabId: number): Promise<void> {
+  if (tabId <= 0 || tabId === current.tabId || current.newTabIds?.includes(tabId)) return;
+  const next: ApplyWatch = { ...current, newTabIds: [...(current.newTabIds ?? []), tabId].slice(-5) };
+  applyWatch = next;
+  try { await chrome.storage.session.set({ [APPLY_WATCH_STORAGE_KEY]: next }); } catch { /* The in-memory watch still remembers the tab. */ }
+}
+
 async function handleApplyTabEvent(event: ApplyTabEvent): Promise<void> {
   const current = activeApplyWatch(await storedApplyWatch());
   if (!current) {
@@ -180,18 +194,21 @@ async function handleApplyTabEvent(event: ApplyTabEvent): Promise<void> {
     return;
   }
   const result = applyWatchResult(current, event);
-  if (result) await finishApplyWatch(current, result);
+  if (result) { await finishApplyWatch(current, result); return; }
+  // A new tab can start without an address (about:blank or pending). Remember
+  // it so its first web address is accepted; other tab updates are ignored.
+  if (event.kind === 'created' && event.windowId === current.windowId && !webUrl(event.url)) await rememberApplyTab(current, event.tabId);
 }
 
 // The watcher only observes tabs while a watch is armed by the apply click.
 if (typeof chrome !== 'undefined' && chrome.tabs?.onCreated) {
   chrome.tabs.onCreated.addListener((tab) => {
-    void handleApplyTabEvent({ kind: 'created', tabId: tab.id ?? -1, windowId: tab.windowId, url: tab.pendingUrl || tab.url });
+    void handleApplyTabEvent({ kind: 'created', tabId: tab.id ?? -1, windowId: tab.windowId, url: tab.pendingUrl || tab.url, openerTabId: tab.openerTabId });
   });
 }
 if (typeof chrome !== 'undefined' && chrome.tabs?.onUpdated) {
   chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
     if (!changeInfo.url && changeInfo.status !== 'complete') return;
-    void handleApplyTabEvent({ kind: 'updated', tabId, windowId: tab.windowId, url: changeInfo.url || tab.url || tab.pendingUrl });
+    void handleApplyTabEvent({ kind: 'updated', tabId, windowId: tab.windowId, url: changeInfo.url || tab.url || tab.pendingUrl, openerTabId: tab.openerTabId });
   });
 }

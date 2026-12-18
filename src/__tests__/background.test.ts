@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApplyWatch } from '../background';
 
 const session = new Map<string, unknown>();
-const created: ((tab: { id?: number; windowId: number; url?: string; pendingUrl?: string }) => void)[] = [];
-const updated: ((tabId: number, change: { url?: string; status?: string }, tab: { windowId: number; url?: string; pendingUrl?: string }) => void)[] = [];
+const created: ((tab: { id?: number; windowId: number; url?: string; pendingUrl?: string; openerTabId?: number }) => void)[] = [];
+const updated: ((tabId: number, change: { url?: string; status?: string }, tab: { windowId: number; url?: string; pendingUrl?: string; openerTabId?: number }) => void)[] = [];
 const sent: unknown[] = [];
 let onMessage: ((message: Record<string, unknown>, sender: unknown, respond: (value: unknown) => void) => boolean) | null = null;
 let background: typeof import('../background');
@@ -59,9 +59,15 @@ afterEach(() => vi.unstubAllGlobals());
 describe('apply watch state', () => {
   it('reports a new employer tab in the same window and a same-tab employer navigation', () => {
     const current = watch();
-    expect(background.applyWatchResult(current, { kind: 'updated', tabId: 9, windowId: 10, url: 'https://employer.example/apply' }, 2_000)).toMatchObject({ watchId: 'watch-1', kind: 'newTab', tabId: 9, url: 'https://employer.example/apply', at: 2_000 });
+    expect(background.applyWatchResult(current, { kind: 'updated', tabId: 9, windowId: 10, url: 'https://employer.example/apply', openerTabId: 5 }, 2_000)).toMatchObject({ watchId: 'watch-1', kind: 'newTab', tabId: 9, url: 'https://employer.example/apply', at: 2_000 });
     expect(background.applyWatchResult(current, { kind: 'created', tabId: 9, windowId: 10, url: 'https://employer.example/apply' }, 2_000)).toMatchObject({ kind: 'newTab', tabId: 9 });
+    expect(background.applyWatchResult(watch({ newTabIds: [9] }), { kind: 'updated', tabId: 9, windowId: 10, url: 'https://employer.example/apply' }, 2_000)).toMatchObject({ kind: 'newTab', tabId: 9, url: 'https://employer.example/apply' });
     expect(background.applyWatchResult(current, { kind: 'updated', tabId: 5, windowId: 10, url: 'https://employer.example/apply' }, 2_000)).toMatchObject({ kind: 'sameTab', tabId: 5, url: 'https://employer.example/apply' });
+  });
+
+  it('ignores an older tab in the same window that loads on its own', () => {
+    expect(background.applyWatchResult(watch(), { kind: 'updated', tabId: 8, windowId: 10, url: 'https://old.example/page' }, 2_000)).toBeUndefined();
+    expect(background.applyWatchResult(watch({ newTabIds: [8] }), { kind: 'updated', tabId: 9, windowId: 10, url: 'https://old.example/page' }, 2_000)).toBeUndefined();
   });
 
   it('ignores other windows, unreadable addresses, JobRight pages, and expired watches', () => {
@@ -82,10 +88,21 @@ describe('apply watch in the background worker', () => {
     const armed = await arm();
     expect(typeof armed.watchId).toBe('string');
     expect(session.get(watchKey())).toMatchObject({ watchId: armed.watchId, uid: 'user', windowId: 10, tabId: 5 });
-    updated[0](9, { url: 'https://employer.example/apply' }, { windowId: 10, url: 'https://employer.example/apply' });
+    updated[0](9, { url: 'https://employer.example/apply' }, { windowId: 10, url: 'https://employer.example/apply', openerTabId: 5 });
     await vi.waitFor(() => expect(session.get(resultKey())).toMatchObject({ watchId: armed.watchId, kind: 'newTab', tabId: 9, url: 'https://employer.example/apply' }));
     expect(session.has(watchKey())).toBe(false);
     await vi.waitFor(() => expect(sent).toContainEqual({ type: 'APPLYAI_APPLY_WATCH_RESULT', result: expect.objectContaining({ watchId: armed.watchId, kind: 'newTab' }) }));
+  });
+
+  it('waits for the address of a new blank tab and ignores older tabs that finish loading', async () => {
+    const armed = await arm();
+    updated[0](8, { url: 'https://old.example/page' }, { windowId: 10, url: 'https://old.example/page' });
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(session.has(resultKey())).toBe(false);
+    created[0]({ id: 9, windowId: 10, pendingUrl: 'about:blank' });
+    await vi.waitFor(() => expect((session.get(watchKey()) as ApplyWatch).newTabIds).toEqual([9]));
+    updated[0](9, { url: 'https://employer.example/apply' }, { windowId: 10, url: 'https://employer.example/apply' });
+    await vi.waitFor(() => expect(session.get(resultKey())).toMatchObject({ watchId: armed.watchId, kind: 'newTab', tabId: 9, url: 'https://employer.example/apply' }));
   });
 
   it('reports same-tab navigation on the watched JobRight tab', async () => {
