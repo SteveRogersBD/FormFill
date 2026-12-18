@@ -1,7 +1,7 @@
 import { z } from 'zod';
+import { SAVED_JOB_DESCRIPTION_LIMIT } from './jobright';
 
 export const SAVED_JOB_LIMIT = 10;
-export const SAVED_JOB_DESCRIPTION_LIMIT = 35_000;
 export const SAVED_JOB_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
 export const savedJobSchema = z.object({
