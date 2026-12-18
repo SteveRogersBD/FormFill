@@ -130,7 +130,7 @@ function rolesMatch(left: string, right: string): boolean {
 }
 
 function normalizedUrl(value: string): string {
-  return value.trim().replace(/#.*$/, '').replace(/\/+$/, '').toLowerCase();
+  return value.trim().split(/[?#]/)[0].replace(/\/+$/, '').toLowerCase();
 }
 
 export function matchSavedJob(query: SavedJobQuery, savedJobs: readonly SavedJob[], now = Date.now()): ResolvedSavedJob | undefined {
@@ -157,4 +157,58 @@ export function matchSavedJob(query: SavedJobQuery, savedJobs: readonly SavedJob
   const newest = savedJobs[0];
   if (newest && now - newest.savedAt <= SAVED_JOB_MAX_AGE_MS) return { job: newest, match: 'recent' };
   return undefined;
+}
+
+export interface JobChoice {
+  url: string;
+  jobId: string | null;
+}
+
+export function applySavedJob<T extends { company: string; role: string; description?: string; contextWarning?: string }>(job: T, savedJob: SavedJob): T {
+  return {
+    ...job,
+    company: job.company || savedJob.company,
+    role: job.role || savedJob.role,
+    // The JobRight posting is the source of truth for its job description,
+    // even when the application page contains its own text.
+    description: savedJob.description || job.description,
+    contextWarning: savedJob.description ? undefined : job.contextWarning,
+  };
+}
+
+export async function readApplicationJobChoice(uid: string, tabId: number, url: string): Promise<JobChoice | undefined> {
+  const session = sessionStore();
+  if (!session || !uid) return undefined;
+  try {
+    const key = jobChoiceKey(uid, tabId);
+    const stored = (await session.get(key))[key] as Partial<JobChoice> | undefined;
+    if (!stored || typeof stored !== 'object' || stored.url !== url) return undefined;
+    if (stored.jobId !== null && typeof stored.jobId !== 'string') return undefined;
+    return { url: stored.url, jobId: stored.jobId };
+  } catch {
+    return undefined;
+  }
+}
+
+export async function saveApplicationJobChoice(uid: string, tabId: number, url: string, jobId: string | null | undefined): Promise<void> {
+  const session = sessionStore();
+  if (!session || !uid) return;
+  const key = jobChoiceKey(uid, tabId);
+  if (jobId === undefined) await session.remove(key);
+  else await session.set({ [key]: { url, jobId } satisfies JobChoice });
+}
+
+export async function resolveSavedJob(uid: string, query: SavedJobQuery, tabId?: number, now = Date.now()): Promise<ResolvedSavedJob | undefined> {
+  if (!uid) return undefined;
+  const savedJobs = await listSavedJobs(uid);
+  if (!savedJobs.length) return undefined;
+  if (tabId !== undefined && query.url) {
+    const choice = await readApplicationJobChoice(uid, tabId, query.url);
+    if (choice) {
+      if (choice.jobId === null) return undefined;
+      const chosen = savedJobs.find((job) => job.id === choice.jobId);
+      if (chosen) return { job: chosen, match: 'chosen' };
+    }
+  }
+  return matchSavedJob(query, savedJobs, now);
 }
