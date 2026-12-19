@@ -9,6 +9,7 @@ dist/
 screenshots/
 releases/
 sa_creds.json
+plan.md
 
 # python service
 server/.venv/
