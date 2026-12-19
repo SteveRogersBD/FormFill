@@ -15,6 +15,9 @@ import { matchQuestion } from './questions';
 import { beginDiagnosticRun, diagnostic, readDiagnosticLog } from './diagnostics';
 import { JobChat, type JobChatContext } from './JobChat';
 import { ProfileLinkShortcuts } from './ProfileLinkShortcuts';
+import { APPLY_WATCH_TTL_MS, captureJobrightDestination, isJobrightJobUrl, JOBRIGHT_CAPTURE_SOURCE, SAVED_JOB_DESCRIPTION_LIMIT } from './jobright';
+import { isSavedJobAuthoritative, listSavedJobs, readApplicationJobChoice, removeSavedJob, resolveSavedJob, saveApplicationJobChoice, saveApplicationJobTarget, saveSavedJob, type JobChoice, type ResolvedSavedJob, type SavedJob } from './savedJobs';
+import { JobRightCard, type JobRightCardStatus } from './JobRightCard';
 
 type UnansweredQuestion = { id: string; label: string; reason: string; frameId?: number };
 type SingleFillResponse = {
@@ -67,7 +70,64 @@ async function getActiveApplicationTab() {
   return { ...tab, id: tabId, url, pattern, hasSiteAccess: await chrome.permissions.contains({ origins: [pattern] }) };
 }
 
-async function loadChatJob(previous: JobChatContext | null): Promise<JobChatContext> {
+type ApplyWatchResult = { watchId: string; kind: 'newTab' | 'sameTab'; tabId: number; url: string; at: number };
+
+function randomId() {
+  return typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `apply-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+async function sendToJobrightTab<T>(tabId: number, message: object): Promise<T | undefined> {
+  try {
+    return await chrome.tabs.sendMessage(tabId, message, { frameId: 0 }) as T;
+  } catch {
+    await chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, files: ['content.js'] });
+    return await chrome.tabs.sendMessage(tabId, message, { frameId: 0 }) as T;
+  }
+}
+
+function cancelApplyWatch(watchId: string) {
+  if (!watchId) return;
+  try {
+    void Promise.resolve(chrome.runtime?.sendMessage?.({ type: 'APPLYAI_CANCEL_APPLY_WATCH', watchId })).catch(() => undefined);
+  } catch { /* The watcher may already be gone. */ }
+}
+
+function waitForApplyResult(uid: string, watchId: string, timeoutMs: number, register: (cancel: () => void) => void): Promise<ApplyWatchResult | null> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (result: ApplyWatchResult | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      chrome.runtime?.onMessage?.removeListener?.(onMessage);
+      chrome.storage?.onChanged?.removeListener?.(onChanged);
+      resolve(result);
+    };
+    const accept = (value: unknown) => {
+      const result = value as Partial<ApplyWatchResult> | undefined;
+      if (!result || typeof result !== 'object' || result.watchId !== watchId) return;
+      if (typeof result.tabId !== 'number' || typeof result.url !== 'string' || (result.kind !== 'newTab' && result.kind !== 'sameTab')) return;
+      finish(result as ApplyWatchResult);
+    };
+    const onMessage = (message: { type?: string; result?: unknown }) => {
+      if (message?.type === 'APPLYAI_APPLY_WATCH_RESULT') accept(message.result);
+    };
+    const key = `applyAiApplyResult:${uid}`;
+    const onChanged = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+      if (area === 'session') accept(changes[key]?.newValue);
+    };
+    const timer = setTimeout(() => finish(null), timeoutMs);
+    register(() => finish(null));
+    if (settled) return;
+    chrome.runtime?.onMessage?.addListener?.(onMessage);
+    chrome.storage?.onChanged?.addListener?.(onChanged);
+    if (watchId) {
+      void chrome.storage?.session?.get?.(key).then((stored) => accept(stored?.[key])).catch(() => undefined);
+    }
+  });
+}
+
+async function loadChatJob(previous: JobChatContext | null, uid: string): Promise<JobChatContext> {
   const tab = await getActiveApplicationTab();
   if (!tab.hasSiteAccess && !await chrome.permissions.request({ origins: [tab.pattern] })) {
     throw new Error('Allow ApplyAI access to this job page to use job chat.');
@@ -75,7 +135,7 @@ async function loadChatJob(previous: JobChatContext | null): Promise<JobChatCont
   const { url } = await chrome.tabs.get(tab.id);
   if (!url || hostPermissionPattern(url) !== tab.pattern) throw new Error('The job page changed. Send your question again on the intended page.');
   if (previous?.tabId === tab.id && previous.url === url && previous.job.description.trim()) return previous;
-  return { tabId: tab.id, url, job: await readApplicationJob(tab.id, url) };
+  return { tabId: tab.id, url, job: await readApplicationJob(tab.id, url, uid) };
 }
 
 async function rescanApplicationFrames(tabId: number, previous: ApplicationScan, scout: boolean | 'missing' = false): Promise<ApplicationScan> {
@@ -157,6 +217,18 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
   const operation = useRef(0);
   const owner = useRef(user.uid);
   owner.current = user.uid;
+  const [activeTab, setActiveTab] = useState<{ id: number; url: string; windowId?: number } | null>(null);
+  const [savedJobs, setSavedJobs] = useState<SavedJob[]>([]);
+  const [jobrightJob, setJobrightJob] = useState<SavedJob | null>(null);
+  const [jobrightStatus, setJobrightStatus] = useState<JobRightCardStatus>('idle');
+  const [jobrightNonce, setJobrightNonce] = useState(0);
+  const [savedJobHint, setSavedJobHint] = useState<ResolvedSavedJob | undefined>();
+  const [jobChoice, setJobChoice] = useState<JobChoice | undefined>();
+  const [choiceVersion, setChoiceVersion] = useState(0);
+  const activeTabIdRef = useRef<number | null>(null);
+  const jobrightRead = useRef(0);
+  const applyCleanup = useRef<(() => void) | null>(null);
+  const jobrightMode = Boolean(activeTab && isJobrightJobUrl(activeTab.url));
 
   const runAutofillPass = async (
     tabId: number,
@@ -251,7 +323,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
       ...queueDocuments(rawFields, true),
     ]);
     const contextWork = (async () => {
-      const enriched = await completeJobContext(rawScan);
+      const enriched = await completeJobContext(rawScan, uid, tabId);
       return understandApplication(tabId, enriched, Boolean(apiOrigin), setNotice, previousExtractionWarning);
     })();
 
@@ -526,6 +598,110 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
 
   useEffect(() => {
     let disposed = false;
+    const refresh = async () => {
+      try {
+        const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+        if (disposed) return;
+        if (typeof tab?.id !== 'number') { activeTabIdRef.current = null; setActiveTab(null); return; }
+        activeTabIdRef.current = tab.id;
+        setActiveTab((current) => (current && current.id === tab.id && current.url === (tab.url ?? '') && current.windowId === tab.windowId
+          ? current
+          : { id: tab.id!, url: tab.url ?? '', windowId: tab.windowId }));
+      } catch { /* Keep the previous tab when Chrome cannot list tabs. */ }
+    };
+    void refresh();
+    const onActivated = () => { applyCleanup.current?.(); void refresh(); };
+    const onUpdated = (tabId: number, change: { url?: string; status?: string }) => {
+      if (tabId === activeTabIdRef.current && (change.url || change.status === 'complete')) void refresh();
+    };
+    chrome.tabs.onActivated?.addListener(onActivated);
+    chrome.tabs.onUpdated?.addListener(onUpdated);
+    return () => { disposed = true; chrome.tabs.onActivated?.removeListener(onActivated); chrome.tabs.onUpdated?.removeListener(onUpdated); };
+  }, [user.uid]);
+
+  useEffect(() => {
+    let disposed = false;
+    const key = `applyAiSavedJobs:${user.uid}`;
+    const load = async () => {
+      const jobs = await listSavedJobs(user.uid).catch(() => []);
+      if (!disposed) setSavedJobs(jobs);
+    };
+    void load();
+    const onChanged = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+      if (area === 'local' && changes[key]) void load();
+    };
+    chrome.storage?.onChanged?.addListener?.(onChanged);
+    return () => { disposed = true; chrome.storage?.onChanged?.removeListener?.(onChanged); };
+  }, [user.uid]);
+
+  const jobrightUrl = activeTab && isJobrightJobUrl(activeTab.url) ? activeTab.url : '';
+  useEffect(() => {
+    if (!jobrightUrl || !activeTab) {
+      jobrightRead.current += 1;
+      setJobrightJob(null);
+      setJobrightStatus('idle');
+      return;
+    }
+    const token = ++jobrightRead.current;
+    const tabId = activeTab.id;
+    const url = jobrightUrl;
+    let cancelled = false;
+    setJobrightJob(null);
+    setJobrightStatus('reading');
+    const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    const run = async () => {
+      let hasAccess = false;
+      try { hasAccess = await chrome.permissions.contains({ origins: [hostPermissionPattern(url)] }); } catch { hasAccess = false; }
+      if (cancelled || token !== jobrightRead.current) return;
+      if (!hasAccess) { setJobrightStatus('needs-access'); return; }
+      // The JobRight page renders on the client, so retry briefly until the job data appears.
+      for (let attempt = 0; attempt < 16; attempt += 1) {
+        const result = await sendToJobrightTab<{ job?: SavedJob | null }>(tabId, { type: 'APPLYAI_READ_JOBRIGHT_JOB' }).catch(() => undefined);
+        if (cancelled || token !== jobrightRead.current) return;
+        if (result?.job) {
+          try {
+            const jobs = await saveSavedJob(user.uid, result.job);
+            if (cancelled || token !== jobrightRead.current) return;
+            setSavedJobs(jobs);
+            setJobrightJob(result.job);
+            setJobrightStatus('ready');
+          } catch {
+            if (!cancelled && token === jobrightRead.current) setJobrightStatus('error');
+          }
+          return;
+        }
+        if (attempt < 15) await sleep(500);
+      }
+      if (!cancelled && token === jobrightRead.current) setJobrightStatus('error');
+    };
+    void run();
+    return () => { cancelled = true; };
+  }, [jobrightUrl, activeTab?.id, jobrightNonce, user.uid]);
+
+  useEffect(() => {
+    if (!activeTab || jobrightMode || !activeTab.url) {
+      setSavedJobHint(undefined);
+      setJobChoice(undefined);
+      return;
+    }
+    let cancelled = false;
+    const currentScan = scan && scan.url === activeTab.url ? scan : null;
+    const query = { url: activeTab.url, company: currentScan?.company ?? '', role: currentScan?.role || currentScan?.title || '' };
+    void Promise.all([
+      resolveSavedJob(user.uid, query, activeTab.id).catch(() => undefined),
+      readApplicationJobChoice(user.uid, activeTab.id, activeTab.url).catch(() => undefined),
+    ]).then(([resolved, choice]) => {
+      if (cancelled) return;
+      setSavedJobHint(resolved);
+      setJobChoice(choice);
+    });
+    return () => { cancelled = true; };
+  }, [activeTab, jobrightMode, scan, savedJobs, choiceVersion, user.uid]);
+
+  useEffect(() => () => { applyCleanup.current?.(); }, []);
+
+  useEffect(() => {
+    let disposed = false;
     const refreshTracking = async () => {
       const [active] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
       if (typeof active?.id !== 'number') return;
@@ -573,7 +749,8 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
         questions.push(...remaining.flat());
       }
       if (!questions.length) throw new Error('No answers could be read from the job form. If it is still open, return to that tab and try saving again.');
-      const details = { questions, resume_version: resumeVersion, cover_letter_version: letterVersion };
+      const jobDescription = (matchingScan?.description ?? scan?.description ?? '').trim().slice(0, SAVED_JOB_DESCRIPTION_LIMIT);
+      const details = { questions, resume_version: resumeVersion, cover_letter_version: letterVersion, ...(jobDescription ? { job_description: jobDescription } : {}) };
       const saved = trackedApplication ? await updateApplication(user.uid, trackedApplication.id, 'submitted', details) : await saveApplication(user.uid, {
         company: historyTarget.company.trim() || new URL(historyTarget.url).hostname,
         role: historyTarget.role.trim() || 'Application',
@@ -630,6 +807,141 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     chrome.runtime.onMessage.addListener(listener);
     return () => chrome.runtime.onMessage.removeListener?.(listener);
   }, [scan, busy, user.uid, showSteps]);
+  const readJobrightNow = async () => {
+    if (!activeTab) return;
+    setError('');
+    try {
+      if (!await chrome.permissions.request({ origins: [hostPermissionPattern(activeTab.url)] })) {
+        setError('Allow ApplyAI access to this JobRight page to read the job.');
+        return;
+      }
+      setJobrightNonce((value) => value + 1);
+    } catch {
+      setError('Chrome could not request access to this JobRight page. Click the ApplyAI toolbar icon on this page and try again.');
+    }
+  };
+
+  const removeJobrightJob = async () => {
+    if (!jobrightJob || busy) return;
+    try {
+      const jobs = await removeSavedJob(user.uid, jobrightJob.id);
+      setSavedJobs(jobs);
+      setJobrightJob(null);
+      setJobrightStatus('removed');
+    } catch {
+      setError('Could not remove the saved job. Try again.');
+    }
+  };
+
+  const chooseSavedJob = async (value: string) => {
+    if (!activeTab || typeof activeTab.id !== 'number') return;
+    try {
+      const jobId = value === 'auto' ? undefined : value === 'none' ? null : value;
+      await saveApplicationJobChoice(user.uid, activeTab.id, activeTab.url, jobId);
+      setChoiceVersion((version) => version + 1);
+    } catch {
+      setError('Could not save the job description choice. Try again.');
+    }
+  };
+
+  const applyToJob = async () => {
+    if (busy || !jobrightJob || !activeTab) return;
+    const tabId = activeTab.id;
+    const uid = user.uid;
+    const token = ++operation.current;
+    setBusy(true); setError(''); setNotice('');
+    let watchId = '';
+    let channel = '';
+    let cancelled = false;
+    let stopWaiting: (() => void) | null = null;
+    let cleaned = false;
+    const cleanup = () => {
+      cancelled = true;
+      stopWaiting?.();
+      stopWaiting = null;
+      if (cleaned) return;
+      cleaned = true;
+      cancelApplyWatch(watchId);
+      if (channel) {
+        try {
+          void Promise.resolve(chrome.tabs.sendMessage(tabId, { type: 'APPLYAI_DISARM_JOBRIGHT_APPLY', channel }, { frameId: 0 })).catch(() => undefined);
+        } catch { /* The JobRight tab may already be gone. */ }
+      }
+      if (applyCleanup.current === cleanup) applyCleanup.current = null;
+    };
+    applyCleanup.current = cleanup;
+    try {
+      const pre = await sendToJobrightTab<{ found?: boolean }>(tabId, { type: 'APPLYAI_PRECLICK_JOBRIGHT_APPLY' });
+      if (cancelled) return;
+      if (!pre?.found) throw new Error('No Apply button was found on this JobRight page. Open the employer application yourself, then press Autofill.');
+      const permissions = chrome.permissions;
+      let canWatch = false;
+      if (permissions?.contains && permissions?.request) {
+        canWatch = await permissions.contains({ permissions: ['tabs'] }).catch(() => false);
+        if (!canWatch) canWatch = await permissions.request({ permissions: ['tabs'] }).catch(() => false);
+      }
+      if (cancelled || token !== operation.current || owner.current !== uid) return;
+      if (!canWatch) {
+        // Without the optional tabs permission ApplyAI cannot see the new tab address.
+        await sendToJobrightTab(tabId, { type: 'APPLYAI_CLICK_JOBRIGHT_APPLY', channel: '' }).catch(() => undefined);
+        setNotice('A new tab may open. Click the ApplyAI toolbar icon on that tab, then press Autofill.');
+        return;
+      }
+      const tab = await chrome.tabs.get(tabId).catch(() => null);
+      const windowId = tab?.windowId ?? activeTab.windowId;
+      if (typeof windowId === 'number') {
+        const armed = await Promise.resolve(chrome.runtime?.sendMessage?.({ type: 'APPLYAI_ARM_APPLY_WATCH', uid, windowId, tabId, jobrightUrl: jobrightJob.url })).catch(() => undefined) as { watchId?: string } | undefined;
+        watchId = armed?.watchId ?? '';
+      }
+      if (cancelled) return;
+      const watchStarted = Date.now();
+      const watchPromise = watchId ? waitForApplyResult(uid, watchId, APPLY_WATCH_TTL_MS, (cancel) => { stopWaiting = cancel; }) : Promise.resolve(null);
+      channel = randomId();
+      // Install the destination hook in the page world before pressing Apply.
+      await chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, world: 'MAIN', func: captureJobrightDestination, args: [channel, Math.max(1000, APPLY_WATCH_TTL_MS - (Date.now() - watchStarted)), JOBRIGHT_CAPTURE_SOURCE] }).catch(() => undefined);
+      if (cancelled) return;
+      const clicked = await sendToJobrightTab<{ clicked?: boolean; capturedUrl?: string; error?: string }>(tabId, { type: 'APPLYAI_CLICK_JOBRIGHT_APPLY', channel });
+      if (cancelled) return;
+      if (!clicked?.clicked) throw new Error(clicked?.error || 'Could not press the Apply button on this JobRight page.');
+      if (clicked.capturedUrl) {
+        cleanup();
+        const created = await chrome.tabs.create({ url: clicked.capturedUrl, active: true });
+        if (created?.id) {
+          await saveApplicationJobTarget(uid, created.id, jobrightJob.id).catch(() => undefined);
+          setChoiceVersion((version) => version + 1);
+        }
+        return;
+      }
+      const result = await watchPromise;
+      if (cancelled || token !== operation.current || owner.current !== uid) return;
+      if (!result) {
+        cleanup();
+        setError('No application page opened. The job is saved. Open the application page yourself and press Autofill.');
+        return;
+      }
+      cleanup();
+      if (result.kind === 'newTab') {
+        await saveApplicationJobTarget(uid, result.tabId, jobrightJob.id).catch(() => undefined);
+        setChoiceVersion((version) => version + 1);
+        await chrome.tabs.update(result.tabId, { active: true }).catch(() => undefined);
+        return;
+      }
+      // JobRight navigated the same tab: move the application to a new tab and restore JobRight.
+      const created = await chrome.tabs.create({ url: result.url, active: true }).catch(() => undefined);
+      if (created?.id) {
+        await saveApplicationJobTarget(uid, created.id, jobrightJob.id).catch(() => undefined);
+        setChoiceVersion((version) => version + 1);
+      }
+      await chrome.tabs.update(tabId, { url: jobrightJob.url }).catch(() => undefined);
+      if (created?.id) await chrome.tabs.update(created.id, { active: true }).catch(() => undefined);
+    } catch (reason) {
+      if (!cancelled && token === operation.current) setError(reason instanceof Error ? reason.message : 'Could not open the employer application. Try again.');
+    } finally {
+      cleanup();
+      setBusy(false);
+    }
+  };
+
   const openDocumentEditor = async (editor: 'resume' | 'cover-letter') => {
     if (busy) return;
     const isLetter = editor === 'cover-letter';
@@ -653,7 +965,20 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     <header className="panel-header"><a className="brand" href="dashboard.html" target="_blank"><span className="brand-mark small">A</span><span>apply<span className="brand-accent">ai</span></span></a><a className="button quiet compact" href="dashboard.html" target="_blank">{profile.updatedAt ? 'Edit profile' : 'Set up profile'}</a><button className="button quiet compact" onClick={async () => { await discard(); await onLogout(); }}>Sign out</button></header>
     <section className="panel-intro"><p className="eyebrow">APPLICATION ASSISTANT</p><h1>Let’s fill this out.</h1><p className="muted">Your profile stays yours. You choose what gets filled.</p></section>
     <ProfileLinkShortcuts key={`links:${user.uid}`} profile={profile} />
-    <JobChat key={`chat:${user.uid}`} loadJob={loadChatJob} available={Boolean(apiOrigin)} />
+    <JobChat key={`chat:${user.uid}`} loadJob={(previous) => loadChatJob(previous, user.uid)} available={Boolean(apiOrigin)} />
+    {!jobrightMode && activeTab && (savedJobHint || jobChoice) && <section className="saved-job-hint" aria-label="Saved JobRight job">
+      <p className="field-hint">{savedJobHint ? isSavedJobAuthoritative(savedJobHint.match)
+        ? `Job details from JobRight: ${savedJobHint.job.role} at ${savedJobHint.job.company}.`
+        : `Saved JobRight job: ${savedJobHint.job.role} at ${savedJobHint.job.company}. Used only when this page has no job description.`
+        : 'No saved JobRight job will be used on this page.'}</p>
+      <label className="saved-job-choice"><span>Job details source</span>
+        <select aria-label="Job description source" value={!jobChoice ? 'auto' : jobChoice.jobId === null ? 'none' : jobChoice.jobId} onChange={(event) => { void chooseSavedJob(event.target.value); }}>
+          <option value="auto">Automatic</option>
+          {savedJobs.map((job) => <option key={job.id} value={job.id}>{`${job.role} at ${job.company}, saved ${new Date(job.savedAt).toLocaleDateString()}`}</option>)}
+          <option value="none">Do not use a saved job</option>
+        </select>
+      </label>
+    </section>}
     {error && <div className="notice error compact-notice" role="alert">{error}</div>}{notice && <div className="notice success compact-notice" role="status">{notice}</div>}
     {unanswered.length > 0 && <details className="notice info compact-notice" aria-label="Questions needing attention"><summary>{unanswered.length} unresolved question{unanswered.length === 1 ? '' : 's'}</summary><ul>{unanswered.map((field) => <li key={`${field.frameId ?? 0}-${field.id}`}><strong>{field.label}</strong><p className="field-hint">{field.reason}</p></li>)}</ul></details>}
     {optionalUnanswered.length > 0 && <details className="compact-notice" aria-label="Optional questions left blank"><summary>{optionalUnanswered.length} optional question{optionalUnanswered.length === 1 ? '' : 's'} left blank</summary><ul>{optionalUnanswered.map((field) => <li key={`${field.frameId ?? 0}-${field.id}`}><strong>{field.label}</strong><p className="field-hint">{field.reason}</p></li>)}</ul></details>}
@@ -667,13 +992,25 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
       {diagnosticStatus && <p className="field-hint" role="status">{diagnosticStatus}</p>}
       {diagnosticFallback && <textarea aria-label="Diagnostic logs" readOnly rows={8} value={diagnosticFallback} onFocus={(event) => event.target.select()} />}
     </details>
-    <label className="show-steps"><input type="checkbox" checked={showSteps} disabled={busy} onChange={(event) => setShowSteps(event.target.checked)} /> Show Steps</label>
-    {busy && showSteps && scan && <div><button className="button secondary" onClick={() => { void controlSteps(paused ? 'resume' : 'pause'); }}>{paused ? 'Resume' : 'Pause'}</button><button className="button secondary" onClick={() => { void controlSteps('stop'); }}>Stop</button></div>}
-    <button className="button primary wide scan-button" onClick={() => { void autofill(); }} disabled={loading || !restored || busy}>{busy ? 'Autofilling…' : 'Autofill'}</button>
-    {Boolean(apiOrigin) && <p className="field-hint autofill-cloud-hint">Autofill can send job details, profile facts, and saved answers to OpenAI.</p>}
-    <button className="button secondary wide" disabled={loading || busy} onClick={() => { void openDocumentEditor('resume'); }}>Edit Resume</button>
-    {import.meta.env.VITE_DOCUMENT_SERVICE_URL && <button className="button secondary wide" disabled={loading || busy} onClick={() => { void openDocumentEditor('cover-letter'); }}>Edit Cover Letter</button>}
-    <p className="field-hint">Opens a floating editor on the job page. Start with your default resume or choose another saved version.</p>
+    {jobrightMode ? (
+      <JobRightCard
+        job={jobrightJob}
+        status={jobrightStatus}
+        busy={busy}
+        onApply={() => { void applyToJob(); }}
+        onRead={() => { void readJobrightNow(); }}
+        onRetry={() => setJobrightNonce((value) => value + 1)}
+        onRemove={() => { void removeJobrightJob(); }}
+      />
+    ) : <>
+      <label className="show-steps"><input type="checkbox" checked={showSteps} disabled={busy} onChange={(event) => setShowSteps(event.target.checked)} /> Show Steps</label>
+      {busy && showSteps && scan && <div><button className="button secondary" onClick={() => { void controlSteps(paused ? 'resume' : 'pause'); }}>{paused ? 'Resume' : 'Pause'}</button><button className="button secondary" onClick={() => { void controlSteps('stop'); }}>Stop</button></div>}
+      <button className="button primary wide scan-button" onClick={() => { void autofill(); }} disabled={loading || !restored || busy}>{busy ? 'Autofilling…' : 'Autofill'}</button>
+      {Boolean(apiOrigin) && <p className="field-hint autofill-cloud-hint">Autofill can send job details, profile facts, and saved answers to OpenAI.</p>}
+      <button className="button secondary wide" disabled={loading || busy} onClick={() => { void openDocumentEditor('resume'); }}>Edit Resume</button>
+      {import.meta.env.VITE_DOCUMENT_SERVICE_URL && <button className="button secondary wide" disabled={loading || busy} onClick={() => { void openDocumentEditor('cover-letter'); }}>Edit Cover Letter</button>}
+      <p className="field-hint">Opens a floating editor on the job page. Start with your default resume or choose another saved version.</p>
+    </>}
     {scan && <section className="panel-section" aria-label="Submit application"><h2>Submit application</h2><p className="field-hint">Review the application on the job page, including any highlighted unanswered fields. This sends the form through the site’s submit button.</p><button className="button primary wide" onClick={submitPage} disabled={busy || stale || !scan.fields.length || submissionRequested || trackedApplication?.status === 'submitted'}>{submissionRequested ? 'Submission requested' : 'Submit application'}</button><p className="field-hint">The job site will block submission if required answers are still missing.</p></section>}
     {historyTarget && <section className="confirm-card">
       <p className="eyebrow">{filled ? 'AFTER YOU SUBMIT' : 'APPLICATION TRACKING'}</p>

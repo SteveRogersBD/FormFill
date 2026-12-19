@@ -185,7 +185,7 @@ export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'r
   };
   const autoEdit = () => run('Preparing AI changes…', async () => {
     if (!allowCloud) return;
-    const [source, currentJob] = await Promise.all([snapshot(), context ? readApplicationJob(context.tabId, context.url) : job]);
+    const [source, currentJob] = await Promise.all([snapshot(), context ? readApplicationJob(context.tabId, context.url, uid) : job]);
     setJob(currentJob);
     const result = await tailorOfficeResume(source.targets, currentJob, instruction, { uid, revision: source.revision, conversation: aiConversation.current?.editorId === session?.id ? aiConversation.current?.value : undefined });
     if (session) aiConversation.current = { editorId: session.id, value: result.conversation };
@@ -200,7 +200,7 @@ export function useOfficeResumeEditor(uid: string, kind: OfficeDocumentKind = 'r
     setProposal(null);
     try {
       const [source, currentJob] = await Promise.all([
-        snapshot(), context ? readApplicationJob(context.tabId, context.url) : job,
+        snapshot(), context ? readApplicationJob(context.tabId, context.url, uid) : job,
       ]);
       if (!mounted.current || current.current.session?.id !== session.id) return;
       setJob(currentJob);

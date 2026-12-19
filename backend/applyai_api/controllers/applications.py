@@ -233,6 +233,8 @@ def history():
 
 def history_details(details: ApplicationDetails) -> dict:
     snapshot = {"questions": [item.model_dump() for item in details.questions]}
+    if details.job_description:
+        snapshot["job_description"] = details.job_description
     for key in ("resume", "cover_letter"):
         selected = getattr(details, f"{key}_version")
         if selected is None:

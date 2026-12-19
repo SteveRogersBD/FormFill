@@ -16,6 +16,7 @@ export interface ApplicationDetails {
   questions: ApplicationAnswer[];
   resume_version?: VersionSummary;
   cover_letter_version?: VersionSummary;
+  job_description?: string;
 }
 
 export interface ApplicationRecord {
