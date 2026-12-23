@@ -9,6 +9,7 @@ from applyai_api.controllers.document_versions import (
     controller as document_versions_controller,
 )
 from applyai_api.controllers.files import controller as files_controller
+from applyai_api.controllers.models import controller as models_controller
 from applyai_api.controllers.resume import controller as resume_controller
 from applyai_api.controllers.users import controller as users_controller
 from applyai_api.controllers.workflow_sessions import (
@@ -89,6 +90,7 @@ def create_app() -> Flask:
     app.add_url_rule("/health", view_func=health)
     app.register_blueprint(auth_controller)
     app.register_blueprint(users_controller)
+    app.register_blueprint(models_controller)
     app.register_blueprint(files_controller)
     app.register_blueprint(document_versions_controller)
     app.register_blueprint(application_controller)
