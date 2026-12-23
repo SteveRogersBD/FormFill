@@ -173,6 +173,55 @@ def run_openai(
     return draft, openai_usage(response), response.status == "completed"
 
 
+def run_ollama(
+    settings, choice: ModelChoice, messages: list[dict], output: type[Output] | None
+):
+    payload = ollama_payload(settings, choice, messages, output)
+    try:
+        response = httpx.post(
+            f"{settings['OLLAMA_BASE_URL']}/api/chat",
+            json=payload,
+            timeout=settings["OLLAMA_TIMEOUT"],
+        )
+    except httpx.TimeoutException:
+        raise APIError(
+            504, "The local AI model timed out. The previous draft is still available."
+        ) from None
+    except httpx.HTTPError:
+        raise APIError(
+            503, "The local AI model is not reachable. Start Ollama and try again."
+        ) from None
+    if response.status_code != 200:
+        if response.status_code == 404:
+            raise APIError(
+                503,
+                f"The local AI model is not installed. Run: ollama pull {choice.model}",
+            )
+        raise APIError(
+            502, f"The local AI model returned an error ({response.status_code})."
+        )
+    try:
+        data = response.json()
+        content = data["message"]["content"]
+        if not isinstance(content, str):
+            raise TypeError
+    except (ValueError, KeyError, TypeError):
+        raise APIError(
+            502, "The local AI model could not return a valid workflow result."
+        ) from None
+    if output is None:
+        draft = content
+    else:
+        try:
+            draft = output.model_validate_json(content)
+        except ValidationError:
+            raise APIError(
+                502, "The local AI model could not return a valid workflow result."
+            ) from None
+    complete = bool(data.get("done", True)) and data.get("done_reason") != "length"
+    return draft, ollama_usage(data), complete
+
+
 @overload
 def generate(run: ModelRun, rules: str, context: dict, turn: dict, output: type[Output]) -> Output: ...
 
