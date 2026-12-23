@@ -59,6 +59,16 @@ def generation_input(rules: str, context: dict, turn: dict) -> list[dict]:
     return messages
 
 
+def ollama_messages(messages: list[dict]) -> list[dict]:
+    return [
+        {
+            "role": "system" if item["role"] == "developer" else item["role"],
+            "content": item["content"],
+        }
+        for item in messages
+    ]
+
+
 def prepare_cache(model: str, messages: list[dict]) -> dict:
     if model not in {"gpt-6.2-sol", "gpt-6.2-astra"}:
         return {}
