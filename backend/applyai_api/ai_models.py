@@ -1,5 +1,7 @@
 from dataclasses import dataclass
 
+import httpx
+
 from .errors import APIError
 
 MODEL_HEADER = "X-ApplyAI-Model"
@@ -63,3 +65,20 @@ def resolve_model(settings, requested: str | None) -> ModelChoice:
     raise APIError(
         400, "The selected AI model is not available. Choose another model and try again."
     )
+
+
+def ollama_availability(settings, model: str) -> tuple[bool, str]:
+    try:
+        response = httpx.get(f"{settings['OLLAMA_BASE_URL']}/api/tags", timeout=2.0)
+        response.raise_for_status()
+        entries = response.json().get("models") or []
+    except (httpx.HTTPError, ValueError):
+        return False, "Ollama is not reachable. Start Ollama, then refresh the model list."
+    names = {
+        str(entry.get("name") or entry.get("model") or "")
+        for entry in entries
+        if isinstance(entry, dict)
+    }
+    if model not in names:
+        return False, f"Model {model} is not installed. Run: ollama pull {model}"
+    return True, ""
