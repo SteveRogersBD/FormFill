@@ -13,6 +13,7 @@ import { ExperienceTimeline } from './ExperienceTimeline';
 import { findProfileValue } from './fields';
 import { applicationAnchor, applicationsAnchor } from './applicationHistory';
 import { SavedApplication } from './SavedApplication';
+import { ModelPicker, useAiModel } from './ModelPicker';
 
 function PreferenceControl({ field, value, onChange }: { field: PreferenceField; value: string; onChange: (value: string) => void }) {
   const choices = field.choices ?? [];
@@ -72,6 +73,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => Prom
   const [editorError, setEditorError] = useState('');
   const [activeSection, setActiveSection] = useState('personal');
   const [resumeCloudConsent, setResumeCloudConsent] = useState(false);
+  const aiModel = useAiModel();
   const showingApplications = anchor === applicationsAnchor || anchor.startsWith(`${applicationsAnchor}/`);
   const selectedApplication = anchor === applicationsAnchor ? applications[0] : applications.find(({ id }) => applicationAnchor(id) === anchor);
 
@@ -330,6 +332,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => Prom
           </div>
         </div>
         <aside className="dashboard-rail" aria-label="Profile tools">
+          <section className="card ai-model-card" aria-label="AI model settings"><div className="section-heading"><h2>AI model</h2></div><ModelPicker state={aiModel} /></section>
           <section className="profile-readiness"><span className="readiness-icon" aria-hidden="true">✦</span><h2>A little setup. A lot less repetition.</h2><p>Keep your details ready so you can focus on your next opportunity.</p><div className="readiness-progress" role="progressbar" aria-label="Profile sections completed" aria-valuemin={0} aria-valuemax={5} aria-valuenow={completeSections}><span style={{ width: `${completeSections * 20}%` }} /></div><p className="readiness-count">{completeSections} of 5 sections ready</p><button className="button primary wide" disabled={!loaded || working} onClick={() => openEditor(nextIncompleteSection.id)}>{completeSections === 5 ? 'Review my profile' : 'Complete my profile'}</button></section>
           <section className="card resume-card" id="resume"><div className="section-heading"><h2>Your resume</h2><span className="icon-badge" aria-hidden="true">↥</span></div>
             <a className="button secondary wide" href="resume-editor.html" target="_blank">Resume library & editor ↗</a>
