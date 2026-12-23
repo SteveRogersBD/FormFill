@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { Simulate } from 'react-dom/test-utils';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { ModelPicker, useAiModel } from '../ModelPicker';
 
@@ -70,6 +71,21 @@ it('selects the local model by default and saves it', async () => {
     expect(label()).toBe('qwen3.5:9b (local, Ollama)');
     expect(mocks.set).toHaveBeenCalledWith({ applyAiModel: 'ollama:qwen3.5:9b' });
     expect(mocks.apiRequest).toHaveBeenCalledWith('models', 'GET');
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('switches to OpenAI and saves the new choice', async () => {
+  const { host, root, select, label } = await renderPicker();
+  try {
+    await act(async () => { Simulate.change(select(), { target: { value: 'openai:gpt-6.2-sol' } } as any); });
+    expect(select().value).toBe('openai:gpt-6.2-sol');
+    expect(label()).toBe('gpt-6.2-sol (OpenAI)');
+    expect(mocks.store.applyAiModel).toBe('openai:gpt-6.2-sol');
+    expect(mocks.set).toHaveBeenCalledWith({ applyAiModel: 'openai:gpt-6.2-sol' });
   } finally {
     await act(async () => root.unmount());
     host.remove();
