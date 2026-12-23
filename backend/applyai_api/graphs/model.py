@@ -234,52 +234,39 @@ def generate(
     run: ModelRun, rules: str, context: dict, turn: dict, output: type[Output] | None
 ) -> Output | str:
     settings = current_app.config
-    if not settings["OPENAI_API_KEY"]:
-        raise APIError(503, "The OpenAI API key is not configured.")
+    choice = resolve_model(settings, request.headers.get(MODEL_HEADER))
     messages = generation_input(rules, context, turn)
     input_bytes = sum(len(item["content"].encode()) for item in messages)
     if input_bytes > MAX_INPUT_BYTES:
         raise APIError(413, "This workflow context is too large. Reduce the input.")
     # Reserve conservatively by bytes, plus room for the output and schema.
     reservation = input_bytes + MAX_OUTPUT_TOKENS + 4_096
-    cache_options = prepare_cache(settings["OPENAI_MODEL"], messages)
-    workflows.reserve_usage(run.owner, run.request_id, run.workflow, reservation)
+    if choice.provider == "openai":
+        request_limit = settings["OPENAI_DAILY_REQUEST_LIMIT"]
+        token_limit = settings["OPENAI_DAILY_TOKEN_LIMIT"]
+    else:
+        request_limit = settings["OLLAMA_DAILY_REQUEST_LIMIT"]
+        token_limit = settings["OLLAMA_DAILY_TOKEN_LIMIT"]
+    workflows.reserve_usage(
+        run.owner,
+        run.request_id,
+        run.workflow,
+        reservation,
+        choice.id,
+        request_limit,
+        token_limit,
+    )
+    if choice.provider == "openai":
+        draft, usage, complete = run_openai(settings, choice, messages, output)
+    else:
+        draft, usage, complete = run_ollama(settings, choice, messages, output)
     try:
-        with OpenAI(
-            api_key=settings["OPENAI_API_KEY"], timeout=60, max_retries=0
-        ) as client:
-            options = {
-                "model": settings["OPENAI_MODEL"],
-                "input": messages,
-                "max_output_tokens": MAX_OUTPUT_TOKENS,
-                "store": False,
-                **cache_options,
-            }
-            if output is None:
-                response = client.responses.create(**options)
-                draft = response.output_text
-            else:
-                response = client.responses.parse(text_format=output, **options)
-                draft = response.output_parsed
-    except APITimeoutError:
-        raise APIError(
-            504, "OpenAI timed out. The previous draft is still available."
-        ) from None
-    except RateLimitError:
-        raise APIError(
-            429, "OpenAI rate or credit limits prevented generation."
-        ) from None
-    except (OpenAIError, ValidationError):
-        raise APIError(
-            502, "OpenAI could not return a valid workflow result."
-        ) from None
-
-    try:
-        record_usage(run, response)
+        record_usage(run, usage)
     except (APIError, SupabaseError):
         current_app.logger.warning(
             "Workflow usage settlement failed; reservation retained."
         )
-    if response.status != "completed" or not draft:
-        raise APIError(422, "OpenAI did not return a complete draft or answer.")
+    if not complete or not draft:
+        provider = "OpenAI" if choice.provider == "openai" else "The local AI model"
+        raise APIError(422, f"{provider} did not return a complete draft or answer.")
     return draft
