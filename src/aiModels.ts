@@ -19,3 +19,7 @@ export const DEFAULT_AI_LABEL = 'AI';
 export function loadAiModels(): Promise<AiModelsResponse> {
   return apiRequest<AiModelsResponse>('models', 'GET');
 }
+
+export function aiModelLabel(models: AiModel[], selectedId: string): string {
+  return models.find((model) => model.id === selectedId)?.label ?? DEFAULT_AI_LABEL;
+}
