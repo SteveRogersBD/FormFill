@@ -18,6 +18,7 @@ import { ProfileLinkShortcuts } from './ProfileLinkShortcuts';
 import { APPLY_WATCH_TTL_MS, captureJobrightDestination, isJobrightJobUrl, JOBRIGHT_CAPTURE_SOURCE, SAVED_JOB_DESCRIPTION_LIMIT } from './jobright';
 import { isSavedJobAuthoritative, listSavedJobs, readApplicationJobChoice, removeSavedJob, resolveSavedJob, saveApplicationJobChoice, saveApplicationJobTarget, saveSavedJob, type JobChoice, type ResolvedSavedJob, type SavedJob } from './savedJobs';
 import { JobRightCard, type JobRightCardStatus } from './JobRightCard';
+import { ModelPicker, useAiModel } from './ModelPicker';
 
 type UnansweredQuestion = { id: string; label: string; reason: string; frameId?: number };
 type SingleFillResponse = {
@@ -229,6 +230,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
   const jobrightRead = useRef(0);
   const applyCleanup = useRef<(() => void) | null>(null);
   const jobrightMode = Boolean(activeTab && isJobrightJobUrl(activeTab.url));
+  const aiModel = useAiModel();
 
   const runAutofillPass = async (
     tabId: number,
@@ -984,8 +986,9 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     {optionalUnanswered.length > 0 && <details className="compact-notice" aria-label="Optional questions left blank"><summary>{optionalUnanswered.length} optional question{optionalUnanswered.length === 1 ? '' : 's'} left blank</summary><ul>{optionalUnanswered.map((field) => <li key={`${field.frameId ?? 0}-${field.id}`}><strong>{field.label}</strong><p className="field-hint">{field.reason}</p></li>)}</ul></details>}
     {!loading && !profile.updatedAt && <div className="notice info compact-notice">You can scan questions without a resume or saved profile. Add or enter your details to answer missing questions. After saving a profile, <button className="text-button" onClick={refreshProfile}>refresh the profile here</button>.</div>}
     <details className="ai-settings">
-      <summary>Connection and diagnostics</summary>
-      <p className="field-hint">OpenAI can read the application questions and job description and suggest answers using your saved information. Filling is verified and unresolved questions are marked on the application page.</p>
+      <summary>AI model and connection</summary>
+      <ModelPicker state={aiModel} />
+      <p className="field-hint">{aiModel.label} can read the application questions and job description and suggest answers using your saved information. Filling is verified and unresolved questions are marked on the application page.</p>
       <button className="button secondary wide" disabled={busy} onClick={checkConnection}>Check API Connection</button>
       <button className="button secondary wide" disabled={busy} onClick={copyDiagnostics}>Copy diagnostic logs</button>
       <p className="field-hint">Logs contain question labels and processing events, without saved answer values, resume contents or credentials.</p>
@@ -1006,7 +1009,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
       <label className="show-steps"><input type="checkbox" checked={showSteps} disabled={busy} onChange={(event) => setShowSteps(event.target.checked)} /> Show Steps</label>
       {busy && showSteps && scan && <div><button className="button secondary" onClick={() => { void controlSteps(paused ? 'resume' : 'pause'); }}>{paused ? 'Resume' : 'Pause'}</button><button className="button secondary" onClick={() => { void controlSteps('stop'); }}>Stop</button></div>}
       <button className="button primary wide scan-button" onClick={() => { void autofill(); }} disabled={loading || !restored || busy}>{busy ? 'Autofilling…' : 'Autofill'}</button>
-      {Boolean(apiOrigin) && <p className="field-hint autofill-cloud-hint">Autofill can send job details, profile facts, and saved answers to OpenAI.</p>}
+      {Boolean(apiOrigin) && <p className="field-hint autofill-cloud-hint">Autofill can send job details, profile facts, and saved answers to {aiModel.label}.</p>}
       <button className="button secondary wide" disabled={loading || busy} onClick={() => { void openDocumentEditor('resume'); }}>Edit Resume</button>
       {import.meta.env.VITE_DOCUMENT_SERVICE_URL && <button className="button secondary wide" disabled={loading || busy} onClick={() => { void openDocumentEditor('cover-letter'); }}>Edit Cover Letter</button>}
       <p className="field-hint">Opens a floating editor on the job page. Start with your default resume or choose another saved version.</p>
