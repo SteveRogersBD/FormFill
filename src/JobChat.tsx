@@ -53,7 +53,7 @@ export function JobChat({ loadJob, available }: {
       </div>)}
     </div>}
     {error && <p className="notice error" role="alert">{error}</p>}
-    {!available && <p className="field-hint">Connect cloud AI to use job chat.</p>}
+    {!available && <p className="field-hint">Connect AI to use job chat.</p>}
     <form onSubmit={(event) => { event.preventDefault(); void send(); }}>
       <label className="form-field">
         <span>Question or instruction</span>
