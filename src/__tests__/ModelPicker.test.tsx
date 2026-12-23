@@ -92,3 +92,26 @@ it('switches to OpenAI and saves the new choice', async () => {
     vi.unstubAllGlobals();
   }
 });
+
+it('keeps an unavailable local model selected instead of switching to cloud', async () => {
+  mocks.store.applyAiModel = 'ollama:qwen3.5:9b';
+  mocks.apiRequest.mockResolvedValue({
+    models: [
+      { id: 'ollama:qwen3.5:9b', provider: 'ollama', model: 'qwen3.5:9b', label: 'qwen3.5:9b (local, Ollama)', available: false, detail: 'Ollama is not reachable. Start Ollama, then refresh the model list.' },
+      { id: 'openai:gpt-6.2-sol', provider: 'openai', model: 'gpt-6.2-sol', label: 'gpt-6.2-sol (OpenAI)', available: true },
+    ],
+    default: 'ollama:qwen3.5:9b',
+  });
+  const { host, root, select, label } = await renderPicker();
+  try {
+    expect(select().value).toBe('ollama:qwen3.5:9b');
+    expect(select().querySelectorAll('option')[0].disabled).toBe(true);
+    expect(label()).toBe('qwen3.5:9b (local, Ollama)');
+    expect(host.textContent).toContain('Ollama is not reachable');
+    expect(mocks.set).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
