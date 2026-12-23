@@ -1,5 +1,7 @@
 from dataclasses import dataclass
 
+from .errors import APIError
+
 MODEL_HEADER = "X-ApplyAI-Model"
 LOCAL_PROVIDER = "ollama"
 CLOUD_PROVIDER = "openai"
@@ -48,3 +50,16 @@ def default_model_id(settings) -> str:
         if choice.provider == LOCAL_PROVIDER:
             return choice.id
     return choices[0].id if choices else ""
+
+
+def resolve_model(settings, requested: str | None) -> ModelChoice:
+    choices = configured_models(settings)
+    wanted = (requested or "").strip() or default_model_id(settings)
+    if not wanted:
+        raise APIError(503, "No AI model is configured.")
+    for choice in choices:
+        if choice.id == wanted:
+            return choice
+    raise APIError(
+        400, "The selected AI model is not available. Choose another model and try again."
+    )
