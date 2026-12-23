@@ -6,6 +6,7 @@ import { ResumeConfirmDialog } from './ResumeConfirmDialog';
 import { resumePdfName } from './resumePdf';
 import { projectEntries } from './profile';
 import { ResumeEntryPicker } from './ResumeEntryPicker';
+import { useAiModel } from './ModelPicker';
 import './resumeEditor.css';
 
 function downloadFile(blob: Blob, filename: string) {
@@ -19,6 +20,7 @@ function downloadFile(blob: Blob, filename: string) {
 
 export function LatexResumeEditor({ uid }: { uid: string }) {
   const editor = useLatexResumeEditor(uid);
+  const aiModel = useAiModel();
   const { draft, loaded, error, notice, context, update } = editor;
   const [allowCloud, setAllowCloud] = useState(false);
   const [switchDocument, setSwitchDocument] = useState<(() => void) | null>(null);
@@ -101,13 +103,13 @@ export function LatexResumeEditor({ uid }: { uid: string }) {
       </div>
       <label className="cloud-consent">
         <input type="checkbox" checked={allowCloud} onChange={(event) => setAllowCloud(event.target.checked)} />
-        Allow OpenAI to use my saved resume or profile and the job details.
+        Allow {aiModel.label} to use my saved resume or profile and the job details.
       </label>
       <button className="button primary" disabled={!allowCloud || editor.generating} onClick={() => void editor.generate()}>
         {editor.generating ? 'Generating resume…' : 'Generate resume'}
       </button>
       {editor.generated && <p role="status">
-        Your generated resume is ready. You edited the source while OpenAI worked.
+        Your generated resume is ready. You edited the source while the AI worked.
         {' '}<button className="button secondary" onClick={editor.loadGenerated}>Replace source with generated resume</button>
       </p>}
     </section>
