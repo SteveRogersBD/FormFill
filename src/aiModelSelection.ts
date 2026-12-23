@@ -13,3 +13,14 @@ export async function getSelectedAiModel(): Promise<string> {
 export async function setSelectedAiModel(modelId: string): Promise<void> {
   await chrome.storage?.local?.set({ [AI_MODEL_STORAGE_KEY]: modelId });
 }
+
+export function watchAiModel(listener: (modelId: string) => void): () => void {
+  if (typeof chrome === 'undefined' || !chrome.storage?.onChanged) return () => {};
+  const onChanged = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+    if (area !== 'local' || !changes[AI_MODEL_STORAGE_KEY]) return;
+    const value = changes[AI_MODEL_STORAGE_KEY].newValue;
+    listener(typeof value === 'string' ? value : '');
+  };
+  chrome.storage.onChanged.addListener(onChanged);
+  return () => chrome.storage.onChanged.removeListener(onChanged);
+}
