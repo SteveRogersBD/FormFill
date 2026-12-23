@@ -2,7 +2,8 @@ import json
 from dataclasses import dataclass
 from typing import TypeVar, overload
 
-from flask import current_app
+import httpx
+from flask import current_app, request
 from openai import APIError as OpenAIError
 from openai import APITimeoutError, OpenAI, RateLimitError
 from pydantic import BaseModel, ValidationError
@@ -21,6 +22,14 @@ class ModelRun:
     owner: str
     request_id: str
     workflow: str
+
+
+@dataclass(frozen=True)
+class Usage:
+    input_tokens: int
+    output_tokens: int
+    cached_tokens: int = 0
+    cache_write_tokens: int = 0
 
 
 def generation_input(rules: str, context: dict, turn: dict) -> list[dict]:
