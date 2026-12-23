@@ -97,7 +97,7 @@ it('keeps an unavailable local model selected instead of switching to cloud', as
   mocks.store.applyAiModel = 'ollama:qwen3.5:9b';
   mocks.apiRequest.mockResolvedValue({
     models: [
-      { id: 'ollama:qwen3.5:9b', provider: 'ollama', model: 'qwen3.5:9b', label: 'qwen3.5:9b (local, Ollama)', available: false, detail: 'Ollama is not reachable. Start Ollama, then refresh the model list.' },
+      { id: 'ollama:qwen3.5:9b', provider: 'ollama', model: 'qwen3.5:9b', label: 'qwen3.5:9b (local, Ollama)', available: false, detail: 'Ollama is not reachable. Start Ollama, then choose Refresh models.' },
       { id: 'openai:gpt-6.2-sol', provider: 'openai', model: 'gpt-6.2-sol', label: 'gpt-6.2-sol (OpenAI)', available: true },
     ],
     default: 'ollama:qwen3.5:9b',
