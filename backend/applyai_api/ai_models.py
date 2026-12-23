@@ -76,12 +76,12 @@ def ollama_availability(settings, model: str) -> tuple[bool, str]:
         if not isinstance(entries, list):
             entries = []
     except (httpx.HTTPError, ValueError):
-        return False, "Ollama is not reachable. Start Ollama, then reload the page."
+        return False, "Ollama is not reachable. Start Ollama, then choose Refresh models."
     names = {
         str(entry.get("name") or entry.get("model") or "")
         for entry in entries
         if isinstance(entry, dict)
     }
     if model not in names:
-        return False, f"Model {model} is not installed. Run: ollama pull {model}, then reload the page."
+        return False, f"Model {model} is not installed. Run: ollama pull {model}, then choose Refresh models."
     return True, ""
