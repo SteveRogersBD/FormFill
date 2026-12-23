@@ -8,7 +8,7 @@ ApplyAI is a Chrome extension that helps job seekers reuse reviewed profile deta
 | --- | --- |
 | Browser extension | Chrome Manifest V3, TypeScript, React, Vite |
 | API | Python, Flask |
-| AI workflows | LangGraph and the OpenAI Responses API |
+| AI workflows | LangGraph with the OpenAI Responses API and local Ollama models |
 | Accounts and data | Supabase Auth, Postgres, private Supabase Storage |
 | Resume and cover letter editing | ONLYOFFICE, a Node.js document service, and an isolated TeX Live worker in Docker |
 
@@ -28,7 +28,7 @@ ApplyAI is a Chrome extension that helps job seekers reuse reviewed profile deta
 - Node.js 24.12 or newer and npm.
 - Python 3.12.
 - A Supabase project with email and password sign-in enabled.
-- An OpenAI API key for AI-generated application and document drafts.
+- Ollama with the local `qwen3.5:9b` model for free local drafts, or an OpenAI API key for cloud drafts.
 - Docker Desktop with Linux containers and at least 8 GB available to Docker if you want the ONLYOFFICE document studio. The basic profile and form workflow can run without this optional service.
 
 ## Run locally
@@ -100,10 +100,11 @@ Set these values in `backend/.env.local`:
 
 - `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` from your Supabase project.
 - `SUPABASE_SECRET_KEY` for server-side file and workflow operations. Keep this key on the backend.
-- `OPENAI_API_KEY` for AI drafting. The app can still use known profile facts without AI generation.
+- `OPENAI_API_KEY` is optional for cloud drafting. Add it to show OpenAI as a second model in the AI model picker. Without it, AI drafting uses the local Ollama model.
+- `OLLAMA_MODEL` selects the local model (default `qwen3.5:9b`). Start Ollama before using local AI features.
 - `ALLOWED_ORIGINS` to the exact extension origin, in this format: `chrome-extension://YOUR_EXTENSION_ID`. Replace `YOUR_EXTENSION_ID` with the ID from `chrome://extensions`, then restart Flask.
 
-The optional `OPENAI_MODEL`, daily usage limits, and reference prompt settings are documented in `backend/.env.example`. Never put Supabase secret or OpenAI keys in a `VITE_*` variable or in the extension build.
+Local calls use a 64K context (`OLLAMA_NUM_CTX=65536`) and a 600 second timeout by default. The optional OpenAI model, daily usage limits, and reference prompt settings are documented in `backend/.env.example`. Never put Supabase secret or OpenAI keys in a `VITE_*` variable or in the extension build.
 
 Open the ApplyAI extension, create an account, review your profile, then open a job application and use the ApplyAI toolbar button. Grant site access when Chrome asks. Review filled fields and suggestions before submitting on the job site.
 
@@ -151,4 +152,4 @@ The document service also provides `npm ci` and `npm run check` from `document-s
 
 ## Configuration and data safety
 
-The archive includes example environment files only. Copy an example to the local filename named above and add your own credentials. Do not share `.env.local`, `.env.production`, service account keys, or real API secrets. The extension sends requests to the configured API; OpenAI and Supabase secret keys remain on the backend.
+The archive includes example environment files only. Copy an example to the local filename named above and add your own credentials. Do not share `.env.local`, `.env.production`, service account keys, or real API secrets. The extension sends requests to the configured API; OpenAI (when used) and Supabase secret keys remain on the backend.
