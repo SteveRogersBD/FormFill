@@ -138,6 +138,41 @@ def record_usage(run: ModelRun, usage: Usage | None) -> None:
     )
 
 
+def run_openai(
+    settings, choice: ModelChoice, messages: list[dict], output: type[Output] | None
+):
+    try:
+        with OpenAI(
+            api_key=settings["OPENAI_API_KEY"], timeout=60, max_retries=0
+        ) as client:
+            options = {
+                "model": choice.model,
+                "input": messages,
+                "max_output_tokens": MAX_OUTPUT_TOKENS,
+                "store": False,
+                **prepare_cache(choice.model, messages),
+            }
+            if output is None:
+                response = client.responses.create(**options)
+                draft = response.output_text
+            else:
+                response = client.responses.parse(text_format=output, **options)
+                draft = response.output_parsed
+    except APITimeoutError:
+        raise APIError(
+            504, "OpenAI timed out. The previous draft is still available."
+        ) from None
+    except RateLimitError:
+        raise APIError(
+            429, "OpenAI rate or credit limits prevented generation."
+        ) from None
+    except (OpenAIError, ValidationError):
+        raise APIError(
+            502, "OpenAI could not return a valid workflow result."
+        ) from None
+    return draft, openai_usage(response), response.status == "completed"
+
+
 @overload
 def generate(run: ModelRun, rules: str, context: dict, turn: dict, output: type[Output]) -> Output: ...
 
