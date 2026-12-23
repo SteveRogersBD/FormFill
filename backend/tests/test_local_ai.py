@@ -1,7 +1,6 @@
 import sys
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import patch
 
 BACKEND = Path(__file__).resolve().parents[1]
@@ -161,3 +160,80 @@ class FakeResponse:
         if self._json_error:
             raise ValueError("not JSON")
         return self._data
+
+
+class GenerateRoutingTests(unittest.TestCase):
+    def test_generate_routes_provider_and_skips_local_usage(self):
+        app = Flask(__name__)
+        app.config.update(settings())
+        reserved, recorded, calls = [], [], []
+
+        def fake_ollama(config, choice, messages, output):
+            calls.append(choice.id)
+            return "local result", True
+
+        def fake_openai(config, choice, messages, output):
+            calls.append(choice.id)
+            return "cloud result", model.Usage(30, 10), True
+
+        with patch.object(
+            model.workflows, "reserve_usage", side_effect=lambda *args: reserved.append(args)
+        ), patch.object(
+            model.workflows, "record_usage", side_effect=lambda *args: recorded.append(args)
+        ), patch.object(
+            model, "run_ollama", side_effect=fake_ollama
+        ), patch.object(
+            model, "run_openai", side_effect=fake_openai
+        ):
+            with app.test_request_context(
+                headers={ai_models.MODEL_HEADER: "ollama:qwen3.5:9b"}
+            ):
+                result = model.generate(
+                    model.ModelRun("owner", "local-1", "resume"),
+                    "rules",
+                    {"facts": {}},
+                    {"instruction": "go"},
+                    None,
+                )
+            self.assertEqual(result, "local result")
+            self.assertEqual(reserved, [])
+            self.assertEqual(recorded, [])
+            with app.test_request_context(
+                headers={ai_models.MODEL_HEADER: "openai:gpt-6.2-sol"}
+            ):
+                result = model.generate(
+                    model.ModelRun("owner", "cloud-1", "resume"),
+                    "rules",
+                    {"facts": {}},
+                    {"instruction": "go"},
+                    None,
+                )
+            self.assertEqual(result, "cloud result")
+            self.assertEqual(len(reserved), 1)
+            self.assertEqual(reserved[0][:3], ("owner", "cloud-1", "resume"))
+            self.assertEqual(recorded[0][1], model.Usage(30, 10))
+            with app.test_request_context():
+                result = model.generate(
+                    model.ModelRun("owner", "default-1", "resume"),
+                    "rules",
+                    {"facts": {}},
+                    {"instruction": "go"},
+                    None,
+                )
+            self.assertEqual(result, "local result")
+            with app.test_request_context(
+                headers={ai_models.MODEL_HEADER: "ollama:missing"}
+            ):
+                with self.assertRaises(APIError) as caught:
+                    model.generate(
+                        model.ModelRun("owner", "bad-1", "resume"),
+                        "rules",
+                        {"facts": {}},
+                        {"instruction": "go"},
+                        None,
+                    )
+            self.assertEqual(caught.exception.code, 400)
+        self.assertEqual(
+            calls,
+            ["ollama:qwen3.5:9b", "openai:gpt-6.2-sol", "ollama:qwen3.5:9b"],
+        )
