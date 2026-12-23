@@ -1,0 +1,78 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { ModelPicker, useAiModel } from '../ModelPicker';
+
+const mocks = vi.hoisted(() => {
+  const store: Record<string, unknown> = {};
+  const listeners = new Set<(changes: Record<string, { newValue?: unknown }>, area: string) => void>();
+  const set = vi.fn(async (values: Record<string, unknown>) => {
+    const changes: Record<string, { oldValue?: unknown; newValue?: unknown }> = {};
+    for (const [key, value] of Object.entries(values)) {
+      changes[key] = { oldValue: store[key], newValue: value };
+      store[key] = value;
+    }
+    for (const listener of listeners) listener(changes, 'local');
+  });
+  const get = vi.fn(async (key: string) => ({ [key]: store[key] }));
+  return { apiRequest: vi.fn(), store, listeners, set, get };
+});
+
+vi.mock('../auth', () => ({ apiRequest: mocks.apiRequest }));
+
+function Harness() {
+  const model = useAiModel();
+  return <><ModelPicker state={model} /><output>{model.label}</output></>;
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  for (const key of Object.keys(mocks.store)) delete mocks.store[key];
+  mocks.listeners.clear();
+  mocks.apiRequest.mockResolvedValue({
+    models: [
+      { id: 'ollama:qwen3.5:9b', provider: 'ollama', model: 'qwen3.5:9b', label: 'qwen3.5:9b (local, Ollama)', available: true },
+      { id: 'openai:gpt-6.2-sol', provider: 'openai', model: 'gpt-6.2-sol', label: 'gpt-6.2-sol (OpenAI)', available: true },
+    ],
+    default: 'ollama:qwen3.5:9b',
+  });
+  vi.stubGlobal('chrome', {
+    storage: {
+      local: { get: mocks.get, set: mocks.set },
+      onChanged: {
+        addListener: vi.fn((listener) => mocks.listeners.add(listener)),
+        removeListener: vi.fn((listener) => mocks.listeners.delete(listener)),
+      },
+    },
+  });
+  (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+});
+
+async function renderPicker() {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () => { root.render(<Harness />); });
+  await act(async () => { await vi.waitFor(() => expect(host.querySelector('select')).not.toBeNull()); });
+  return {
+    host,
+    root,
+    select: () => host.querySelector<HTMLSelectElement>('select')!,
+    label: () => host.querySelector('output')!.textContent,
+  };
+}
+
+it('selects the local model by default and saves it', async () => {
+  const { host, root, select, label } = await renderPicker();
+  try {
+    expect(select().value).toBe('ollama:qwen3.5:9b');
+    expect(label()).toBe('qwen3.5:9b (local, Ollama)');
+    expect(mocks.set).toHaveBeenCalledWith({ applyAiModel: 'ollama:qwen3.5:9b' });
+    expect(mocks.apiRequest).toHaveBeenCalledWith('models', 'GET');
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
