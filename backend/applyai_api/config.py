@@ -21,6 +21,8 @@ def configure(app: Flask) -> None:
         OLLAMA_MODEL=os.getenv("OLLAMA_MODEL", "qwen3.5:9b").strip(),
         OLLAMA_NUM_CTX=int(os.getenv("OLLAMA_NUM_CTX", "65536")),
         OLLAMA_TIMEOUT=int(os.getenv("OLLAMA_TIMEOUT", "600")),
+        OLLAMA_DAILY_REQUEST_LIMIT=int(os.getenv("OLLAMA_DAILY_REQUEST_LIMIT", "1000")),
+        OLLAMA_DAILY_TOKEN_LIMIT=int(os.getenv("OLLAMA_DAILY_TOKEN_LIMIT", "50000000")),
         ALLOWED_ORIGINS={
             origin.strip()
             for origin in os.getenv("ALLOWED_ORIGINS", "").split(",")
