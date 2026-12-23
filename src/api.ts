@@ -22,7 +22,7 @@ export async function requestJson<T>(origin: string, path: string, init: Request
   const response = await fetch(origin + path, {
     ...init,
     cache: 'no-store',
-    signal: init.signal ?? AbortSignal.timeout(130_000),
+    signal: init.signal ?? AbortSignal.timeout(630_000),
   });
   if (!response.ok) {
     const payload = await response.json().catch(() => null) as { error?: string } | null;
