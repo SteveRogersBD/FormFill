@@ -51,3 +51,30 @@ class ModelCatalogTests(unittest.TestCase):
         with self.assertRaises(APIError) as caught:
             ai_models.resolve_model(settings(), "ollama:missing")
         self.assertEqual(caught.exception.code, 400)
+
+
+class Draft(BaseModel):
+    title: str
+
+
+class OllamaProviderTests(unittest.TestCase):
+    def test_payload_uses_64k_context_without_thinking(self):
+        choice = ai_models.resolve_model(settings(), "ollama:qwen3.5:9b")
+        payload = model.ollama_payload(
+            settings(),
+            choice,
+            [
+                {"role": "developer", "content": "rules"},
+                {"role": "user", "content": "facts"},
+            ],
+            Draft,
+        )
+        self.assertEqual(payload["model"], "qwen3.5:9b")
+        self.assertIs(payload["think"], False)
+        self.assertIs(payload["stream"], False)
+        self.assertEqual(
+            payload["options"],
+            {"num_ctx": 65536, "num_predict": model.MAX_OUTPUT_TOKENS},
+        )
+        self.assertEqual(payload["messages"][0], {"role": "system", "content": "rules"})
+        self.assertEqual(payload["format"], Draft.model_json_schema())
