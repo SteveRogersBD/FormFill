@@ -211,7 +211,19 @@ class GenerateRoutingTests(unittest.TestCase):
             self.assertEqual(result, "cloud result")
             self.assertEqual(len(reserved), 1)
             self.assertEqual(reserved[0][:3], ("owner", "cloud-1", "resume"))
-            self.assertEqual(recorded[0][1], model.Usage(30, 10))
+            self.assertEqual(
+                recorded[0],
+                (
+                    "owner",
+                    "cloud-1",
+                    {
+                        "input_tokens": 30,
+                        "output_tokens": 10,
+                        "cached_tokens": 0,
+                        "cache_write_tokens": 0,
+                    },
+                ),
+            )
             with app.test_request_context():
                 result = model.generate(
                     model.ModelRun("owner", "default-1", "resume"),
