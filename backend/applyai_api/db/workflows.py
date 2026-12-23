@@ -68,7 +68,15 @@ def discard_session(session_id: str, token: str) -> None:
     api_request("DELETE", SESSIONS, token=token, params={"id": f"eq.{session_id}"})
 
 
-def reserve_usage(owner: str, run_id: str, kind: str, reserved_tokens: int) -> None:
+def reserve_usage(
+    owner: str,
+    run_id: str,
+    kind: str,
+    reserved_tokens: int,
+    model_name: str | None = None,
+    request_limit: int | None = None,
+    token_limit: int | None = None,
+) -> None:
     settings = current_app.config
     result = private_request(
         "POST",
@@ -77,10 +85,18 @@ def reserve_usage(owner: str, run_id: str, kind: str, reserved_tokens: int) -> N
             "owner_id": owner,
             "run_id": run_id,
             "kind": kind,
-            "model_name": settings["OPENAI_MODEL"],
+            "model_name": model_name or settings["OPENAI_MODEL"],
             "token_reservation": reserved_tokens,
-            "request_limit": settings["OPENAI_DAILY_REQUEST_LIMIT"],
-            "token_limit": settings["OPENAI_DAILY_TOKEN_LIMIT"],
+            "request_limit": (
+                request_limit
+                if request_limit is not None
+                else settings["OPENAI_DAILY_REQUEST_LIMIT"]
+            ),
+            "token_limit": (
+                token_limit
+                if token_limit is not None
+                else settings["OPENAI_DAILY_TOKEN_LIMIT"]
+            ),
         },
     )
     if result == "duplicate":
