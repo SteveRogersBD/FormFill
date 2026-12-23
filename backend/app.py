@@ -68,7 +68,9 @@ def set_response_headers(response):
     origin = request.headers.get("Origin")
     if origin in current_app.config["ALLOWED_ORIGINS"]:
         response.headers["Access-Control-Allow-Origin"] = origin
-        response.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type"
+        response.headers["Access-Control-Allow-Headers"] = (
+            "Authorization, Content-Type, X-ApplyAI-Model"
+        )
         response.headers["Access-Control-Allow-Methods"] = (
             "GET, POST, PATCH, DELETE, OPTIONS"
         )
