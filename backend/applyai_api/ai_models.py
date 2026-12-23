@@ -71,14 +71,17 @@ def ollama_availability(settings, model: str) -> tuple[bool, str]:
     try:
         response = httpx.get(f"{settings['OLLAMA_BASE_URL']}/api/tags", timeout=2.0)
         response.raise_for_status()
-        entries = response.json().get("models") or []
+        payload = response.json()
+        entries = payload.get("models") if isinstance(payload, dict) else None
+        if not isinstance(entries, list):
+            entries = []
     except (httpx.HTTPError, ValueError):
-        return False, "Ollama is not reachable. Start Ollama, then refresh the model list."
+        return False, "Ollama is not reachable. Start Ollama, then reload the page."
     names = {
         str(entry.get("name") or entry.get("model") or "")
         for entry in entries
         if isinstance(entry, dict)
     }
     if model not in names:
-        return False, f"Model {model} is not installed. Run: ollama pull {model}"
+        return False, f"Model {model} is not installed. Run: ollama pull {model}, then reload the page."
     return True, ""
