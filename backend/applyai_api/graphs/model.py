@@ -116,13 +116,6 @@ def openai_usage(response) -> Usage | None:
     )
 
 
-def ollama_usage(data: dict) -> Usage:
-    return Usage(
-        input_tokens=int(data.get("prompt_eval_count") or 0),
-        output_tokens=int(data.get("eval_count") or 0),
-    )
-
-
 def record_usage(run: ModelRun, usage: Usage | None) -> None:
     if usage is None:
         return
@@ -219,7 +212,7 @@ def run_ollama(
                 502, "The local AI model could not return a valid workflow result."
             ) from None
     complete = bool(data.get("done", True)) and data.get("done_reason") != "length"
-    return draft, ollama_usage(data), complete
+    return draft, complete
 
 
 @overload
@@ -242,24 +235,11 @@ def generate(
     # Reserve conservatively by bytes, plus room for the output and schema.
     reservation = input_bytes + MAX_OUTPUT_TOKENS + 4_096
     if choice.provider == "openai":
-        request_limit = settings["OPENAI_DAILY_REQUEST_LIMIT"]
-        token_limit = settings["OPENAI_DAILY_TOKEN_LIMIT"]
-    else:
-        request_limit = settings["OLLAMA_DAILY_REQUEST_LIMIT"]
-        token_limit = settings["OLLAMA_DAILY_TOKEN_LIMIT"]
-    workflows.reserve_usage(
-        run.owner,
-        run.request_id,
-        run.workflow,
-        reservation,
-        choice.id,
-        request_limit,
-        token_limit,
-    )
-    if choice.provider == "openai":
+        workflows.reserve_usage(run.owner, run.request_id, run.workflow, reservation)
         draft, usage, complete = run_openai(settings, choice, messages, output)
     else:
-        draft, usage, complete = run_ollama(settings, choice, messages, output)
+        draft, complete = run_ollama(settings, choice, messages, output)
+        usage = None
     try:
         record_usage(run, usage)
     except (APIError, SupabaseError):
