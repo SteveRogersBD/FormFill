@@ -7,8 +7,10 @@ The script creates two confirmed throwaway accounts through the Supabase admin
 API, seeds workflow sessions for the routes that normally need a model draft,
 walks the API, then removes every row, file and account it made.
 
-AI routes need a valid OPENAI_API_KEY. Without one they stop at 502 and are
-reported as BLOCKED; their validation paths (400/409) are still checked.
+AI routes use the selected model. When no model can answer (OpenAI returns
+502, Ollama is unavailable with 503, or the selected model is unknown with
+400), the route is reported as BLOCKED; its validation paths (400/409) are
+still checked.
 """
 
 import io
@@ -298,6 +300,13 @@ def main():
             "/api/users/me",
             200,
             client.get("/api/users/me", headers=bearer(token)),
+        )
+        check(
+            "model list",
+            "GET",
+            "/api/models",
+            200,
+            client.get("/api/models", headers=bearer(token)),
         )
         check(
             "profile update",
@@ -795,11 +804,11 @@ def main():
             ),
         )
 
-        reason = "needs a valid OPENAI_API_KEY"
+        reason = "needs a working AI model (start Ollama or set OPENAI_API_KEY)"
         tailor = client.post(
             "/api/resumes/tailor", headers=bearer(token), json={"job": JOB}
         )
-        if tailor.status_code == 502:
+        if tailor.status_code in {400, 502, 503}:
             blocked("resume tailor", "POST", "/api/resumes/tailor", tailor, reason)
         else:
             check("resume tailor", "POST", "/api/resumes/tailor", 201, tailor)
@@ -838,7 +847,7 @@ def main():
                 headers=bearer(token),
                 json={"job": JOB, "format": "docx", "file_id": docx_id},
             )
-            if docx_draft.status_code == 502:
+            if docx_draft.status_code in {400, 502, 503}:
                 blocked(
                     "resume tailor (DOCX)",
                     "POST",
@@ -867,7 +876,7 @@ def main():
         letter = client.post(
             "/api/cover-letters/draft", headers=bearer(token), json={"job": JOB}
         )
-        if letter.status_code == 502:
+        if letter.status_code in {400, 502, 503}:
             blocked(
                 "cover letter draft",
                 "POST",
@@ -881,7 +890,7 @@ def main():
             extract = client.post(
                 "/api/resumes/extract", headers=bearer(token), json={"file_id": file_id}
             )
-            if extract.status_code == 502:
+            if extract.status_code in {400, 502, 503}:
                 blocked(
                     "resume extract", "POST", "/api/resumes/extract", extract, reason
                 )
@@ -899,7 +908,7 @@ def main():
                 ],
             },
         )
-        if analyze.status_code == 502:
+        if analyze.status_code in {400, 502, 503}:
             blocked(
                 "application analyze",
                 "POST",
