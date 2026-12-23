@@ -78,3 +78,59 @@ class OllamaProviderTests(unittest.TestCase):
         )
         self.assertEqual(payload["messages"][0], {"role": "system", "content": "rules"})
         self.assertEqual(payload["format"], Draft.model_json_schema())
+
+    def test_run_ollama_returns_structured_draft_and_reports_truncation(self):
+        choice = ai_models.resolve_model(settings(), "ollama:qwen3.5:9b")
+        body = {
+            "message": {"content": '{"title": "Ready"}'},
+            "done": True,
+            "done_reason": "stop",
+        }
+        with patch.object(model.httpx, "post", return_value=FakeResponse(200, body)) as post:
+            draft, complete = model.run_ollama(
+                settings(),
+                choice,
+                [{"role": "developer", "content": "rules"}],
+                Draft,
+            )
+        self.assertEqual(draft, Draft(title="Ready"))
+        self.assertTrue(complete)
+        self.assertEqual(post.call_args.args[0], "http://127.0.0.1:11434/api/chat")
+        self.assertEqual(post.call_args.kwargs["timeout"], 600)
+        with patch.object(
+            model.httpx,
+            "post",
+            return_value=FakeResponse(
+                200,
+                {"message": {"content": "plain text"}, "done": True, "done_reason": "stop"},
+            ),
+        ):
+            text, complete = model.run_ollama(
+                settings(), choice, [{"role": "user", "content": "hi"}], None
+            )
+        self.assertEqual(text, "plain text")
+        self.assertTrue(complete)
+        with patch.object(
+            model.httpx,
+            "post",
+            return_value=FakeResponse(
+                200,
+                {"message": {"content": "cut off"}, "done": True, "done_reason": "length"},
+            ),
+        ):
+            _, complete = model.run_ollama(
+                settings(), choice, [{"role": "user", "content": "hi"}], None
+            )
+        self.assertFalse(complete)
+
+
+class FakeResponse:
+    def __init__(self, status_code=200, data=None, json_error=False):
+        self.status_code = status_code
+        self._data = data
+        self._json_error = json_error
+
+    def json(self):
+        if self._json_error:
+            raise ValueError("not JSON")
+        return self._data
