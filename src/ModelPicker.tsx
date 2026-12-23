@@ -9,6 +9,7 @@ export interface AiModelState {
   loading: boolean;
   error: string;
   select: (modelId: string) => void;
+  refresh: () => void;
 }
 
 export function useAiModel(): AiModelState {
@@ -16,10 +17,13 @@ export function useAiModel(): AiModelState {
   const [selectedId, setSelectedId] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [revision, setRevision] = useState(0);
 
   useEffect(() => {
     let disposed = false;
     let stop = () => {};
+    setLoading(true);
+    setError('');
     void (async () => {
       const saved = await getSelectedAiModel();
       if (disposed) return;
@@ -41,19 +45,25 @@ export function useAiModel(): AiModelState {
       }
     })();
     return () => { disposed = true; stop(); };
-  }, []);
+  }, [revision]);
 
   const select = (modelId: string) => {
     setSelectedId(modelId);
     void setSelectedAiModel(modelId).catch(() => undefined);
   };
-  return { models, selectedId, label: aiModelLabel(models, selectedId), loading, error, select };
+  return {
+    models, selectedId, label: aiModelLabel(models, selectedId), loading, error, select,
+    refresh: () => setRevision((value) => value + 1),
+  };
 }
 
 export function ModelPicker({ state }: { state: AiModelState }) {
   const selected = state.models.find((model) => model.id === state.selectedId);
   if (state.loading && !state.models.length) return <p className="field-hint">Loading AI models…</p>;
-  if (!state.models.length) return state.error ? <p className="field-note">{state.error}</p> : null;
+  if (!state.models.length) return <div className="ai-model-picker">
+    {state.error && <p className="field-note">{state.error}</p>}
+    <button type="button" className="text-button" onClick={state.refresh}>Refresh models</button>
+  </div>;
   return <div className="ai-model-picker">
     <label className="form-field">
       <span>AI model</span>
@@ -61,6 +71,7 @@ export function ModelPicker({ state }: { state: AiModelState }) {
         {state.models.map((model) => <option key={model.id} value={model.id} disabled={!model.available}>{model.label}{model.available ? '' : ' (unavailable)'}</option>)}
       </select>
     </label>
+    <button type="button" className="text-button" onClick={state.refresh} disabled={state.loading}>{state.loading ? 'Checking models…' : 'Refresh models'}</button>
     {selected && !selected.available && selected.detail && <p className="field-note">{selected.detail}</p>}
     {state.error && <p className="field-note">{state.error}</p>}
   </div>;
