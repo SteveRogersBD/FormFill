@@ -87,6 +87,13 @@ def openai_usage(response) -> Usage | None:
     )
 
 
+def ollama_usage(data: dict) -> Usage:
+    return Usage(
+        input_tokens=int(data.get("prompt_eval_count") or 0),
+        output_tokens=int(data.get("eval_count") or 0),
+    )
+
+
 def record_usage(run: ModelRun, usage: Usage | None) -> None:
     if usage is None:
         return
