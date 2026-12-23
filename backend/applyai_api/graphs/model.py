@@ -8,6 +8,7 @@ from openai import APIError as OpenAIError
 from openai import APITimeoutError, OpenAI, RateLimitError
 from pydantic import BaseModel, ValidationError
 
+from ..ai_models import MODEL_HEADER, ModelChoice, resolve_model
 from ..db import workflows
 from ..db.client import SupabaseError
 from ..errors import APIError
@@ -67,6 +68,24 @@ def ollama_messages(messages: list[dict]) -> list[dict]:
         }
         for item in messages
     ]
+
+
+def ollama_payload(
+    settings, choice: ModelChoice, messages: list[dict], output: type[Output] | None
+) -> dict:
+    payload = {
+        "model": choice.model,
+        "messages": ollama_messages(messages),
+        "stream": False,
+        "think": False,
+        "options": {
+            "num_ctx": settings["OLLAMA_NUM_CTX"],
+            "num_predict": MAX_OUTPUT_TOKENS,
+        },
+    }
+    if output is not None:
+        payload["format"] = output.model_json_schema()
+    return payload
 
 
 def prepare_cache(model: str, messages: list[dict]) -> dict:
