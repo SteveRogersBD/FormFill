@@ -154,4 +154,5 @@ when available. If a billable call times out, its usage reservation remains
 and the prior draft stays available. To try again after reviewing that
 outcome, use a fresh request ID. The request and token limits are app
 controls. OpenAI still bills the context and output it processes; local Ollama
-calls have no API charge.
+calls have no API charge and do not use the daily usage table or the OpenAI
+request and token limits.
