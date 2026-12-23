@@ -11,3 +11,7 @@ class ModelChoice:
     provider: str
     model: str
     label: str
+
+
+def model_id(provider: str, model: str) -> str:
+    return f"{provider}:{model}"
