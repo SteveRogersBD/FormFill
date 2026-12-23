@@ -9,3 +9,7 @@ export async function getSelectedAiModel(): Promise<string> {
     return '';
   }
 }
+
+export async function setSelectedAiModel(modelId: string): Promise<void> {
+  await chrome.storage?.local?.set({ [AI_MODEL_STORAGE_KEY]: modelId });
+}
