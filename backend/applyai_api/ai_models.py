@@ -15,3 +15,28 @@ class ModelChoice:
 
 def model_id(provider: str, model: str) -> str:
     return f"{provider}:{model}"
+
+
+def configured_models(settings) -> list[ModelChoice]:
+    choices: list[ModelChoice] = []
+    local_model = str(settings.get("OLLAMA_MODEL") or "").strip()
+    if local_model:
+        choices.append(
+            ModelChoice(
+                model_id(LOCAL_PROVIDER, local_model),
+                LOCAL_PROVIDER,
+                local_model,
+                f"{local_model} (local, Ollama)",
+            )
+        )
+    cloud_model = str(settings.get("OPENAI_MODEL") or "").strip()
+    if cloud_model and str(settings.get("OPENAI_API_KEY") or "").strip():
+        choices.append(
+            ModelChoice(
+                model_id(CLOUD_PROVIDER, cloud_model),
+                CLOUD_PROVIDER,
+                cloud_model,
+                f"{cloud_model} (OpenAI)",
+            )
+        )
+    return choices
