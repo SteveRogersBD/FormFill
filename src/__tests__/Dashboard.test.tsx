@@ -92,7 +92,7 @@ describe('dashboard profile editors', () => {
       await act(async () => button('Extract resume with AI').click());
       expect(mocks.extract).toHaveBeenCalledWith('Full fixture resume with three jobs and projects.');
       expect(host.querySelectorAll('#experience .timeline-entry')).toHaveLength(3);
-      expect(host.textContent).toContain('OpenAI extracted resume details');
+      expect(host.textContent).toContain('AI extracted resume details');
       await act(async () => button('Save imported resume').click());
       expect(host.querySelector('[role="alert"]')!.textContent).toContain('Storage bucket is unavailable');
       expect(mocks.saveProfile).not.toHaveBeenCalled();
