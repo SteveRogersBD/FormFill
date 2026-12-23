@@ -123,6 +123,33 @@ class OllamaProviderTests(unittest.TestCase):
             )
         self.assertFalse(complete)
 
+    def test_run_ollama_maps_timeouts_connection_errors_and_bad_results(self):
+        choice = ai_models.resolve_model(settings(), "ollama:qwen3.5:9b")
+        for error, status in [
+            (httpx.ReadTimeout("slow"), 504),
+            (httpx.ConnectError("down"), 503),
+        ]:
+            with self.subTest(error=type(error).__name__), patch.object(
+                model.httpx, "post", side_effect=error
+            ):
+                with self.assertRaises(APIError) as caught:
+                    model.run_ollama(settings(), choice, [], None)
+                self.assertEqual(caught.exception.code, status)
+        cases = [
+            (FakeResponse(404, {"error": "not found"}), None, 503),
+            (FakeResponse(500, {"error": "failed"}), None, 502),
+            (FakeResponse(200, json_error=True), None, 502),
+            (FakeResponse(200, {"message": {"content": "not json"}}), Draft, 502),
+            (FakeResponse(200, {"message": {"content": "{}"}}), Draft, 502),
+        ]
+        for response, output, status in cases:
+            with self.subTest(status=status), patch.object(
+                model.httpx, "post", return_value=response
+            ):
+                with self.assertRaises(APIError) as caught:
+                    model.run_ollama(settings(), choice, [], output)
+                self.assertEqual(caught.exception.code, status)
+
 
 class FakeResponse:
     def __init__(self, status_code=200, data=None, json_error=False):
