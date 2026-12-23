@@ -40,3 +40,11 @@ def configured_models(settings) -> list[ModelChoice]:
             )
         )
     return choices
+
+
+def default_model_id(settings) -> str:
+    choices = configured_models(settings)
+    for choice in choices:
+        if choice.provider == LOCAL_PROVIDER:
+            return choice.id
+    return choices[0].id if choices else ""
