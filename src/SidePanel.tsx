@@ -157,7 +157,7 @@ async function understandApplication(tabId: number, application: ApplicationScan
   } catch (reason) {
     diagnostic('application_extraction_fallback', { errorType: reason instanceof Error ? reason.name : 'UnknownError', cloudConfigured: Boolean(apiOrigin) });
     const warning = !apiOrigin
-      ? 'Cloud AI is not configured in this extension build. Autofill used saved answers for fields it could identify.'
+      ? 'AI is not connected in this extension build. Autofill used saved answers for fields it could identify.'
       : 'AI could not refine the form scan. Autofill will use the fields detected by the browser.';
     return { application: browserScan, warning };
   }
@@ -786,7 +786,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
         if (!target || target.label !== field.label || target.type !== field.type) throw new Error('This question changed. Press Autofill again.');
         let value: string; let reply = 'Previous answer restored.';
         if (message.type === 'APPLYAI_QUESTION_CHAT') {
-          if (!Boolean(apiOrigin)) throw new Error('Question chat requires cloud AI to be available.');
+          if (!Boolean(apiOrigin)) throw new Error('Question chat requires the ApplyAI API to be available.');
           if (typeof message.instruction !== 'string' || !message.instruction.trim() || message.instruction.length > 4000) throw new Error('Enter an instruction up to 4,000 characters.');
           const { changeQuestion } = await import('./questionChat');
           const answer = await changeQuestion(user.uid, scan.tabId, scan.url, target, message.instruction);
@@ -985,9 +985,11 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     {unanswered.length > 0 && <details className="notice info compact-notice" aria-label="Questions needing attention"><summary>{unanswered.length} unresolved question{unanswered.length === 1 ? '' : 's'}</summary><ul>{unanswered.map((field) => <li key={`${field.frameId ?? 0}-${field.id}`}><strong>{field.label}</strong><p className="field-hint">{field.reason}</p></li>)}</ul></details>}
     {optionalUnanswered.length > 0 && <details className="compact-notice" aria-label="Optional questions left blank"><summary>{optionalUnanswered.length} optional question{optionalUnanswered.length === 1 ? '' : 's'} left blank</summary><ul>{optionalUnanswered.map((field) => <li key={`${field.frameId ?? 0}-${field.id}`}><strong>{field.label}</strong><p className="field-hint">{field.reason}</p></li>)}</ul></details>}
     {!loading && !profile.updatedAt && <div className="notice info compact-notice">You can scan questions without a resume or saved profile. Add or enter your details to answer missing questions. After saving a profile, <button className="text-button" onClick={refreshProfile}>refresh the profile here</button>.</div>}
-    <details className="ai-settings">
-      <summary>AI model and connection</summary>
+    <section className="ai-settings ai-model-settings" aria-label="AI model">
       <ModelPicker state={aiModel} />
+    </section>
+    <details className="ai-settings">
+      <summary>Connection and diagnostics</summary>
       <p className="field-hint">{aiModel.label} can read the application questions and job description and suggest answers using your saved information. Filling is verified and unresolved questions are marked on the application page.</p>
       <button className="button secondary wide" disabled={busy} onClick={checkConnection}>Check API Connection</button>
       <button className="button secondary wide" disabled={busy} onClick={copyDiagnostics}>Copy diagnostic logs</button>
