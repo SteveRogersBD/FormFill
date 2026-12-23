@@ -67,7 +67,7 @@ def tailor_full_latex_resume(state: State) -> dict:
         r"(?m)^[ \t]*\\documentclass\b[\s\S]*\\begin\{document\}[\s\S]*\\end\{document\}\s*\Z",
         latex,
     ):
-        raise APIError(422, "OpenAI did not return a complete LaTeX document.")
+        raise APIError(422, "The AI model did not return a complete LaTeX document.")
     return {
         "result": {
             "kind": "resume_draft",
