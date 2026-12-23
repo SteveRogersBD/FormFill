@@ -115,3 +115,34 @@ it('keeps an unavailable local model selected instead of switching to cloud', as
     vi.unstubAllGlobals();
   }
 });
+
+it('refreshes model availability after Ollama starts', async () => {
+  mocks.store.applyAiModel = 'ollama:qwen3.5:9b';
+  mocks.apiRequest.mockResolvedValueOnce({
+    models: [
+      { id: 'ollama:qwen3.5:9b', provider: 'ollama', model: 'qwen3.5:9b', label: 'qwen3.5:9b (local, Ollama)', available: false, detail: 'Ollama is not reachable. Start Ollama, then choose Refresh models.' },
+      { id: 'openai:gpt-6.2-sol', provider: 'openai', model: 'gpt-6.2-sol', label: 'gpt-6.2-sol (OpenAI)', available: true },
+    ],
+    default: 'ollama:qwen3.5:9b',
+  });
+  const { host, root, select } = await renderPicker();
+  try {
+    expect(select().querySelectorAll('option')[0].disabled).toBe(true);
+    mocks.apiRequest.mockResolvedValueOnce({
+      models: [
+        { id: 'ollama:qwen3.5:9b', provider: 'ollama', model: 'qwen3.5:9b', label: 'qwen3.5:9b (local, Ollama)', available: true },
+        { id: 'openai:gpt-6.2-sol', provider: 'openai', model: 'gpt-6.2-sol', label: 'gpt-6.2-sol (OpenAI)', available: true },
+      ],
+      default: 'ollama:qwen3.5:9b',
+    });
+    const refresh = [...host.querySelectorAll('button')].find((item) => item.textContent === 'Refresh models')!;
+    await act(async () => { refresh.click(); });
+    await act(async () => { await vi.waitFor(() => expect(select().querySelectorAll('option')[0].disabled).toBe(false)); });
+    expect(mocks.apiRequest).toHaveBeenCalledTimes(2);
+    expect(host.textContent).not.toContain('Ollama is not reachable');
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
