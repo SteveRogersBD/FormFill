@@ -1,4 +1,5 @@
 import { ApiError, apiOrigin, jsonRequest, requestJson } from './api';
+import { getSelectedAiModel } from './aiModelSelection';
 
 export interface User { uid: string; email: string | null; }
 
@@ -90,11 +91,16 @@ export async function withAccessToken<T>(operation: (token: string) => Promise<T
   }
 }
 
-export function apiRequest<T>(path: string, method = 'GET', body?: unknown, uid?: string): Promise<T> {
+export async function apiRequest<T>(path: string, method = 'GET', body?: unknown, uid?: string): Promise<T> {
+  const selectedModel = await getSelectedAiModel();
   const init = jsonRequest(method, body);
   return withAccessToken((token) => requestJson<T>(apiOrigin, `/api/${path}`, {
     ...init,
-    headers: { ...init.headers, Authorization: `Bearer ${token}` },
+    headers: {
+      ...init.headers,
+      Authorization: `Bearer ${token}`,
+      ...(selectedModel ? { 'X-ApplyAI-Model': selectedModel } : {}),
+    },
   }), uid);
 }
 
