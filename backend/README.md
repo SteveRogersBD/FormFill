@@ -13,7 +13,7 @@ in `applyai_api/controllers` and call the Supabase data access code in
    SQL Editor or your project's migration process.
 3. Fill in `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` in `backend/.env.local`.
    The legacy `anon` API key also works in the publishable key field.
-   For AI workflows, also set `SUPABASE_SECRET_KEY` and `OPENAI_API_KEY`.
+   For AI workflows, also set `SUPABASE_SECRET_KEY`. Local drafts use Ollama (`qwen3.5:9b` by default); set `OPENAI_API_KEY` only to offer OpenAI as a second model.
    Keep both keys on the backend. Existing installations should apply
    migrations `004` through `013` in order after the original migrations.
    Migration `012` adds the private editor drafts for the Docker document
@@ -139,8 +139,8 @@ personal source prompts in ignored `private-prompts/resume.txt` and
 `private-prompts/cover_letter.txt` next to this README, or configure the
 multiline `RESUME_REFERENCE_PROMPT` and `COVER_LETTER_REFERENCE_PROMPT` variables
 on Vercel. In the model request, these references follow the stable writing
-rules. Supabase owns the session, and OpenAI receives the current task context
-on each call. Draft sessions expire after seven days. Starting a workflow
+rules. Supabase owns the session, and the selected AI provider receives the
+current task context on each call. Draft sessions expire after seven days. Starting a workflow
 clears the signed-in user’s expired drafts. Saved document versions and
 application history are separate. Review the result before use.
 
@@ -153,4 +153,5 @@ before generation. It records input, output, cache hits, and cache writes
 when available. If a billable call times out, its usage reservation remains
 and the prior draft stays available. To try again after reviewing that
 outcome, use a fresh request ID. The request and token limits are app
-controls. OpenAI still bills the context and output processed by its API.
+controls. OpenAI still bills the context and output it processes; local Ollama
+calls have no API charge.
