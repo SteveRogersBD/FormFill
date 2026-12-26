@@ -33,10 +33,10 @@ beforeEach(() => {
   mocks.listeners.clear();
   mocks.apiRequest.mockResolvedValue({
     models: [
-      { id: 'ollama:qwen3.5:9b', provider: 'ollama', model: 'qwen3.5:9b', label: 'qwen3.5:9b (local, Ollama)', available: true },
+      { id: 'ollama:qwen3.5:4b', provider: 'ollama', model: 'qwen3.5:4b', label: 'qwen3.5:4b (local, Ollama)', available: true },
       { id: 'openai:gpt-6-luna', provider: 'openai', model: 'gpt-6-luna', label: 'gpt-6-luna (OpenAI)', available: true },
     ],
-    default: 'ollama:qwen3.5:9b',
+    default: 'ollama:qwen3.5:4b',
   });
   vi.stubGlobal('chrome', {
     storage: {
@@ -67,9 +67,9 @@ async function renderPicker() {
 it('selects the local model by default and saves it', async () => {
   const { host, root, select, label } = await renderPicker();
   try {
-    expect(select().value).toBe('ollama:qwen3.5:9b');
-    expect(label()).toBe('qwen3.5:9b (local, Ollama)');
-    expect(mocks.set).toHaveBeenCalledWith({ applyAiModel: 'ollama:qwen3.5:9b' });
+    expect(select().value).toBe('ollama:qwen3.5:4b');
+    expect(label()).toBe('qwen3.5:4b (local, Ollama)');
+    expect(mocks.set).toHaveBeenCalledWith({ applyAiModel: 'ollama:qwen3.5:4b' });
     expect(mocks.apiRequest).toHaveBeenCalledWith('models', 'GET');
   } finally {
     await act(async () => root.unmount());
@@ -96,11 +96,11 @@ it('switches to OpenAI and saves the new choice', async () => {
 it('switches to OpenRouter GLM and saves the new choice', async () => {
   mocks.apiRequest.mockResolvedValue({
     models: [
-      { id: 'ollama:qwen3.5:9b', provider: 'ollama', model: 'qwen3.5:9b', label: 'qwen3.5:9b (local, Ollama)', available: true },
+      { id: 'ollama:qwen3.5:4b', provider: 'ollama', model: 'qwen3.5:4b', label: 'qwen3.5:4b (local, Ollama)', available: true },
       { id: 'openai:gpt-6-luna', provider: 'openai', model: 'gpt-6-luna', label: 'gpt-6-luna (OpenAI)', available: true },
       { id: 'openrouter:z-ai/glm-5.3:free', provider: 'openrouter', model: 'z-ai/glm-5.3:free', label: 'z-ai/glm-5.3:free (OpenRouter)', available: true },
     ],
-    default: 'ollama:qwen3.5:9b',
+    default: 'ollama:qwen3.5:4b',
   });
   const { host, root, select, label } = await renderPicker();
   try {
@@ -117,19 +117,19 @@ it('switches to OpenRouter GLM and saves the new choice', async () => {
 });
 
 it('keeps an unavailable local model selected instead of switching to cloud', async () => {
-  mocks.store.applyAiModel = 'ollama:qwen3.5:9b';
+  mocks.store.applyAiModel = 'ollama:qwen3.5:4b';
   mocks.apiRequest.mockResolvedValue({
     models: [
-      { id: 'ollama:qwen3.5:9b', provider: 'ollama', model: 'qwen3.5:9b', label: 'qwen3.5:9b (local, Ollama)', available: false, detail: 'Ollama is not reachable. Start Ollama, then choose Refresh models.' },
+      { id: 'ollama:qwen3.5:4b', provider: 'ollama', model: 'qwen3.5:4b', label: 'qwen3.5:4b (local, Ollama)', available: false, detail: 'Ollama is not reachable. Start Ollama, then choose Refresh models.' },
       { id: 'openai:gpt-6-luna', provider: 'openai', model: 'gpt-6-luna', label: 'gpt-6-luna (OpenAI)', available: true },
     ],
-    default: 'ollama:qwen3.5:9b',
+    default: 'ollama:qwen3.5:4b',
   });
   const { host, root, select, label } = await renderPicker();
   try {
-    expect(select().value).toBe('ollama:qwen3.5:9b');
+    expect(select().value).toBe('ollama:qwen3.5:4b');
     expect(select().querySelectorAll('option')[0].disabled).toBe(true);
-    expect(label()).toBe('qwen3.5:9b (local, Ollama)');
+    expect(label()).toBe('qwen3.5:4b (local, Ollama)');
     expect(host.textContent).toContain('Ollama is not reachable');
     expect(mocks.set).not.toHaveBeenCalled();
   } finally {
@@ -140,23 +140,23 @@ it('keeps an unavailable local model selected instead of switching to cloud', as
 });
 
 it('refreshes model availability after Ollama starts', async () => {
-  mocks.store.applyAiModel = 'ollama:qwen3.5:9b';
+  mocks.store.applyAiModel = 'ollama:qwen3.5:4b';
   mocks.apiRequest.mockResolvedValueOnce({
     models: [
-      { id: 'ollama:qwen3.5:9b', provider: 'ollama', model: 'qwen3.5:9b', label: 'qwen3.5:9b (local, Ollama)', available: false, detail: 'Ollama is not reachable. Start Ollama, then choose Refresh models.' },
+      { id: 'ollama:qwen3.5:4b', provider: 'ollama', model: 'qwen3.5:4b', label: 'qwen3.5:4b (local, Ollama)', available: false, detail: 'Ollama is not reachable. Start Ollama, then choose Refresh models.' },
       { id: 'openai:gpt-6-luna', provider: 'openai', model: 'gpt-6-luna', label: 'gpt-6-luna (OpenAI)', available: true },
     ],
-    default: 'ollama:qwen3.5:9b',
+    default: 'ollama:qwen3.5:4b',
   });
   const { host, root, select } = await renderPicker();
   try {
     expect(select().querySelectorAll('option')[0].disabled).toBe(true);
     mocks.apiRequest.mockResolvedValueOnce({
       models: [
-        { id: 'ollama:qwen3.5:9b', provider: 'ollama', model: 'qwen3.5:9b', label: 'qwen3.5:9b (local, Ollama)', available: true },
+        { id: 'ollama:qwen3.5:4b', provider: 'ollama', model: 'qwen3.5:4b', label: 'qwen3.5:4b (local, Ollama)', available: true },
         { id: 'openai:gpt-6-luna', provider: 'openai', model: 'gpt-6-luna', label: 'gpt-6-luna (OpenAI)', available: true },
       ],
-      default: 'ollama:qwen3.5:9b',
+      default: 'ollama:qwen3.5:4b',
     });
     const refresh = [...host.querySelectorAll('button')].find((item) => item.textContent === 'Refresh models')!;
     await act(async () => { refresh.click(); });
