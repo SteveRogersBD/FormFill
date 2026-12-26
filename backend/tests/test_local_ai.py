@@ -190,6 +190,48 @@ class FakeResponse:
         return self._data
 
 
+class OpenRouterProviderTests(unittest.TestCase):
+    def test_payload_uses_schema_and_low_reasoning(self):
+        config = settings(OPENROUTER_API_KEY="router-key")
+        choice = ai_models.resolve_model(config, "openrouter:z-ai/glm-5.3:free")
+        payload = model.openrouter_payload(
+            config,
+            choice,
+            [
+                {"role": "developer", "content": "rules"},
+                {"role": "user", "content": "facts"},
+            ],
+            Draft,
+        )
+        self.assertEqual(payload["model"], "z-ai/glm-5.3:free")
+        self.assertIs(payload["stream"], False)
+        self.assertEqual(payload["max_tokens"], model.MAX_OUTPUT_TOKENS)
+        self.assertEqual(payload["reasoning"], {"effort": "low"})
+        self.assertEqual(payload["messages"][0], {"role": "system", "content": "rules"})
+        self.assertEqual(
+            payload["response_format"],
+            {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": "Draft",
+                    "strict": True,
+                    "schema": Draft.model_json_schema(),
+                },
+            },
+        )
+        plain = model.openrouter_payload(
+            config, choice, [{"role": "user", "content": "hi"}], None
+        )
+        self.assertNotIn("response_format", plain)
+        no_effort = model.openrouter_payload(
+            settings(OPENROUTER_API_KEY="router-key", OPENROUTER_REASONING_EFFORT=""),
+            choice,
+            [],
+            None,
+        )
+        self.assertNotIn("reasoning", no_effort)
+
+
 class GenerateRoutingTests(unittest.TestCase):
     def test_generate_routes_provider_and_skips_local_usage(self):
         app = Flask(__name__)
