@@ -56,6 +56,29 @@ class ModelCatalogTests(unittest.TestCase):
             ai_models.resolve_model(settings(), "ollama:missing")
         self.assertEqual(caught.exception.code, 400)
 
+    def test_lists_openrouter_model_only_when_key_is_set(self):
+        with_key = settings(OPENROUTER_API_KEY="router-key")
+        choices = ai_models.configured_models(with_key)
+        self.assertEqual(
+            [choice.id for choice in choices],
+            [
+                "ollama:qwen3.5:9b",
+                "openai:gpt-6-luna",
+                "openrouter:z-ai/glm-5.3:free",
+            ],
+        )
+        self.assertEqual(choices[2].label, "z-ai/glm-5.3:free (OpenRouter)")
+        self.assertEqual(
+            ai_models.resolve_model(
+                with_key, "openrouter:z-ai/glm-5.3:free"
+            ).provider,
+            "openrouter",
+        )
+        self.assertEqual(
+            [choice.id for choice in ai_models.configured_models(settings())],
+            ["ollama:qwen3.5:9b", "openai:gpt-6-luna"],
+        )
+
 
 class Draft(BaseModel):
     title: str
