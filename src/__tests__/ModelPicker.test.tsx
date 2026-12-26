@@ -93,6 +93,29 @@ it('switches to OpenAI and saves the new choice', async () => {
   }
 });
 
+it('switches to OpenRouter GLM and saves the new choice', async () => {
+  mocks.apiRequest.mockResolvedValue({
+    models: [
+      { id: 'ollama:qwen3.5:9b', provider: 'ollama', model: 'qwen3.5:9b', label: 'qwen3.5:9b (local, Ollama)', available: true },
+      { id: 'openai:gpt-6-luna', provider: 'openai', model: 'gpt-6-luna', label: 'gpt-6-luna (OpenAI)', available: true },
+      { id: 'openrouter:z-ai/glm-5.3:free', provider: 'openrouter', model: 'z-ai/glm-5.3:free', label: 'z-ai/glm-5.3:free (OpenRouter)', available: true },
+    ],
+    default: 'ollama:qwen3.5:9b',
+  });
+  const { host, root, select, label } = await renderPicker();
+  try {
+    await act(async () => { Simulate.change(select(), { target: { value: 'openrouter:z-ai/glm-5.3:free' } } as any); });
+    expect(select().value).toBe('openrouter:z-ai/glm-5.3:free');
+    expect(label()).toBe('z-ai/glm-5.3:free (OpenRouter)');
+    expect(mocks.store.applyAiModel).toBe('openrouter:z-ai/glm-5.3:free');
+    expect(mocks.set).toHaveBeenCalledWith({ applyAiModel: 'openrouter:z-ai/glm-5.3:free' });
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
 it('keeps an unavailable local model selected instead of switching to cloud', async () => {
   mocks.store.applyAiModel = 'ollama:qwen3.5:9b';
   mocks.apiRequest.mockResolvedValue({
