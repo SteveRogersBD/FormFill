@@ -241,11 +241,15 @@ def run_ollama(
 
 def openrouter_error(response) -> str:
     try:
-        data = response.json()
-        message = data["error"]["message"]
+        error = response.json()["error"]
+        message = error["message"]
+        metadata = error.get("metadata")
+        raw = metadata.get("raw") if isinstance(metadata, dict) else None
+        if isinstance(raw, str) and raw.strip():
+            return f"OpenRouter: {raw.strip()}"
         if isinstance(message, str) and message.strip():
             return f"OpenRouter: {message.strip()}"
-    except (ValueError, KeyError, TypeError):
+    except (ValueError, KeyError, TypeError, AttributeError):
         pass
     return f"OpenRouter returned an error ({response.status_code})."
 
