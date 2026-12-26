@@ -9,7 +9,7 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 
 def daily_limit(name: str) -> int:
     raw = os.getenv(name, "").strip()
-    return int(raw) if raw else 0
+    return max(int(raw), 0) if raw else 0
 
 
 def configure(app: Flask) -> None:
