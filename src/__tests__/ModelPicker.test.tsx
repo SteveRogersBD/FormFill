@@ -169,3 +169,17 @@ it('refreshes model availability after Ollama starts', async () => {
     vi.unstubAllGlobals();
   }
 });
+
+it('suggests the available cloud model for faster Autofill when the local model is selected', async () => {
+  const { host, root, select } = await renderPicker();
+  try {
+    expect(host.textContent).toContain('large application forms can take a few minutes');
+    expect(host.textContent).toContain('Pick gpt-6-luna (OpenAI) for faster Autofill');
+    await act(async () => { Simulate.change(select(), { target: { value: 'openai:gpt-6-luna' } } as any); });
+    expect(host.textContent).not.toContain('large application forms can take a few minutes');
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
