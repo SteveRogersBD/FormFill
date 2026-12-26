@@ -10,6 +10,7 @@ screenshots/
 releases/
 sa_creds.json
 plan.md
+dom.html
 
 # python service
 server/.venv/
