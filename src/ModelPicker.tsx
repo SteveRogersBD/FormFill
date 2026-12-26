@@ -59,6 +59,9 @@ export function useAiModel(): AiModelState {
 
 export function ModelPicker({ state }: { state: AiModelState }) {
   const selected = state.models.find((model) => model.id === state.selectedId);
+  const fasterCloud = selected?.provider === 'ollama' && selected.available
+    ? state.models.find((model) => model.provider === 'openai' && model.available)
+    : undefined;
   if (state.loading && !state.models.length) return <p className="field-hint">Loading AI models…</p>;
   if (!state.models.length) return <div className="ai-model-picker">
     {state.error && <p className="field-note">{state.error}</p>}
@@ -74,5 +77,6 @@ export function ModelPicker({ state }: { state: AiModelState }) {
     <button type="button" className="text-button" onClick={state.refresh} disabled={state.loading}>{state.loading ? 'Checking models…' : 'Refresh models'}</button>
     {selected && !selected.available && selected.detail && <p className="field-note">{selected.detail}</p>}
     {state.error && <p className="field-note">{state.error}</p>}
+    {fasterCloud && <p className="field-note">The local model is free, but large application forms can take a few minutes. Pick {fasterCloud.label} for faster Autofill.</p>}
   </div>;
 }
