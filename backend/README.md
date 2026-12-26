@@ -148,16 +148,17 @@ With the default OpenAI model (GPT-6 Luna), the backend marks the stable input
 as a cacheable prefix and leaves the changing instruction and draft outside
 that boundary. Provider cache hits still depend on prefix length and reuse.
 
-The backend checks a per-user daily request and estimated token allowance
-before generation. It records input, output, cache hits, and cache writes
-when available. If a billable call times out, its usage reservation remains
-and the prior draft stays available. To try again after reviewing that
-outcome, use a fresh request ID. The request and token limits are app
-controls. OpenAI still bills the context and output it processes; local Ollama
-calls have no API charge and do not use the daily usage table or the OpenAI
-request and token limits. OpenRouter calls also skip the OpenAI daily usage
-table and limits; OpenRouter applies its own rate limits, and the free GLM 5.3
-model is rate-limited. `OPENROUTER_REASONING_EFFORT` (default `low`) and
+The backend reserves usage for each OpenAI call and records input, output,
+cache hits, and cache writes when available. Two optional app controls,
+`OPENAI_DAILY_REQUEST_LIMIT` and `OPENAI_DAILY_TOKEN_LIMIT`, can cap each
+user's daily calls and tokens. Both default to `0`, which means no app limit;
+set positive values to enable a cap. If a billable call times out, its usage
+reservation remains and the prior draft stays available. To try again after
+reviewing that outcome, use a fresh request ID. OpenAI still applies its own
+account limits and bills the context and output it processes. Local Ollama
+calls have no API charge and do not use the usage table. OpenRouter calls also
+skip the usage table; OpenRouter applies its own rate limits, and the free GLM
+5.3 model is rate-limited. `OPENROUTER_REASONING_EFFORT` (default `low`) and
 `OPENROUTER_TIMEOUT` (default `300` seconds) control that provider. To use
 free OpenRouter models, enable the free-endpoint training and prompt-publication
 toggles at `openrouter.ai/settings/privacy`; free endpoints can train on or
