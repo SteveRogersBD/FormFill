@@ -161,4 +161,5 @@ model is rate-limited. `OPENROUTER_REASONING_EFFORT` (default `low`) and
 `OPENROUTER_TIMEOUT` (default `300` seconds) control that provider. To use
 free OpenRouter models, enable the free-endpoint training and prompt-publication
 toggles at `openrouter.ai/settings/privacy`; free endpoints can train on or
-publish prompts.
+publish prompts. The shared free provider can also return temporary 429
+rate-limit errors; retry later or use a paid model.
