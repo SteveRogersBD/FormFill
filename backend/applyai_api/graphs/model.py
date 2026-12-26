@@ -239,6 +239,55 @@ def run_ollama(
     return draft, complete
 
 
+def run_openrouter(
+    settings, choice: ModelChoice, messages: list[dict], output: type[Output] | None
+):
+    payload = openrouter_payload(settings, choice, messages, output)
+    try:
+        response = httpx.post(
+            f"{settings['OPENROUTER_BASE_URL']}/chat/completions",
+            headers={
+                "Authorization": f"Bearer {settings['OPENROUTER_API_KEY']}",
+                "Content-Type": "application/json",
+            },
+            json=payload,
+            timeout=settings["OPENROUTER_TIMEOUT"],
+        )
+    except httpx.TimeoutException:
+        raise APIError(
+            504, "OpenRouter timed out. The previous draft is still available."
+        ) from None
+    except httpx.HTTPError:
+        raise APIError(503, "OpenRouter is not reachable. Try again.") from None
+    if response.status_code in {401, 403}:
+        raise APIError(502, "OpenRouter rejected the API key. Check OPENROUTER_API_KEY.")
+    if response.status_code in {402, 429}:
+        raise APIError(429, "OpenRouter rate or credit limits prevented generation.")
+    if response.status_code != 200:
+        raise APIError(502, f"OpenRouter returned an error ({response.status_code}).")
+    try:
+        data = response.json()
+        choice_data = data["choices"][0]
+        content = choice_data["message"]["content"]
+        if not isinstance(content, str):
+            raise TypeError
+    except (ValueError, KeyError, TypeError, IndexError):
+        raise APIError(
+            502, "OpenRouter could not return a valid workflow result."
+        ) from None
+    if output is None:
+        draft = content
+    else:
+        try:
+            draft = output.model_validate_json(content)
+        except ValidationError:
+            raise APIError(
+                502, "OpenRouter could not return a valid workflow result."
+            ) from None
+    complete = choice_data.get("finish_reason") != "length"
+    return draft, complete
+
+
 @overload
 def generate(run: ModelRun, rules: str, context: dict, turn: dict, output: type[Output]) -> Output: ...
 
