@@ -148,8 +148,10 @@ Run from the repository root:
 ```bash
 npm run typecheck
 npm test
-npm run build
+npm run build:local
 ```
+
+Use `npm run build:local` for the local Flask API. It fails if the resolved `VITE_API_URL` is not an HTTP loopback address. `npm run build` and `npm run build:production` build for the deployed API instead, so they must not be used with local Flask.
 
 The document service also provides `npm ci` and `npm run check` from `document-service/`.
 
