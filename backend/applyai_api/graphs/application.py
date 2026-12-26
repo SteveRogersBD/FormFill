@@ -224,7 +224,8 @@ def chat(state: State) -> dict:
     reply = generate(
         state["run"],
         context["rules"]
-        + "\nAnswer the applicant's question about this job or their fit.",
+        + "\nAnswer the applicant's question about this job or their fit."
+        + " Keep the reply short: at most 100 words, in plain text.",
         {"job": context["job"], "facts": context["facts"]},
         state["turn"],
         JobReply,
