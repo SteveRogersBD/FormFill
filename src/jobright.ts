@@ -204,6 +204,16 @@ export function parseJobrightDocument(doc: Document, url: string, now = Date.now
 }
 
 const APPLY_LABELS = new Set(['apply now', 'apply on employer site', 'apply', 'apply for this job', 'apply to this job', 'apply now on employer site']);
+const AUTOFILL_APPLY_LABEL = 'apply with autofill';
+const APPLY_BUTTON_CLASS = /apply[-_]?button/i;
+
+// Signed-in JobRight pages label the main apply button "Apply with Autofill".
+// The sidebar promotion uses the same words, so match the main button by its id
+// or apply-button class token instead of the label alone.
+function isMainAutofillApplyButton(element: Element): boolean {
+  return element.id === 'apply-now-button-id'
+    || [...element.classList].some((name) => APPLY_BUTTON_CLASS.test(name));
+}
 
 function isVisibleElement(element: Element): boolean {
   if (element.closest('[hidden], [aria-hidden="true"]')) return false;
@@ -219,12 +229,14 @@ function isDisabledElement(element: Element): boolean {
     || ((element instanceof HTMLButtonElement || element instanceof HTMLInputElement) && element.disabled);
 }
 
-// JobRight labels its own apply control "APPLY NOW" or "Apply on Employer Site".
-// Skip its "Apply With Autofill" promotion and any form submit control.
+// JobRight labels its own apply control "APPLY NOW", "Apply on Employer Site",
+// or "Apply with Autofill" (signed in). Skip its "Apply With Autofill"
+// promotion and any form submit control.
 export function findApplyButton(doc: Document): HTMLElement | undefined {
   return [...doc.querySelectorAll<HTMLElement>('button, a, [role="button"]')].find((element) => {
     const text = cleanText(element.textContent ?? '').toLowerCase();
-    if (!APPLY_LABELS.has(text) || /autofill/.test(text)) return false;
+    const mainAutofill = text === AUTOFILL_APPLY_LABEL && isMainAutofillApplyButton(element);
+    if (!mainAutofill && (!APPLY_LABELS.has(text) || /autofill/.test(text))) return false;
     if (element instanceof HTMLButtonElement && element.type === 'submit' && (element.form || element.getAttribute('type') === 'submit')) return false;
     if (element.getAttribute('type')?.toLowerCase() === 'submit') return false;
     return !isDisabledElement(element) && isVisibleElement(element);
