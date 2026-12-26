@@ -305,22 +305,26 @@ class OpenRouterProviderTests(unittest.TestCase):
             )
         self.assertEqual(text, "plain text")
         self.assertTrue(complete)
-        with patch.object(
-            model.httpx,
-            "post",
-            return_value=FakeResponse(
-                200,
-                {
-                    "choices": [
-                        {"message": {"content": "cut off"}, "finish_reason": "length"}
-                    ]
-                },
-            ),
-        ):
-            _, complete = model.run_openrouter(
-                config, choice, [{"role": "user", "content": "hi"}], None
-            )
-        self.assertFalse(complete)
+        for reason in ("length", "error", "content_filter"):
+            with self.subTest(finish_reason=reason), patch.object(
+                model.httpx,
+                "post",
+                return_value=FakeResponse(
+                    200,
+                    {
+                        "choices": [
+                            {
+                                "message": {"content": "cut off"},
+                                "finish_reason": reason,
+                            }
+                        ]
+                    },
+                ),
+            ):
+                _, complete = model.run_openrouter(
+                    config, choice, [{"role": "user", "content": "hi"}], None
+                )
+            self.assertFalse(complete)
 
     def test_run_openrouter_maps_errors_and_bad_results(self):
         config = settings(OPENROUTER_API_KEY="router-key")
