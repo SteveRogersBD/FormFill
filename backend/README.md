@@ -152,7 +152,9 @@ The backend reserves usage for each OpenAI call and records input, output,
 cache hits, and cache writes when available. Two optional app controls,
 `OPENAI_DAILY_REQUEST_LIMIT` and `OPENAI_DAILY_TOKEN_LIMIT`, can cap each
 user's daily calls and tokens. Both default to `0`, which means no app limit;
-set positive values to enable a cap. If a billable call times out, its usage
+set positive values to enable a cap. Existing deployments must set both
+variables to `0` or remove them in the hosting environment, such as the
+Vercel project settings. If a billable call times out, its usage
 reservation remains and the prior draft stays available. To try again after
 reviewing that outcome, use a fresh request ID. OpenAI still applies its own
 account limits and bills the context and output it processes. Local Ollama
