@@ -2,7 +2,7 @@ import { apiRequest } from './auth';
 
 export interface AiModel {
   id: string;
-  provider: 'ollama' | 'openai';
+  provider: 'ollama' | 'openai' | 'openrouter';
   model: string;
   label: string;
   available: boolean;
