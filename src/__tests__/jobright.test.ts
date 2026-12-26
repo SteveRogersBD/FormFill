@@ -99,6 +99,26 @@ describe('JobRight apply button', () => {
     expect(findApplyButton(employer)?.textContent).toBe('Apply on Employer Site');
   });
 
+  it('finds the signed-in Apply with Autofill button and ignores the Autofill promotion', () => {
+    const doc = parseFixture(`<!doctype html><html><body>
+      <div class="index_jobDetailHeaderContent__lEUKj">
+        <div class="index_rightContent__Os4UT">
+          <button data-external-action="allow" id="apply-now-button-id" type="button" class="ant-btn css-1cle034 css-var-Rqjb6 ant-btn-round ant-btn-primary index_applyButton__k3XwL"><span>Apply with Autofill</span><svg width="16" height="16" aria-label="arr-right"><use href="/icons/sprite.7e217c7b9832.svg#jump"></use></svg></button>
+        </div>
+      </div>
+      <aside class="index_visitor-jobs-sider__FRSHX">
+        <div class="index_auto-fill-section__IkcPU">
+          <div class="index_auto-fill-section-action__kZJGG"><button type="button" class="ant-btn css-1cle034 css-var-Rqjb6 ant-btn-primary ant-btn-block index_auto-fill-section-action-button__vMk7J"><span>Apply With Autofill</span></button></div>
+        </div>
+      </aside>
+    </body></html>`);
+    const button = findApplyButton(doc);
+    expect(button?.id).toBe('apply-now-button-id');
+    expect(button?.textContent?.replace(/\s+/g, ' ').trim()).toBe('Apply with Autofill');
+    const disabled = parseFixture('<!doctype html><html><body><button id="apply-now-button-id" type="button" disabled>Apply with Autofill</button></body></html>');
+    expect(findApplyButton(disabled)).toBeUndefined();
+  });
+
   it('rejects autofill promotions, disabled, hidden, expired, and form submit controls', () => {
     const doc = parseFixture(`<!doctype html><html><body>
       <button type="button">Apply With Autofill</button>
@@ -113,6 +133,7 @@ describe('JobRight apply button', () => {
     </body></html>`);
     expect(findApplyButton(doc)?.textContent).toBe('Apply on Employer Site');
     expect(findApplyButton(parseFixture('<!doctype html><html><body><button type="button">Apply With Autofill</button></body></html>'))).toBeUndefined();
+    expect(findApplyButton(parseFixture('<!doctype html><html><body><button type="button" class="ant-btn index_auto-fill-section-action-button__vMk7J">Apply With Autofill</button></body></html>'))).toBeUndefined();
   });
 });
 
