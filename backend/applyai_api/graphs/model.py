@@ -275,7 +275,14 @@ def run_openrouter(
     if response.status_code in {402, 429}:
         raise APIError(429, "OpenRouter rate or credit limits prevented generation.")
     if response.status_code != 200:
-        raise APIError(502, f"OpenRouter returned an error ({response.status_code}).")
+        detail = openrouter_error(response)
+        if response.status_code == 404 and "data policy" in detail.lower():
+            detail = (
+                "OpenRouter has no free endpoint for this model with your privacy "
+                "settings. Enable the free data-policy options at "
+                "openrouter.ai/settings/privacy, then try again."
+            )
+        raise APIError(502, detail)
     try:
         data = response.json()
         choice_data = data["choices"][0]
