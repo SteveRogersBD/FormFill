@@ -100,11 +100,12 @@ Set these values in `backend/.env.local`:
 
 - `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` from your Supabase project.
 - `SUPABASE_SECRET_KEY` for server-side file and workflow operations. Keep this key on the backend.
-- `OPENAI_API_KEY` is optional for cloud drafting. Add it to show OpenAI as a second model in the AI model picker. Without it, AI drafting uses the local Ollama model.
+- `OPENAI_API_KEY` is optional for cheap cloud drafting with `gpt-6-luna`. Add it to show OpenAI in the AI model picker.
+- `OPENROUTER_API_KEY` is optional for GLM 5.3 cloud drafting. Add it to show `z-ai/glm-5.3:free` (OpenRouter's rate-limited free model) in the picker. Set `OPENROUTER_MODEL=z-ai/glm-5.3` to use the paid model with credits.
 - `OLLAMA_MODEL` selects the local model (default `qwen3.5:9b`). Start Ollama before using local AI features.
 - `ALLOWED_ORIGINS` to the exact extension origin, in this format: `chrome-extension://YOUR_EXTENSION_ID`. Replace `YOUR_EXTENSION_ID` with the ID from `chrome://extensions`, then restart Flask.
 
-Local calls use a 64K context (`OLLAMA_NUM_CTX=65536`) and a 600 second timeout by default. The optional OpenAI model, daily usage limits, and reference prompt settings are documented in `backend/.env.example`. Never put Supabase secret or OpenAI keys in a `VITE_*` variable or in the extension build.
+Local calls use a 64K context (`OLLAMA_NUM_CTX=65536`) and a 600 second timeout by default. OpenRouter calls use low reasoning effort and a 300 second timeout by default. The free GLM 5.3 model has OpenRouter rate limits: 20 requests per minute and 50 or 1,000 requests per day, based on your credit balance. The optional cloud models, daily usage limits, and reference prompt settings are documented in `backend/.env.example`. Never put Supabase secret, OpenAI, or OpenRouter keys in a `VITE_*` variable or in the extension build.
 
 Open the ApplyAI extension, create an account, review your profile, then open a job application and use the ApplyAI toolbar button. Grant site access when Chrome asks. Review filled fields and suggestions before submitting on the job site.
 
@@ -152,4 +153,4 @@ The document service also provides `npm ci` and `npm run check` from `document-s
 
 ## Configuration and data safety
 
-The archive includes example environment files only. Copy an example to the local filename named above and add your own credentials. Do not share `.env.local`, `.env.production`, service account keys, or real API secrets. The extension sends requests to the configured API; OpenAI (when used) and Supabase secret keys remain on the backend.
+The archive includes example environment files only. Copy an example to the local filename named above and add your own credentials. Do not share `.env.local`, `.env.production`, service account keys, or real API secrets. The extension sends requests to the configured API; OpenAI or OpenRouter (when used) and Supabase secret keys remain on the backend.
