@@ -231,6 +231,72 @@ class OpenRouterProviderTests(unittest.TestCase):
         )
         self.assertNotIn("reasoning", no_effort)
 
+    def test_run_openrouter_returns_draft_and_reports_truncation(self):
+        config = settings(OPENROUTER_API_KEY="router-key")
+        choice = ai_models.resolve_model(config, "openrouter:z-ai/glm-5.3:free")
+        body = {
+            "choices": [
+                {
+                    "message": {"content": '{"title": "Ready"}'},
+                    "finish_reason": "stop",
+                }
+            ]
+        }
+        with patch.object(
+            model.httpx, "post", return_value=FakeResponse(200, body)
+        ) as post:
+            draft, complete = model.run_openrouter(
+                config,
+                choice,
+                [{"role": "developer", "content": "rules"}],
+                Draft,
+            )
+        self.assertEqual(draft, Draft(title="Ready"))
+        self.assertTrue(complete)
+        self.assertEqual(
+            post.call_args.args[0], "https://openrouter.ai/api/v1/chat/completions"
+        )
+        self.assertEqual(
+            post.call_args.kwargs["headers"]["Authorization"], "Bearer router-key"
+        )
+        self.assertEqual(post.call_args.kwargs["timeout"], 300)
+        with patch.object(
+            model.httpx,
+            "post",
+            return_value=FakeResponse(
+                200,
+                {
+                    "choices": [
+                        {
+                            "message": {"content": "plain text"},
+                            "finish_reason": "stop",
+                        }
+                    ]
+                },
+            ),
+        ):
+            text, complete = model.run_openrouter(
+                config, choice, [{"role": "user", "content": "hi"}], None
+            )
+        self.assertEqual(text, "plain text")
+        self.assertTrue(complete)
+        with patch.object(
+            model.httpx,
+            "post",
+            return_value=FakeResponse(
+                200,
+                {
+                    "choices": [
+                        {"message": {"content": "cut off"}, "finish_reason": "length"}
+                    ]
+                },
+            ),
+        ):
+            _, complete = model.run_openrouter(
+                config, choice, [{"role": "user", "content": "hi"}], None
+            )
+        self.assertFalse(complete)
+
 
 class GenerateRoutingTests(unittest.TestCase):
     def test_generate_routes_provider_and_skips_local_usage(self):
