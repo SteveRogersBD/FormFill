@@ -13,7 +13,7 @@ in `applyai_api/controllers` and call the Supabase data access code in
    SQL Editor or your project's migration process.
 3. Fill in `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` in `backend/.env.local`.
    The legacy `anon` API key also works in the publishable key field.
-   For AI workflows, also set `SUPABASE_SECRET_KEY`. Local drafts use Ollama (`qwen3.5:9b` by default); set `OPENAI_API_KEY` to offer OpenAI, and `OPENROUTER_API_KEY` to offer GLM 5.3 (`z-ai/glm-5.3:free` by default) on OpenRouter.
+   For AI workflows, also set `SUPABASE_SECRET_KEY`. Local drafts use Ollama (`qwen3.5:4b` by default); set `OPENAI_API_KEY` to offer OpenAI, and `OPENROUTER_API_KEY` to offer GLM 5.3 (`z-ai/glm-5.3:free` by default) on OpenRouter.
    Keep both keys on the backend. Existing installations should apply
    migrations `004` through `013` in order after the original migrations.
    Migration `012` adds the private editor drafts for the Docker document
