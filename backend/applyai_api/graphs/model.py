@@ -88,6 +88,30 @@ def ollama_payload(
     return payload
 
 
+def openrouter_payload(
+    settings, choice: ModelChoice, messages: list[dict], output: type[Output] | None
+) -> dict:
+    payload = {
+        "model": choice.model,
+        "messages": chat_messages(messages),
+        "stream": False,
+        "max_tokens": MAX_OUTPUT_TOKENS,
+    }
+    effort = str(settings.get("OPENROUTER_REASONING_EFFORT") or "").strip()
+    if effort:
+        payload["reasoning"] = {"effort": effort}
+    if output is not None:
+        payload["response_format"] = {
+            "type": "json_schema",
+            "json_schema": {
+                "name": output.__name__,
+                "strict": True,
+                "schema": output.model_json_schema(),
+            },
+        }
+    return payload
+
+
 def prepare_cache(model: str, messages: list[dict]) -> dict:
     if model not in {"gpt-6-luna", "gpt-6.2-sol", "gpt-6.2-astra"}:
         return {}
