@@ -21,6 +21,15 @@ def configure(app: Flask) -> None:
         OLLAMA_MODEL=os.getenv("OLLAMA_MODEL", "qwen3.5:9b").strip(),
         OLLAMA_NUM_CTX=int(os.getenv("OLLAMA_NUM_CTX", "65536")),
         OLLAMA_TIMEOUT=int(os.getenv("OLLAMA_TIMEOUT", "600")),
+        OPENROUTER_BASE_URL=os.getenv(
+            "OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"
+        ).strip().rstrip("/"),
+        OPENROUTER_API_KEY=os.getenv("OPENROUTER_API_KEY", "").strip(),
+        OPENROUTER_MODEL=os.getenv("OPENROUTER_MODEL", "z-ai/glm-5.3:free").strip(),
+        OPENROUTER_REASONING_EFFORT=os.getenv(
+            "OPENROUTER_REASONING_EFFORT", "low"
+        ).strip(),
+        OPENROUTER_TIMEOUT=int(os.getenv("OPENROUTER_TIMEOUT", "300")),
         ALLOWED_ORIGINS={
             origin.strip()
             for origin in os.getenv("ALLOWED_ORIGINS", "").split(",")
