@@ -382,6 +382,25 @@ class OpenRouterProviderTests(unittest.TestCase):
                 model.run_openrouter(config, choice, [], Draft)
         self.assertEqual(caught.exception.code, 502)
         self.assertEqual(caught.exception.description, "OpenRouter: Invalid schema")
+        limited = FakeResponse(
+            429,
+            {
+                "error": {
+                    "message": "Provider returned error",
+                    "metadata": {
+                        "raw": "z-ai/glm-5.3:free is temporarily rate-limited upstream."
+                    },
+                }
+            },
+        )
+        with patch.object(model.httpx, "post", return_value=limited):
+            with self.assertRaises(APIError) as caught:
+                model.run_openrouter(config, choice, [], None)
+        self.assertEqual(caught.exception.code, 429)
+        self.assertEqual(
+            caught.exception.description,
+            "OpenRouter: z-ai/glm-5.3:free is temporarily rate-limited upstream.",
+        )
 
 
 class GenerateRoutingTests(unittest.TestCase):
