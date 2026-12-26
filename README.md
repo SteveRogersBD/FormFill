@@ -8,7 +8,7 @@ ApplyAI is a Chrome extension that helps job seekers reuse reviewed profile deta
 | --- | --- |
 | Browser extension | Chrome Manifest V3, TypeScript, React, Vite |
 | API | Python, Flask |
-| AI workflows | LangGraph with the OpenAI Responses API and local Ollama models |
+| AI workflows | LangGraph with the OpenAI Responses API, OpenRouter, and local Ollama models |
 | Accounts and data | Supabase Auth, Postgres, private Supabase Storage |
 | Resume and cover letter editing | ONLYOFFICE, a Node.js document service, and an isolated TeX Live worker in Docker |
 
@@ -28,7 +28,7 @@ ApplyAI is a Chrome extension that helps job seekers reuse reviewed profile deta
 - Node.js 24.12 or newer and npm.
 - Python 3.12.
 - A Supabase project with email and password sign-in enabled.
-- Ollama with the local `qwen3.5:9b` model for free local drafts, or an OpenAI API key for cloud drafts.
+- Ollama with the local `qwen3.5:9b` model for free local drafts, an OpenAI API key for cheap cloud drafts, or an OpenRouter API key for GLM 5.3 cloud drafts.
 - Docker Desktop with Linux containers and at least 8 GB available to Docker if you want the ONLYOFFICE document studio. The basic profile and form workflow can run without this optional service.
 
 ## Run locally
