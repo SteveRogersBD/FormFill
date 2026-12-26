@@ -11,7 +11,7 @@ import httpx
 from flask import Flask
 from pydantic import BaseModel
 
-from applyai_api import ai_models
+from applyai_api import ai_models, config
 from applyai_api.db import workflows
 from applyai_api.errors import APIError
 from applyai_api.graphs import application, model
@@ -558,6 +558,45 @@ class ApplicationChatTests(unittest.TestCase):
             result["result"]["reply"],
             {"text": "Hello Aniruddha.", "fact_ids": ["fullName"]},
         )
+
+
+class DailyLimitConfigTests(unittest.TestCase):
+    def test_missing_or_empty_env_means_no_limit(self):
+        with patch.dict("os.environ", {}, clear=True):
+            self.assertEqual(config.daily_limit("OPENAI_DAILY_REQUEST_LIMIT"), 0)
+        with patch.dict("os.environ", {"OPENAI_DAILY_REQUEST_LIMIT": "   "}):
+            self.assertEqual(config.daily_limit("OPENAI_DAILY_REQUEST_LIMIT"), 0)
+
+    def test_zero_and_negative_values_mean_no_limit(self):
+        for raw in ("0", "-5"):
+            with self.subTest(raw=raw), patch.dict(
+                "os.environ", {"OPENAI_DAILY_REQUEST_LIMIT": raw}
+            ):
+                self.assertEqual(
+                    config.daily_limit("OPENAI_DAILY_REQUEST_LIMIT"), 0
+                )
+
+    def test_positive_values_are_kept(self):
+        with patch.dict(
+            "os.environ",
+            {
+                "OPENAI_DAILY_REQUEST_LIMIT": " 30 ",
+                "OPENAI_DAILY_TOKEN_LIMIT": "600000",
+            },
+        ):
+            self.assertEqual(config.daily_limit("OPENAI_DAILY_REQUEST_LIMIT"), 30)
+            self.assertEqual(
+                config.daily_limit("OPENAI_DAILY_TOKEN_LIMIT"), 600000
+            )
+
+    def test_configure_defaults_to_no_daily_limit(self):
+        app = Flask(__name__)
+        with patch.dict("os.environ", {}, clear=True), patch.object(
+            config, "load_dotenv"
+        ):
+            config.configure(app)
+        self.assertEqual(app.config["OPENAI_DAILY_REQUEST_LIMIT"], 0)
+        self.assertEqual(app.config["OPENAI_DAILY_TOKEN_LIMIT"], 0)
 
 
 class UsageLimitTests(unittest.TestCase):
