@@ -14,7 +14,7 @@ def configure(app: Flask) -> None:
         SUPABASE_PUBLISHABLE_KEY=os.getenv("SUPABASE_PUBLISHABLE_KEY", "").strip(),
         SUPABASE_SECRET_KEY=os.getenv("SUPABASE_SECRET_KEY", "").strip(),
         OPENAI_API_KEY=os.getenv("OPENAI_API_KEY", "").strip(),
-        OPENAI_MODEL=os.getenv("OPENAI_MODEL", "gpt-6.2-sol").strip(),
+        OPENAI_MODEL=os.getenv("OPENAI_MODEL", "gpt-6-luna").strip(),
         OPENAI_DAILY_REQUEST_LIMIT=int(os.getenv("OPENAI_DAILY_REQUEST_LIMIT", "30")),
         OPENAI_DAILY_TOKEN_LIMIT=int(os.getenv("OPENAI_DAILY_TOKEN_LIMIT", "600000")),
         OLLAMA_BASE_URL=os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").strip().rstrip("/"),
