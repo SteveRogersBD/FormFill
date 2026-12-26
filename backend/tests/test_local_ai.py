@@ -297,6 +297,38 @@ class OpenRouterProviderTests(unittest.TestCase):
             )
         self.assertFalse(complete)
 
+    def test_run_openrouter_maps_errors_and_bad_results(self):
+        config = settings(OPENROUTER_API_KEY="router-key")
+        choice = ai_models.resolve_model(config, "openrouter:z-ai/glm-5.3:free")
+        for error, status in [
+            (httpx.ReadTimeout("slow"), 504),
+            (httpx.ConnectError("down"), 503),
+        ]:
+            with self.subTest(error=type(error).__name__), patch.object(
+                model.httpx, "post", side_effect=error
+            ):
+                with self.assertRaises(APIError) as caught:
+                    model.run_openrouter(config, choice, [], None)
+                self.assertEqual(caught.exception.code, status)
+        cases = [
+            (FakeResponse(401, {"error": "bad key"}), None, 502),
+            (FakeResponse(402, {"error": "credits"}), None, 429),
+            (FakeResponse(429, {"error": "rate limit"}), None, 429),
+            (FakeResponse(500, {"error": "failed"}), None, 502),
+            (FakeResponse(200, json_error=True), None, 502),
+            (FakeResponse(200, {"choices": []}), None, 502),
+            (FakeResponse(200, {"choices": [{"message": {"content": None}}]}), None, 502),
+            (FakeResponse(200, {"choices": [{"message": {"content": "not json"}}]}), Draft, 502),
+            (FakeResponse(200, {"choices": [{"message": {"content": "{}"}}]}), Draft, 502),
+        ]
+        for response, output, status in cases:
+            with self.subTest(status=status), patch.object(
+                model.httpx, "post", return_value=response
+            ):
+                with self.assertRaises(APIError) as caught:
+                    model.run_openrouter(config, choice, [], output)
+                self.assertEqual(caught.exception.code, status)
+
 
 class GenerateRoutingTests(unittest.TestCase):
     def test_generate_routes_provider_and_skips_local_usage(self):
