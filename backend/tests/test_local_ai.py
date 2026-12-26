@@ -13,7 +13,8 @@ from pydantic import BaseModel
 
 from applyai_api import ai_models
 from applyai_api.errors import APIError
-from applyai_api.graphs import model
+from applyai_api.graphs import application, model
+from applyai_api.graphs.output import JobReply
 
 
 def settings(**overrides):
@@ -523,3 +524,36 @@ class GenerateRoutingTests(unittest.TestCase):
         self.assertEqual(calls, ["openrouter:z-ai/glm-5.3:free"])
         self.assertEqual(reserved, [])
         self.assertEqual(recorded, [])
+
+
+class ApplicationChatTests(unittest.TestCase):
+    def test_chat_asks_for_short_plain_text_reply(self):
+        context = {
+            "job": {"company": "Twitch", "role": "Intern", "description": ""},
+            "facts": {"fullName": "Aniruddha Biswas Atanu"},
+            "rules": "application rules",
+        }
+        state = {
+            "run": model.ModelRun("owner", "chat-1", "application"),
+            "context": context,
+            "turn": {"instruction": "Hi", "prior_messages": []},
+            "current": None,
+        }
+        with patch.object(
+            application,
+            "generate",
+            return_value=JobReply(text="Hello Aniruddha.", fact_ids=["fullName"]),
+        ) as generate:
+            result = application.chat(state)
+        self.assertIn(
+            "Keep the reply short: at most 100 words, in plain text.",
+            generate.call_args.args[1],
+        )
+        self.assertEqual(
+            generate.call_args.args[2],
+            {"job": context["job"], "facts": context["facts"]},
+        )
+        self.assertEqual(
+            result["result"]["reply"],
+            {"text": "Hello Aniruddha.", "fact_ids": ["fullName"]},
+        )
