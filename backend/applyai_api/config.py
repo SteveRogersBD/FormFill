@@ -18,7 +18,7 @@ def configure(app: Flask) -> None:
         OPENAI_DAILY_REQUEST_LIMIT=int(os.getenv("OPENAI_DAILY_REQUEST_LIMIT", "30")),
         OPENAI_DAILY_TOKEN_LIMIT=int(os.getenv("OPENAI_DAILY_TOKEN_LIMIT", "600000")),
         OLLAMA_BASE_URL=os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").strip().rstrip("/"),
-        OLLAMA_MODEL=os.getenv("OLLAMA_MODEL", "qwen3.5:9b").strip(),
+        OLLAMA_MODEL=os.getenv("OLLAMA_MODEL", "qwen3.5:4b").strip(),
         OLLAMA_NUM_CTX=int(os.getenv("OLLAMA_NUM_CTX", "65536")),
         OLLAMA_TIMEOUT=int(os.getenv("OLLAMA_TIMEOUT", "600")),
         OPENROUTER_BASE_URL=os.getenv(
