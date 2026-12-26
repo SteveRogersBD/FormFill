@@ -7,6 +7,12 @@ from .client import api_request
 
 SESSIONS = "/rest/v1/workflow_sessions"
 USAGE = "/rest/v1/workflow_usage"
+# The usage function takes 32-bit integers; the largest value means no cap.
+NO_LIMIT = 2_147_483_647
+
+
+def usage_limit(value: int) -> int:
+    return value if value and value > 0 else NO_LIMIT
 
 
 def private_request(method: str, path: str, **kwargs: Any) -> Any:
@@ -79,8 +85,8 @@ def reserve_usage(owner: str, run_id: str, kind: str, reserved_tokens: int) -> N
             "kind": kind,
             "model_name": settings["OPENAI_MODEL"],
             "token_reservation": reserved_tokens,
-            "request_limit": settings["OPENAI_DAILY_REQUEST_LIMIT"],
-            "token_limit": settings["OPENAI_DAILY_TOKEN_LIMIT"],
+            "request_limit": usage_limit(settings["OPENAI_DAILY_REQUEST_LIMIT"]),
+            "token_limit": usage_limit(settings["OPENAI_DAILY_TOKEN_LIMIT"]),
         },
     )
     if result == "duplicate":
