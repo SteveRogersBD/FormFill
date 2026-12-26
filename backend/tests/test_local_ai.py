@@ -19,7 +19,7 @@ from applyai_api.graphs import model
 def settings(**overrides):
     values = {
         "OLLAMA_BASE_URL": "http://127.0.0.1:11434",
-        "OLLAMA_MODEL": "qwen3.5:9b",
+        "OLLAMA_MODEL": "qwen3.5:4b",
         "OLLAMA_NUM_CTX": 65536,
         "OLLAMA_TIMEOUT": 600,
         "OPENAI_MODEL": "gpt-6-luna",
@@ -41,13 +41,13 @@ class ModelCatalogTests(unittest.TestCase):
         choices = ai_models.configured_models(settings())
         self.assertEqual(
             [choice.id for choice in choices],
-            ["ollama:qwen3.5:9b", "openai:gpt-6-luna"],
+            ["ollama:qwen3.5:4b", "openai:gpt-6-luna"],
         )
-        self.assertEqual(choices[0].label, "qwen3.5:9b (local, Ollama)")
-        self.assertEqual(ai_models.default_model_id(settings()), "ollama:qwen3.5:9b")
+        self.assertEqual(choices[0].label, "qwen3.5:4b (local, Ollama)")
+        self.assertEqual(ai_models.default_model_id(settings()), "ollama:qwen3.5:4b")
         self.assertEqual(
             [choice.id for choice in ai_models.configured_models(settings(OPENAI_API_KEY=""))],
-            ["ollama:qwen3.5:9b"],
+            ["ollama:qwen3.5:4b"],
         )
         self.assertEqual(
             ai_models.resolve_model(settings(), "openai:gpt-6-luna").provider, "openai"
@@ -62,7 +62,7 @@ class ModelCatalogTests(unittest.TestCase):
         self.assertEqual(
             [choice.id for choice in choices],
             [
-                "ollama:qwen3.5:9b",
+                "ollama:qwen3.5:4b",
                 "openai:gpt-6-luna",
                 "openrouter:z-ai/glm-5.3:free",
             ],
@@ -76,7 +76,7 @@ class ModelCatalogTests(unittest.TestCase):
         )
         self.assertEqual(
             [choice.id for choice in ai_models.configured_models(settings())],
-            ["ollama:qwen3.5:9b", "openai:gpt-6-luna"],
+            ["ollama:qwen3.5:4b", "openai:gpt-6-luna"],
         )
 
 
@@ -86,7 +86,7 @@ class Draft(BaseModel):
 
 class OllamaProviderTests(unittest.TestCase):
     def test_payload_uses_64k_context_without_thinking(self):
-        choice = ai_models.resolve_model(settings(), "ollama:qwen3.5:9b")
+        choice = ai_models.resolve_model(settings(), "ollama:qwen3.5:4b")
         payload = model.ollama_payload(
             settings(),
             choice,
@@ -96,7 +96,7 @@ class OllamaProviderTests(unittest.TestCase):
             ],
             Draft,
         )
-        self.assertEqual(payload["model"], "qwen3.5:9b")
+        self.assertEqual(payload["model"], "qwen3.5:4b")
         self.assertIs(payload["think"], False)
         self.assertIs(payload["stream"], False)
         self.assertEqual(
@@ -107,7 +107,7 @@ class OllamaProviderTests(unittest.TestCase):
         self.assertEqual(payload["format"], Draft.model_json_schema())
 
     def test_run_ollama_returns_structured_draft_and_reports_truncation(self):
-        choice = ai_models.resolve_model(settings(), "ollama:qwen3.5:9b")
+        choice = ai_models.resolve_model(settings(), "ollama:qwen3.5:4b")
         body = {
             "message": {"content": '{"title": "Ready"}'},
             "done": True,
@@ -151,7 +151,7 @@ class OllamaProviderTests(unittest.TestCase):
         self.assertFalse(complete)
 
     def test_run_ollama_maps_timeouts_connection_errors_and_bad_results(self):
-        choice = ai_models.resolve_model(settings(), "ollama:qwen3.5:9b")
+        choice = ai_models.resolve_model(settings(), "ollama:qwen3.5:4b")
         for error, status in [
             (httpx.ReadTimeout("slow"), 504),
             (httpx.ConnectError("down"), 503),
@@ -427,7 +427,7 @@ class GenerateRoutingTests(unittest.TestCase):
             model, "run_openai", side_effect=fake_openai
         ):
             with app.test_request_context(
-                headers={ai_models.MODEL_HEADER: "ollama:qwen3.5:9b"}
+                headers={ai_models.MODEL_HEADER: "ollama:qwen3.5:4b"}
             ):
                 result = model.generate(
                     model.ModelRun("owner", "local-1", "resume"),
@@ -488,7 +488,7 @@ class GenerateRoutingTests(unittest.TestCase):
             self.assertEqual(caught.exception.code, 400)
         self.assertEqual(
             calls,
-            ["ollama:qwen3.5:9b", "openai:gpt-6-luna", "ollama:qwen3.5:9b"],
+            ["ollama:qwen3.5:4b", "openai:gpt-6-luna", "ollama:qwen3.5:4b"],
         )
 
     def test_generate_routes_openrouter_and_skips_usage(self):
