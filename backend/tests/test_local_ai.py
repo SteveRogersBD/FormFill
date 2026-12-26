@@ -190,6 +190,31 @@ class FakeResponse:
         return self._data
 
 
+class PromptCacheTests(unittest.TestCase):
+    def test_prepare_cache_marks_stable_prompt_for_gpt_6_luna(self):
+        messages = [
+            {"role": "developer", "content": "rules"},
+            {"role": "user", "content": "facts"},
+            {"role": "user", "content": "turn"},
+        ]
+        options = model.prepare_cache("gpt-6-luna", messages)
+        self.assertEqual(options, {"prompt_cache_options": {"mode": "explicit"}})
+        self.assertEqual(
+            messages[1]["content"],
+            [
+                {
+                    "type": "input_text",
+                    "text": "facts",
+                    "prompt_cache_breakpoint": {"mode": "explicit"},
+                }
+            ],
+        )
+        self.assertEqual(
+            model.prepare_cache("other-model", [{"role": "user", "content": "x"}]),
+            {},
+        )
+
+
 class OpenRouterProviderTests(unittest.TestCase):
     def test_payload_uses_schema_and_low_reasoning(self):
         config = settings(OPENROUTER_API_KEY="router-key")
