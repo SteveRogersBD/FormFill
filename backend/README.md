@@ -144,9 +144,9 @@ current task context on each call. Draft sessions expire after seven days. Start
 clears the signed-in user’s expired drafts. Saved document versions and
 application history are separate. Review the result before use.
 
-With the default GPT-6 Luna model, the backend marks the stable input as a
-cacheable prefix and leaves the changing instruction and draft outside that
-boundary. Provider cache hits still depend on prefix length and reuse.
+With the default OpenAI model (GPT-6 Luna), the backend marks the stable input
+as a cacheable prefix and leaves the changing instruction and draft outside
+that boundary. Provider cache hits still depend on prefix length and reuse.
 
 The backend checks a per-user daily request and estimated token allowance
 before generation. It records input, output, cache hits, and cache writes
@@ -158,4 +158,7 @@ calls have no API charge and do not use the daily usage table or the OpenAI
 request and token limits. OpenRouter calls also skip the OpenAI daily usage
 table and limits; OpenRouter applies its own rate limits, and the free GLM 5.3
 model is rate-limited. `OPENROUTER_REASONING_EFFORT` (default `low`) and
-`OPENROUTER_TIMEOUT` (default `300` seconds) control that provider.
+`OPENROUTER_TIMEOUT` (default `300` seconds) control that provider. To use
+free OpenRouter models, enable the free-endpoint training and prompt-publication
+toggles at `openrouter.ai/settings/privacy`; free endpoints can train on or
+publish prompts.
