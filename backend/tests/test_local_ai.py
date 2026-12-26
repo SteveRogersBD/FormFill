@@ -12,6 +12,7 @@ from flask import Flask
 from pydantic import BaseModel
 
 from applyai_api import ai_models
+from applyai_api.db import workflows
 from applyai_api.errors import APIError
 from applyai_api.graphs import application, model
 from applyai_api.graphs.output import JobReply
@@ -25,8 +26,8 @@ def settings(**overrides):
         "OLLAMA_TIMEOUT": 600,
         "OPENAI_MODEL": "gpt-6-luna",
         "OPENAI_API_KEY": "test-key",
-        "OPENAI_DAILY_REQUEST_LIMIT": 30,
-        "OPENAI_DAILY_TOKEN_LIMIT": 600000,
+        "OPENAI_DAILY_REQUEST_LIMIT": 0,
+        "OPENAI_DAILY_TOKEN_LIMIT": 0,
         "OPENROUTER_BASE_URL": "https://openrouter.ai/api/v1",
         "OPENROUTER_API_KEY": "",
         "OPENROUTER_MODEL": "z-ai/glm-5.3:free",
@@ -557,3 +558,45 @@ class ApplicationChatTests(unittest.TestCase):
             result["result"]["reply"],
             {"text": "Hello Aniruddha.", "fact_ids": ["fullName"]},
         )
+
+
+class UsageLimitTests(unittest.TestCase):
+    def reserve(self, **overrides):
+        app = Flask(__name__)
+        app.config.update(settings(**overrides))
+        with patch.object(
+            workflows, "private_request", return_value="reserved"
+        ) as private:
+            with app.app_context():
+                workflows.reserve_usage("owner", "run-1", "resume", 1234)
+        return private.call_args.kwargs["json"]
+
+    def test_zero_limits_disable_the_app_daily_cap(self):
+        payload = self.reserve()
+        self.assertEqual(payload["request_limit"], workflows.NO_LIMIT)
+        self.assertEqual(payload["token_limit"], workflows.NO_LIMIT)
+
+    def test_positive_limits_are_sent_to_the_usage_function(self):
+        payload = self.reserve(
+            OPENAI_DAILY_REQUEST_LIMIT=12, OPENAI_DAILY_TOKEN_LIMIT=5000
+        )
+        self.assertEqual(payload["request_limit"], 12)
+        self.assertEqual(payload["token_limit"], 5000)
+
+    def test_each_limit_can_be_disabled_on_its_own(self):
+        payload = self.reserve(
+            OPENAI_DAILY_REQUEST_LIMIT=0, OPENAI_DAILY_TOKEN_LIMIT=250000
+        )
+        self.assertEqual(payload["request_limit"], workflows.NO_LIMIT)
+        self.assertEqual(payload["token_limit"], 250000)
+
+    def test_limited_response_keeps_the_usage_error(self):
+        app = Flask(__name__)
+        app.config.update(
+            settings(OPENAI_DAILY_REQUEST_LIMIT=1, OPENAI_DAILY_TOKEN_LIMIT=100)
+        )
+        with patch.object(workflows, "private_request", return_value="limited"):
+            with app.app_context():
+                with self.assertRaises(APIError) as caught:
+                    workflows.reserve_usage("owner", "run-1", "resume", 10)
+        self.assertEqual(caught.exception.code, 429)
