@@ -323,6 +323,9 @@ def generate(
             "Workflow usage settlement failed; reservation retained."
         )
     if not complete or not draft:
-        provider = "OpenAI" if choice.provider == "openai" else "The local AI model"
+        provider = {
+            "openai": "OpenAI",
+            "openrouter": "OpenRouter",
+        }.get(choice.provider, "The local AI model")
         raise APIError(422, f"{provider} did not return a complete draft or answer.")
     return draft
