@@ -7,6 +7,11 @@ from flask import Flask
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 
 
+def daily_limit(name: str) -> int:
+    raw = os.getenv(name, "").strip()
+    return int(raw) if raw else 0
+
+
 def configure(app: Flask) -> None:
     load_dotenv(BACKEND_DIR / ".env.local")
     app.config.update(
@@ -15,8 +20,8 @@ def configure(app: Flask) -> None:
         SUPABASE_SECRET_KEY=os.getenv("SUPABASE_SECRET_KEY", "").strip(),
         OPENAI_API_KEY=os.getenv("OPENAI_API_KEY", "").strip(),
         OPENAI_MODEL=os.getenv("OPENAI_MODEL", "gpt-6-luna").strip(),
-        OPENAI_DAILY_REQUEST_LIMIT=int(os.getenv("OPENAI_DAILY_REQUEST_LIMIT", "30")),
-        OPENAI_DAILY_TOKEN_LIMIT=int(os.getenv("OPENAI_DAILY_TOKEN_LIMIT", "600000")),
+        OPENAI_DAILY_REQUEST_LIMIT=daily_limit("OPENAI_DAILY_REQUEST_LIMIT"),
+        OPENAI_DAILY_TOKEN_LIMIT=daily_limit("OPENAI_DAILY_TOKEN_LIMIT"),
         OLLAMA_BASE_URL=os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").strip().rstrip("/"),
         OLLAMA_MODEL=os.getenv("OLLAMA_MODEL", "qwen3.5:4b").strip(),
         OLLAMA_NUM_CTX=int(os.getenv("OLLAMA_NUM_CTX", "65536")),
