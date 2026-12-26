@@ -22,7 +22,7 @@ def settings(**overrides):
         "OLLAMA_MODEL": "qwen3.5:9b",
         "OLLAMA_NUM_CTX": 65536,
         "OLLAMA_TIMEOUT": 600,
-        "OPENAI_MODEL": "gpt-6.2-sol",
+        "OPENAI_MODEL": "gpt-6-luna",
         "OPENAI_API_KEY": "test-key",
         "OPENAI_DAILY_REQUEST_LIMIT": 30,
         "OPENAI_DAILY_TOKEN_LIMIT": 600000,
@@ -36,7 +36,7 @@ class ModelCatalogTests(unittest.TestCase):
         choices = ai_models.configured_models(settings())
         self.assertEqual(
             [choice.id for choice in choices],
-            ["ollama:qwen3.5:9b", "openai:gpt-6.2-sol"],
+            ["ollama:qwen3.5:9b", "openai:gpt-6-luna"],
         )
         self.assertEqual(choices[0].label, "qwen3.5:9b (local, Ollama)")
         self.assertEqual(ai_models.default_model_id(settings()), "ollama:qwen3.5:9b")
@@ -45,7 +45,7 @@ class ModelCatalogTests(unittest.TestCase):
             ["ollama:qwen3.5:9b"],
         )
         self.assertEqual(
-            ai_models.resolve_model(settings(), "openai:gpt-6.2-sol").provider, "openai"
+            ai_models.resolve_model(settings(), "openai:gpt-6-luna").provider, "openai"
         )
         with self.assertRaises(APIError) as caught:
             ai_models.resolve_model(settings(), "ollama:missing")
@@ -199,7 +199,7 @@ class GenerateRoutingTests(unittest.TestCase):
             self.assertEqual(reserved, [])
             self.assertEqual(recorded, [])
             with app.test_request_context(
-                headers={ai_models.MODEL_HEADER: "openai:gpt-6.2-sol"}
+                headers={ai_models.MODEL_HEADER: "openai:gpt-6-luna"}
             ):
                 result = model.generate(
                     model.ModelRun("owner", "cloud-1", "resume"),
@@ -247,5 +247,5 @@ class GenerateRoutingTests(unittest.TestCase):
             self.assertEqual(caught.exception.code, 400)
         self.assertEqual(
             calls,
-            ["ollama:qwen3.5:9b", "openai:gpt-6.2-sol", "ollama:qwen3.5:9b"],
+            ["ollama:qwen3.5:9b", "openai:gpt-6-luna", "ollama:qwen3.5:9b"],
         )
