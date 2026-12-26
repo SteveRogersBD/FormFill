@@ -277,7 +277,7 @@ def run_openrouter(
     if response.status_code in {401, 403}:
         raise APIError(502, "OpenRouter rejected the API key. Check OPENROUTER_API_KEY.")
     if response.status_code in {402, 429}:
-        raise APIError(429, "OpenRouter rate or credit limits prevented generation.")
+        raise APIError(429, openrouter_error(response))
     if response.status_code != 200:
         detail = openrouter_error(response)
         if response.status_code == 404 and "data policy" in detail.lower():
