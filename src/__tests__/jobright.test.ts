@@ -115,6 +115,7 @@ describe('JobRight apply button', () => {
     const button = findApplyButton(doc);
     expect(button?.id).toBe('apply-now-button-id');
     expect(button?.textContent?.replace(/\s+/g, ' ').trim()).toBe('Apply with Autofill');
+    expect(readJobrightJob(doc, jobUrl).applyAvailable).toBe(true);
     const disabled = parseFixture('<!doctype html><html><body><button id="apply-now-button-id" type="button" disabled>Apply with Autofill</button></body></html>');
     expect(findApplyButton(disabled)).toBeUndefined();
   });
@@ -155,6 +156,24 @@ describe('JobRight destination hook', () => {
     } finally {
       (window as any).__applyAiJobrightCapture?.cleanup();
       window.open = originalOpen;
+      post.mockRestore();
+    }
+  });
+
+  it('records an employer URL written to a blank popup from window.open', () => {
+    const post = vi.spyOn(window, 'postMessage').mockImplementation(() => undefined);
+    try {
+      captureJobrightDestination('popup-channel', 5_000);
+      const popup = window.open('about:blank', '_blank');
+      expect(popup).toBeTruthy();
+      expect(post).not.toHaveBeenCalled();
+      popup!.location.href = 'https://employer.example/apply';
+      expect(popup!.location.href).toBe('https://employer.example/apply');
+      expect(post).toHaveBeenCalledWith({ source: 'applyai-jobright-capture', channel: 'popup-channel', url: 'https://employer.example/apply' }, location.origin);
+      popup!.location.replace('https://employer.example/next');
+      expect(post).toHaveBeenCalledWith({ source: 'applyai-jobright-capture', channel: 'popup-channel', url: 'https://employer.example/next' }, location.origin);
+    } finally {
+      (window as any).__applyAiJobrightCapture?.cleanup();
       post.mockRestore();
     }
   });
@@ -202,6 +221,11 @@ describe('content script JobRight handlers', () => {
     expect(result.job).toMatchObject({ id: '6b2457f6155d4348d2e2e3fb', company: 'Prophet', role: 'Software Engineer Intern — AI Foundry & Digital Growth' });
     expect(result.applyAvailable).toBe(true);
     expect(await send({ type: 'APPLYAI_PRECLICK_JOBRIGHT_APPLY' })).toEqual({ found: true, label: 'APPLY NOW' });
+  });
+
+  it('finds the signed-in Apply with Autofill control before clicking', async () => {
+    document.body.innerHTML = `<button data-external-action="allow" id="apply-now-button-id" type="button" class="ant-btn index_applyButton__k3XwL"><span>Apply with Autofill</span><svg width="16" height="16" aria-label="arr-right"></svg></button>`;
+    expect(await send({ type: 'APPLYAI_PRECLICK_JOBRIGHT_APPLY' })).toEqual({ found: true, label: 'Apply with Autofill' });
   });
 
   it('clicks the Apply button once and returns the captured destination', async () => {
