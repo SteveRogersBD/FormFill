@@ -7,6 +7,7 @@ from .errors import APIError
 MODEL_HEADER = "X-ApplyAI-Model"
 LOCAL_PROVIDER = "ollama"
 CLOUD_PROVIDER = "openai"
+OPENROUTER_PROVIDER = "openrouter"
 
 
 @dataclass(frozen=True)
