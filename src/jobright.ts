@@ -253,6 +253,8 @@ export const JOBRIGHT_CAPTURE_SOURCE = 'applyai-jobright-capture';
 // Runs in the page's main world before the Apply button is clicked. A click
 // from the content script has no user activation, so popups can be blocked;
 // this records the destination and lets the panel open the new tab itself.
+// Signed-in JobRight opens a blank popup, then writes the employer URL to its
+// location, so the returned stand-in must accept those writes.
 export function captureJobrightDestination(channel: string, durationMs: number, source: string = JOBRIGHT_CAPTURE_SOURCE): void {
   const scope = window as typeof window & { __applyAiJobrightCapture?: { channel: string; cleanup: () => void } };
   scope.__applyAiJobrightCapture?.cleanup();
@@ -266,8 +268,33 @@ export function captureJobrightDestination(channel: string, durationMs: number, 
   };
   const originalOpen = window.open;
   window.open = function (url?: string | URL) {
-    send(url === undefined ? '' : String(url));
-    return { closed: false, focus() {}, blur() {}, close() {}, postMessage() {} } as unknown as Window;
+    const openedUrl = url === undefined ? '' : String(url);
+    send(openedUrl);
+    let current = openedUrl || 'about:blank';
+    const go = (value: unknown) => {
+      const next = value === undefined || value === null ? '' : String(value);
+      current = next;
+      send(next);
+    };
+    const popupLocation = {
+      get href() { return current; },
+      set href(value: string) { go(value); },
+      assign(value: string | URL) { go(value); },
+      replace(value: string | URL) { go(value); },
+      toString() { return current; },
+    };
+    const popup: Record<string, unknown> = {
+      closed: false,
+      focus() {},
+      blur() {},
+      close() { popup.closed = true; },
+      postMessage() {},
+    };
+    Object.defineProperty(popup, 'location', {
+      get: () => popupLocation,
+      set: (value: unknown) => go(value),
+    });
+    return popup as unknown as Window;
   } as unknown as typeof window.open;
   const onClick = (event: MouseEvent) => {
     const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
