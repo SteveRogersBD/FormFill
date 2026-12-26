@@ -26,6 +26,11 @@ def settings(**overrides):
         "OPENAI_API_KEY": "test-key",
         "OPENAI_DAILY_REQUEST_LIMIT": 30,
         "OPENAI_DAILY_TOKEN_LIMIT": 600000,
+        "OPENROUTER_BASE_URL": "https://openrouter.ai/api/v1",
+        "OPENROUTER_API_KEY": "",
+        "OPENROUTER_MODEL": "z-ai/glm-5.3:free",
+        "OPENROUTER_REASONING_EFFORT": "low",
+        "OPENROUTER_TIMEOUT": 300,
     }
     values.update(overrides)
     return values
