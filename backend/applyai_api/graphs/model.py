@@ -60,7 +60,7 @@ def generation_input(rules: str, context: dict, turn: dict) -> list[dict]:
     return messages
 
 
-def ollama_messages(messages: list[dict]) -> list[dict]:
+def chat_messages(messages: list[dict]) -> list[dict]:
     return [
         {
             "role": "system" if item["role"] == "developer" else item["role"],
@@ -75,7 +75,7 @@ def ollama_payload(
 ) -> dict:
     payload = {
         "model": choice.model,
-        "messages": ollama_messages(messages),
+        "messages": chat_messages(messages),
         "stream": False,
         "think": False,
         "options": {
