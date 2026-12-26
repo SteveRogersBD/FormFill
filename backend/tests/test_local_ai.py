@@ -354,6 +354,31 @@ class OpenRouterProviderTests(unittest.TestCase):
                     model.run_openrouter(config, choice, [], output)
                 self.assertEqual(caught.exception.code, status)
 
+    def test_run_openrouter_surfaces_data_policy_and_provider_errors(self):
+        config = settings(OPENROUTER_API_KEY="router-key")
+        choice = ai_models.resolve_model(config, "openrouter:z-ai/glm-5.3:free")
+        policy = FakeResponse(
+            404,
+            {
+                "error": {
+                    "message": "No endpoints found matching your data policy "
+                    "(Free model training). Configure: https://openrouter.ai/settings/privacy"
+                }
+            },
+        )
+        with patch.object(model.httpx, "post", return_value=policy):
+            with self.assertRaises(APIError) as caught:
+                model.run_openrouter(config, choice, [], None)
+        self.assertEqual(caught.exception.code, 502)
+        self.assertIn("openrouter.ai/settings/privacy", caught.exception.description)
+        self.assertIn("free data-policy options", caught.exception.description)
+        invalid = FakeResponse(400, {"error": {"message": "Invalid schema"}})
+        with patch.object(model.httpx, "post", return_value=invalid):
+            with self.assertRaises(APIError) as caught:
+                model.run_openrouter(config, choice, [], Draft)
+        self.assertEqual(caught.exception.code, 502)
+        self.assertEqual(caught.exception.description, "OpenRouter: Invalid schema")
+
 
 class GenerateRoutingTests(unittest.TestCase):
     def test_generate_routes_provider_and_skips_local_usage(self):
