@@ -155,4 +155,7 @@ and the prior draft stays available. To try again after reviewing that
 outcome, use a fresh request ID. The request and token limits are app
 controls. OpenAI still bills the context and output it processes; local Ollama
 calls have no API charge and do not use the daily usage table or the OpenAI
-request and token limits.
+request and token limits. OpenRouter calls also skip the OpenAI daily usage
+table and limits; OpenRouter applies its own rate limits, and the free GLM 5.3
+model is rate-limited. `OPENROUTER_REASONING_EFFORT` (default `low`) and
+`OPENROUTER_TIMEOUT` (default `300` seconds) control that provider.
