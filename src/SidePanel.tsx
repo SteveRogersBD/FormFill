@@ -990,6 +990,7 @@ export function SidePanel({ user, onLogout }: { user: User; onLogout: () => Prom
     </section>
     <details className="ai-settings">
       <summary>Connection and diagnostics</summary>
+      <p className="field-hint">API: {apiOrigin || 'Not set'}</p>
       <p className="field-hint">{aiModel.label} can read the application questions and job description and suggest answers using your saved information. Filling is verified and unresolved questions are marked on the application page.</p>
       <button className="button secondary wide" disabled={busy} onClick={checkConnection}>Check API Connection</button>
       <button className="button secondary wide" disabled={busy} onClick={copyDiagnostics}>Copy diagnostic logs</button>
