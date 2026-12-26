@@ -44,6 +44,16 @@ def configured_models(settings) -> list[ModelChoice]:
                 f"{cloud_model} (OpenAI)",
             )
         )
+    router_model = str(settings.get("OPENROUTER_MODEL") or "").strip()
+    if router_model and str(settings.get("OPENROUTER_API_KEY") or "").strip():
+        choices.append(
+            ModelChoice(
+                model_id(OPENROUTER_PROVIDER, router_model),
+                OPENROUTER_PROVIDER,
+                router_model,
+                f"{router_model} (OpenRouter)",
+            )
+        )
     return choices
 
 
