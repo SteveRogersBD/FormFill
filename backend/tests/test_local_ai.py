@@ -417,3 +417,36 @@ class GenerateRoutingTests(unittest.TestCase):
             calls,
             ["ollama:qwen3.5:9b", "openai:gpt-6-luna", "ollama:qwen3.5:9b"],
         )
+
+    def test_generate_routes_openrouter_and_skips_usage(self):
+        app = Flask(__name__)
+        app.config.update(settings(OPENROUTER_API_KEY="router-key"))
+        reserved, recorded, calls = [], [], []
+
+        def fake_openrouter(config, choice, messages, output):
+            calls.append(choice.id)
+            return "router result", True
+
+        with patch.object(
+            model.workflows,
+            "reserve_usage",
+            side_effect=lambda *args: reserved.append(args),
+        ), patch.object(
+            model.workflows,
+            "record_usage",
+            side_effect=lambda *args: recorded.append(args),
+        ), patch.object(model, "run_openrouter", side_effect=fake_openrouter):
+            with app.test_request_context(
+                headers={ai_models.MODEL_HEADER: "openrouter:z-ai/glm-5.3:free"}
+            ):
+                result = model.generate(
+                    model.ModelRun("owner", "router-1", "resume"),
+                    "rules",
+                    {"facts": {}},
+                    {"instruction": "go"},
+                    None,
+                )
+        self.assertEqual(result, "router result")
+        self.assertEqual(calls, ["openrouter:z-ai/glm-5.3:free"])
+        self.assertEqual(reserved, [])
+        self.assertEqual(recorded, [])
