@@ -239,6 +239,17 @@ def run_ollama(
     return draft, complete
 
 
+def openrouter_error(response) -> str:
+    try:
+        data = response.json()
+        message = data["error"]["message"]
+        if isinstance(message, str) and message.strip():
+            return f"OpenRouter: {message.strip()}"
+    except (ValueError, KeyError, TypeError):
+        pass
+    return f"OpenRouter returned an error ({response.status_code})."
+
+
 def run_openrouter(
     settings, choice: ModelChoice, messages: list[dict], output: type[Output] | None
 ):
