@@ -89,7 +89,7 @@ def ollama_payload(
 
 
 def prepare_cache(model: str, messages: list[dict]) -> dict:
-    if model not in {"gpt-6.2-sol", "gpt-6.2-astra"}:
+    if model not in {"gpt-6-luna", "gpt-6.2-sol", "gpt-6.2-astra"}:
         return {}
     # Mark the stable context and leave the changing revision and instruction uncached.
     stable = messages[-2]
