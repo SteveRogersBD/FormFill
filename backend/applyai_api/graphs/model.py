@@ -302,7 +302,7 @@ def run_openrouter(
             raise APIError(
                 502, "OpenRouter could not return a valid workflow result."
             ) from None
-    complete = choice_data.get("finish_reason") != "length"
+    complete = choice_data.get("finish_reason") == "stop"
     return draft, complete
 
 
