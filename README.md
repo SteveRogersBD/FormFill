@@ -101,11 +101,13 @@ Set these values in `backend/.env.local`:
 - `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` from your Supabase project.
 - `SUPABASE_SECRET_KEY` for server-side file and workflow operations. Keep this key on the backend.
 - `OPENAI_API_KEY` is optional for cheap cloud drafting with `gpt-6-luna`. Add it to show OpenAI in the AI model picker.
-- `OPENROUTER_API_KEY` is optional for GLM 5.3 cloud drafting. Add it to show `z-ai/glm-5.3:free` (OpenRouter's rate-limited free model) in the picker. Set `OPENROUTER_MODEL=z-ai/glm-5.3` to use the paid model with credits.
+- `OPENROUTER_API_KEY` is optional for GLM 5.3 cloud drafting. Add it to show `z-ai/glm-5.3:free` (OpenRouter's rate-limited free model) in the picker, then restart Flask. Set `OPENROUTER_MODEL=z-ai/glm-5.3` to use the paid model with credits.
 - `OLLAMA_MODEL` selects the local model (default `qwen3.5:9b`). Start Ollama before using local AI features.
 - `ALLOWED_ORIGINS` to the exact extension origin, in this format: `chrome-extension://YOUR_EXTENSION_ID`. Replace `YOUR_EXTENSION_ID` with the ID from `chrome://extensions`, then restart Flask.
 
 Local calls use a 64K context (`OLLAMA_NUM_CTX=65536`) and a 600 second timeout by default. OpenRouter calls use low reasoning effort and a 300 second timeout by default. The free GLM 5.3 model has OpenRouter rate limits: 20 requests per minute and 50 or 1,000 requests per day, based on your credit balance. The optional cloud models, daily usage limits, and reference prompt settings are documented in `backend/.env.example`. Never put Supabase secret, OpenAI, or OpenRouter keys in a `VITE_*` variable or in the extension build.
+
+To use OpenRouter free models, enable **"Free endpoints that may train on request data"** and **"Free endpoints that may publish prompts"** at `openrouter.ai/settings/privacy`. Free endpoints usually train on or publish prompts, so do not send sensitive resume or job data to the free model unless you accept that. The paid GLM 5.3 model does not depend on the free-endpoint toggles.
 
 Open the ApplyAI extension, create an account, review your profile, then open a job application and use the ApplyAI toolbar button. Grant site access when Chrome asks. Review filled fields and suggestions before submitting on the job site.
 
