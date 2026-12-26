@@ -144,7 +144,7 @@ current task context on each call. Draft sessions expire after seven days. Start
 clears the signed-in user’s expired drafts. Saved document versions and
 application history are separate. Review the result before use.
 
-With the default GPT-6.2 model, the backend marks the stable input as a
+With the default GPT-6 Luna model, the backend marks the stable input as a
 cacheable prefix and leaves the changing instruction and draft outside that
 boundary. Provider cache hits still depend on prefix length and reuse.
 
