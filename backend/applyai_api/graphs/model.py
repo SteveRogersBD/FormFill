@@ -310,6 +310,9 @@ def generate(
     if choice.provider == "openai":
         workflows.reserve_usage(run.owner, run.request_id, run.workflow, reservation)
         draft, usage, complete = run_openai(settings, choice, messages, output)
+    elif choice.provider == "openrouter":
+        draft, complete = run_openrouter(settings, choice, messages, output)
+        usage = None
     else:
         draft, complete = run_ollama(settings, choice, messages, output)
         usage = None
