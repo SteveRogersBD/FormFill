@@ -54,25 +54,6 @@ class LatexResumeEdits(Contract):
     notes: list[str] = Field(max_length=10)
 
 
-class ResumeEntry(Contract):
-    heading: str
-    details: str
-    bullets: list[str]
-
-
-class ResumeSkillGroup(Contract):
-    label: str
-    technologies: list[str]
-
-
-class LatexResumeContent(Contract):
-    education: list[ResumeEntry]
-    skills: list[ResumeSkillGroup]
-    experience: list[ResumeEntry]
-    projects: list[ResumeEntry]
-    achievements: list[str]
-
-
 class ProposedAnswer(Contract):
     field_id: str
     status: Literal["proposed", "needs_input", "manual"]

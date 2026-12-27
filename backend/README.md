@@ -82,7 +82,7 @@ session's most recent result. For a new generation, use a new request ID.
 | Method | Path | Purpose |
 | --- | --- | --- |
 | POST | `/api/resumes/extract` | Extract verified candidates from an owned `file_id` or pasted `text`. |
-| POST | `/api/resumes/tailor` | Tailor a resume for a `job` and optional `instruction`. Default format is `latex`. |
+| POST | `/api/resumes/tailor` | Lightly edit an existing resume for a `job` and optional `instruction`. Send `format: "latex"` with `resume_tex`, or `format: "docx"` with `paragraphs` or a DOCX `file_id`. |
 | POST | `/api/cover-letters/draft` | Create or revise a cover letter for a `job`. |
 | POST | `/api/applications/extract` | Interpret job text and labels for captured form controls. |
 | POST | `/api/applications/chat` | Start a chat about a job before scanning the application. |
@@ -104,12 +104,16 @@ session's most recent result. For a new generation, use a new request ID.
 A job object contains `company`, `role`, `description`, and optional `url`.
 A document request can supply a text `template` as reference, an owned DOCX
 `file_id`, or explicitly editable `paragraphs` with `id`, `text`, and
-`editable`. Add an owned `resume_file_id` to include its full extracted text in either draft workflow. Pass `draft_revision` when using an external editor snapshot.
-Generated LaTeX uses the trusted backend layout. DOCX generation returns
-paragraph edits as `{id, before, after}` and their source revision. The editor
-applies the patch only to a matching revision and renders PDF or DOCX in the
-separate document integration. Keep the original snapshot until applying the
-latest proposal. A follow-up patch is cumulative against that snapshot.
+`editable`. Add an owned `resume_file_id` to include its full extracted text in cover letter requests or DOCX resume requests. Pass `draft_revision` when using an external editor snapshot.
+Resume requests edit the resume that is already open. LaTeX requests send
+`resume_tex` and return only small text replacements applied to that source.
+DOCX requests return only changed paragraphs as `{id, before, after}` and
+their source revision. The server sends only the current resume and job to the
+model. It does not send the full profile and does not build a resume from
+scratch. The editor applies the patch only to a matching revision and renders
+PDF or DOCX in the separate document integration. Keep the original snapshot
+until applying the latest proposal. A follow-up patch is cumulative against
+that snapshot.
 
 Each application question needs an `id`, `label`, and `kind`. Supported kinds
 are `text`, `email`, `phone`, `number`, `date`, `choice`, `multi_choice`,

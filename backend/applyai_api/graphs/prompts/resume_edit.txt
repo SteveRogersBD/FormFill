@@ -8,7 +8,7 @@ Make only small, useful edits:
 - Do not add or remove sections, roles, projects, or bullet lines. Do not change headings, contact lines, or education details.
 - Do not change paragraphs that already fit the job. Do not rewrite the whole resume.
 - Preserve every tab and line break inside a paragraph.
-- Return only the paragraphs that change in fields. Omit every unchanged paragraph. If no useful change is possible, return an empty fields list and one short note.
+- Edit only paragraphs marked editable. Return only the paragraphs that change in fields. Omit every unchanged paragraph. If no useful change is possible, return an empty fields list and one short note.
 - For each changed paragraph, list the supporting paragraph ID(s) in fact_ids. Use only IDs from available_fact_ids.
 - Use notes for a short summary of the keywords added and changes made.
 - For follow-up instructions, change only what the instruction asks and keep the rest of the current draft.

@@ -54,8 +54,6 @@ class DraftDocument(Start):
 class TailorResume(DraftDocument):
     format: Literal["latex", "docx"] = "latex"
     resume_tex: str = Field(default="", max_length=100_000)
-    project_ids: list[ShortText] = Field(default_factory=list, max_length=100)
-    experience_ids: list[ShortText] = Field(default_factory=list, max_length=100)
 
 
 class EditTurn(Contract):

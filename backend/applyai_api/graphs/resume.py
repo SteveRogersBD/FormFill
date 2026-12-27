@@ -1,13 +1,8 @@
 from langgraph.graph import END, START, StateGraph
 
 from ..errors import APIError
-from .document_io import render_latex
 from .documents import document_fields, draft_document, word_edits
-from .latex_resume import (
-    edit_latex_resume,
-    render_structured_resume,
-    tailor_latex_resume,
-)
+from .latex_resume import edit_latex_resume
 from .model import generate
 from .output import ResumeFacts
 from .state import State
@@ -60,27 +55,23 @@ def render(state: State) -> dict:
     fields = document_fields(state)
     if not any(item["editable"] and item["text"] for item in fields):
         raise APIError(422, "The model did not return any resume text.")
-    result = {
-        **state["result"],
-        "kind": "resume_draft",
-        "format": context["format"],
-        "source_revision": context["draft_revision"],
-        "fields": fields,
+    return {
+        "result": {
+            **state["result"],
+            "kind": "resume_draft",
+            "format": context["format"],
+            "source_revision": context["draft_revision"],
+            "fields": fields,
+            "edits": word_edits(context, fields),
+        }
     }
-    if context["format"] == "latex":
-        result["latex"] = render_latex(
-            context["render_template"], fields, context["contact"]
-        )
-    else:
-        result["edits"] = word_edits(context, fields)
-    return {"result": result}
 
 
 def mode(state: State) -> str:
     context = state["context"]
     if context.get("resume_tex"):
         return "edit_latex"
-    return "tailor_latex" if context.get("structured_resume") else context["mode"]
+    return "extract" if context.get("mode") == "extract" else "tailor"
 
 
 def build_graph():
@@ -89,18 +80,14 @@ def build_graph():
     graph.add_node("validate_extraction", validate_extraction)
     graph.add_node("tailor", draft_document)
     graph.add_node("render", render)
-    graph.add_node("tailor_latex", tailor_latex_resume)
     graph.add_node("edit_latex", edit_latex_resume)
-    graph.add_node("render_latex", render_structured_resume)
     graph.add_conditional_edges(
-        START, mode, {name: name for name in ("extract", "tailor", "tailor_latex", "edit_latex")}
+        START, mode, {name: name for name in ("extract", "tailor", "edit_latex")}
     )
     graph.add_edge("extract", "validate_extraction")
-    graph.add_edge("tailor", "render")
     graph.add_edge("validate_extraction", END)
+    graph.add_edge("tailor", "render")
     graph.add_edge("render", END)
-    graph.add_edge("tailor_latex", "render_latex")
-    graph.add_edge("render_latex", END)
     graph.add_edge("edit_latex", END)
     return graph.compile()
 
