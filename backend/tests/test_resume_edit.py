@@ -10,9 +10,15 @@ if str(BACKEND) not in sys.path:
 from applyai_api.controllers.document_inputs import draft_context
 from applyai_api.errors import APIError
 from applyai_api.graphs import documents, latex_resume, resume
+from applyai_api.graphs.context import prompt
 from applyai_api.graphs.contracts import TailorResume
-from applyai_api.graphs.model import ModelRun
-from applyai_api.graphs.output import DraftField, LatexEdit, LatexResumeEdits
+from applyai_api.graphs.model import ModelRun, generation_input
+from applyai_api.graphs.output import (
+    DocumentDraft,
+    DraftField,
+    LatexEdit,
+    LatexResumeEdits,
+)
 
 JOB = {"company": "Example", "role": "Backend Engineer", "description": "Build APIs."}
 SOURCE = (
@@ -53,23 +59,47 @@ class ResumeContextTests(unittest.TestCase):
             "projects": ["Large unrelated project description"],
             "achievements": ["Many unrelated achievements"],
         }
-        command = TailorResume(
-            job=JOB,
-            format="docx",
-            paragraphs=[
-                {"id": "p0", "text": "Built REST APIs."},
-                {"id": "p1", "text": "Skills: Python, PostgreSQL"},
-            ],
-        )
+        paragraphs = [
+            {"id": "p0", "text": "Example Person"},
+            {"id": "p1", "text": "Experience"},
+            {"id": "p2", "text": "Built REST APIs."},
+            {"id": "p3", "text": "Education"},
+            {"id": "p4", "text": "B.S. Computer Science"},
+            {"id": "p5", "text": "Skills"},
+            {"id": "p6", "text": "Skills: Python, PostgreSQL"},
+            {"id": "p7", "text": "Projects"},
+            {"id": "p8", "text": "Built a database tool."},
+            {"id": "p9", "text": "Jan 2024 – May 2024"},
+            {"id": "p10", "text": ""},
+        ]
+        command = TailorResume(job=JOB, format="docx", paragraphs=paragraphs)
         with patch("applyai_api.controllers.document_inputs.profile", return_value=applicant):
             context = draft_context("resume", command, format="docx")
         self.assertTrue(context["edit_existing"])
-        self.assertEqual(context["rules"], latex_resume.prompt("resume_edit.txt"))
+        self.assertEqual(context["rules"], prompt("resume_edit.txt"))
         self.assertEqual(
             context["facts"],
             {
-                "document.p0": "Built REST APIs.",
-                "document.p1": "Skills: Python, PostgreSQL",
+                f"document.p{index}": item["text"]
+                for index, item in enumerate(paragraphs)
+                if item["text"]
+            },
+        )
+        editable = {item["id"]: item["editable"] for item in context["paragraphs"]}
+        self.assertEqual(
+            editable,
+            {
+                "p0": False,
+                "p1": False,
+                "p2": True,
+                "p3": False,
+                "p4": False,
+                "p5": False,
+                "p6": True,
+                "p7": False,
+                "p8": True,
+                "p9": False,
+                "p10": False,
             },
         )
         self.assertNotIn("fullName", context["facts"])
@@ -77,12 +107,46 @@ class ResumeContextTests(unittest.TestCase):
         self.assertNotIn("template", context)
         self.assertNotIn("reference", context)
 
+    def test_docx_resume_without_section_headings_stays_editable(self):
+        command = TailorResume(
+            job=JOB,
+            format="docx",
+            paragraphs=[{"id": "p0", "text": "Built REST APIs."}],
+        )
+        with patch("applyai_api.controllers.document_inputs.profile", return_value={}):
+            context = draft_context("resume", command, format="docx")
+        self.assertTrue(context["paragraphs"][0]["editable"])
+
+    def test_explicit_editable_paragraphs_are_kept_for_selected_edits(self):
+        command = TailorResume(
+            job=JOB,
+            format="docx",
+            paragraphs=[
+                {"id": "p0", "text": "Example Person", "editable": True},
+                {"id": "p1", "text": "Built REST APIs.", "editable": False},
+            ],
+        )
+        with patch("applyai_api.controllers.document_inputs.profile", return_value={}):
+            context = draft_context("resume", command, format="docx")
+        self.assertEqual(
+            [item["editable"] for item in context["paragraphs"]], [True, False]
+        )
+
+    def test_latex_resume_without_source_is_rejected(self):
+        command = TailorResume(job=JOB, format="latex")
+        with self.assertRaises(APIError) as caught:
+            draft_context("resume", command, format="latex")
+        self.assertEqual(caught.exception.code, 400)
+        self.assertIn("current LaTeX resume", caught.exception.description)
+
 
 class WordLightEditTests(unittest.TestCase):
     def context(self, **overrides):
         context = {
             "workflow": "resume",
             "format": "docx",
+            "job": JOB,
+            "rules": "Edit lightly.",
             "edit_existing": True,
             "word_snapshot": True,
             "paragraphs": [
@@ -96,6 +160,44 @@ class WordLightEditTests(unittest.TestCase):
         }
         context.update(overrides)
         return context
+
+    def test_draft_sends_the_resume_once_and_keeps_evidence_ids(self):
+        context = self.context()
+        state = resume_edit_state(context)
+        draft = DocumentDraft(
+            fields=[
+                DraftField(
+                    id="p1",
+                    text="Skills: Python, PostgreSQL, Docker",
+                    fact_ids=["document.p1"],
+                )
+            ],
+            notes=["Added Docker."],
+        )
+        with patch.object(documents, "generate", return_value=draft) as generate:
+            documents.draft_document(state)
+        sent_context = generate.call_args.args[2]
+        self.assertNotIn("facts", sent_context)
+        self.assertEqual(sent_context["fact_ids"], ["document.p0", "document.p1"])
+        self.assertEqual(sent_context["paragraphs"], context["paragraphs"])
+        sent_turn = generate.call_args.args[3]
+        self.assertNotIn("required_field_ids", sent_turn)
+        self.assertIn("revision_mode", sent_turn)
+
+        messages = generation_input(
+            "Edit lightly.",
+            {
+                "job": JOB,
+                "paragraphs": context["paragraphs"],
+                "fact_ids": ["document.p0", "document.p1"],
+            },
+            {"instruction": "Add keywords."},
+        )
+        self.assertNotIn("fact_ids", messages[1]["content"])
+        self.assertIn(
+            '"available_fact_ids": ["document.p0", "document.p1"]',
+            messages[2]["content"],
+        )
 
     def test_first_turn_accepts_only_changed_paragraphs(self):
         fields = documents.document_fields(
@@ -251,6 +353,66 @@ class LatexLightEditTests(unittest.TestCase):
             self.assertEqual(caught.exception.code, 422)
             self.assertIn(message, caught.exception.description)
 
+    def test_rejects_unescaped_special_characters_and_link_or_email_changes(self):
+        for after in (
+            "Built R&D REST APIs for 3 teams.",
+            "Built APIs with C# for 3 teams.",
+            "Built foo_bar REST APIs for 3 teams.",
+            "Built 50% REST APIs for 3 teams.",
+        ):
+            with self.subTest(after=after), patch.object(
+                latex_resume,
+                "generate",
+                return_value=self.edit("Built REST APIs for 3 teams.", after),
+            ), self.assertRaises(APIError) as caught:
+                latex_resume.edit_latex_resume(resume_edit_state(self.context()))
+            self.assertEqual(caught.exception.code, 422)
+            self.assertIn("unescaped special character", caught.exception.description)
+
+        escaped = self.edit(
+            "Built REST APIs for 3 teams.",
+            "Built R\\&D REST APIs for 3 teams.",
+        )
+        with patch.object(latex_resume, "generate", return_value=escaped):
+            result = latex_resume.edit_latex_resume(resume_edit_state(self.context()))
+        self.assertIn("Built R\\&D REST APIs for 3 teams.", result["result"]["latex"])
+
+        link_source = SOURCE.replace(
+            "Built REST APIs for 3 teams.",
+            "Portfolio: \\href{https://example.com/old}{example.com/old}.",
+        )
+        email_source = SOURCE.replace(
+            "Built REST APIs for 3 teams.", "Contact: person@example.com"
+        )
+        cases = [
+            (
+                link_source,
+                "https://example.com/old",
+                "https://example.com/new",
+            ),
+            (email_source, "person@example.com", "other@example.com"),
+        ]
+        for source, before, after in cases:
+            context = self.context()
+            context["resume_tex"] = source
+            context["facts"] = {"resume": source}
+            with self.subTest(before=before), patch.object(
+                latex_resume, "generate", return_value=self.edit(before, after)
+            ), self.assertRaises(APIError) as caught:
+                latex_resume.edit_latex_resume(resume_edit_state(context))
+            self.assertEqual(caught.exception.code, 422)
+            self.assertIn("changed a link or contact detail", caught.exception.description)
+
+    def test_resume_graph_routes_latex_source_to_light_edit(self):
+        output = self.edit(
+            "Built REST APIs for 3 teams.",
+            "Built reliable REST APIs for 3 teams.",
+        )
+        with patch.object(latex_resume, "generate", return_value=output) as generate:
+            result = resume.graph.invoke(resume_edit_state(self.context()))
+        self.assertIn("Built reliable REST APIs for 3 teams.", result["result"]["latex"])
+        self.assertEqual(generate.call_args.args[1], latex_resume.EDIT_RULES)
+
     def test_rejects_non_unique_protected_or_new_number_edits(self):
         repeated = SOURCE.replace(
             "Built REST APIs for 3 teams.",
@@ -271,6 +433,14 @@ class LatexLightEditTests(unittest.TestCase):
                 SOURCE,
                 self.edit("Built REST APIs", "Built 10 REST APIs"),
                 "added an unsupported number",
+            ),
+            (
+                SOURCE,
+                self.edit(
+                    "Built REST APIs for 3 teams.",
+                    "Built REST APIs for 3 teams.\nExtra line",
+                ),
+                "changed line breaks",
             ),
         ]
         for source, output, message in cases:
