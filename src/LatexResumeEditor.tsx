@@ -4,8 +4,7 @@ import { useLatexPreview } from './useLatexPreview';
 import { useLatexResumeEditor } from './useLatexResumeEditor';
 import { ResumeConfirmDialog } from './ResumeConfirmDialog';
 import { resumePdfName } from './resumePdf';
-import { projectEntries } from './profile';
-import { ResumeEntryPicker } from './ResumeEntryPicker';
+import starter from './resume-template.tex?raw';
 import { useAiModel } from './ModelPicker';
 import './resumeEditor.css';
 
@@ -25,19 +24,7 @@ export function LatexResumeEditor({ uid }: { uid: string }) {
   const [allowCloud, setAllowCloud] = useState(false);
   const [switchDocument, setSwitchDocument] = useState<(() => void) | null>(null);
   const preview = useLatexPreview(draft.source, loaded);
-  const projects = projectEntries(editor.profile.projects).map(({ id, name }) => ({ id, label: name }));
-  const experience = editor.profile.workExperience.map(({ id, jobTitle, company, startDate, endDate, current }) => {
-    const role = [jobTitle, company].filter(Boolean).join(' at ') || 'Imported work experience';
-    const dates = [startDate, current ? 'Present' : endDate].filter(Boolean).join(' – ');
-    return { id, label: dates ? `${role} (${dates})` : role };
-  });
-  const pickedProjects = projects.filter(({ id }) => draft.projectIds.includes(id)).map(({ label }) => label);
-  const pickedExperience = experience.filter(({ id }) => draft.experienceIds.includes(id)).map(({ label }) => label);
-  const insertText = [
-    pickedProjects.length ? `Include these projects: ${pickedProjects.join('; ')}.` : '',
-    pickedExperience.length ? `Include this work experience: ${pickedExperience.join('; ')}.` : '',
-  ].filter(Boolean).join('\n');
-  const promptWithSelections = [draft.instruction.trimEnd(), insertText].filter(Boolean).join('\n');
+  const hasBaseResume = Boolean(draft.source.trim()) && draft.source.trim() !== starter.trim();
   const saved = editor.library.versions.find((version) => version.id === draft.selectedId);
   const changeDocument = (change: () => void) => {
     if (draft.source === (saved?.latexSource ?? draft.template)) change();
@@ -89,28 +76,24 @@ export function LatexResumeEditor({ uid }: { uid: string }) {
       if (accepted) switchDocument();
       setSwitchDocument(null);
     }} />}
-    <section className="resume-ai-card" aria-label="Generate from a job description">
-      <h2>Generate from a job description</h2>
+    <section className="resume-ai-card" aria-label="Tailor this resume for the job">
+      <h2>Tailor this resume for the job</h2>
+      <p className="field-hint">AI makes light edits to your current LaTeX source. It adds supported keywords and edits project and work bullet text. It keeps your layout and unchanged text.</p>
       <label className="form-field">
         <span>Instruction (optional)</span>
-        <textarea rows={3} maxLength={4000} value={draft.instruction} onChange={(event) => update({ instruction: event.target.value })} placeholder="Emphasize my backend projects." />
+        <textarea rows={3} maxLength={4000} value={draft.instruction} onChange={(event) => update({ instruction: event.target.value })} placeholder="Add keywords for this job. Keep my layout and most text." />
       </label>
-      <div className="resume-entry-controls">
-        <ResumeEntryPicker label="Projects" entries={projects} selected={draft.projectIds} onChange={(projectIds) => update({ projectIds })} />
-        <ResumeEntryPicker label="Work experience" entries={experience} selected={draft.experienceIds} onChange={(experienceIds) => update({ experienceIds })} />
-        {insertText && <button className="button quiet compact" type="button" disabled={promptWithSelections.length > 4000 || draft.instruction.includes(insertText)}
-          onClick={() => update({ instruction: promptWithSelections })}>Insert selections into prompt</button>}
-      </div>
       <label className="cloud-consent">
         <input type="checkbox" checked={allowCloud} onChange={(event) => setAllowCloud(event.target.checked)} />
-        Allow {aiModel.label} to use my saved resume or profile and the job details.
+        Allow {aiModel.label} to use this resume's LaTeX source and the job details.
       </label>
-      <button className="button primary" disabled={!allowCloud || editor.generating} onClick={() => void editor.generate()}>
-        {editor.generating ? 'Generating resume…' : 'Generate resume'}
+      <button className="button primary" disabled={!allowCloud || editor.generating || !hasBaseResume} onClick={() => void editor.generate()}>
+        {editor.generating ? 'Tailoring resume…' : 'Tailor resume'}
       </button>
+      {!hasBaseResume && <p className="field-hint">Open a saved LaTeX resume or import your .tex file first. AI edits an existing resume and does not build one from scratch.</p>}
       {editor.generated && <p role="status">
-        Your generated resume is ready. You edited the source while the AI worked.
-        {' '}<button className="button secondary" onClick={editor.loadGenerated}>Replace source with generated resume</button>
+        Your tailored resume is ready. You edited the source while the AI worked.
+        {' '}<button className="button secondary" onClick={editor.loadGenerated}>Replace source with tailored resume</button>
       </p>}
     </section>
     <div className="latex-workspace">

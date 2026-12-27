@@ -14,7 +14,7 @@ vi.mock('../resumeLatex', () => ({ generateLatexResume: mocks.generate }));
 vi.mock('../useLatexPreview', () => ({ useLatexPreview: () => ({ current: mocks.pdf }) }));
 vi.mock('../ResumePreview', () => ({ ResumePreview: () => null }));
 
-it('loads the LaTeX editor before reading the page and generates with the current job and one instruction', async () => {
+it('loads the LaTeX editor before reading the page and tailors an existing resume with the current job and one instruction', async () => {
   const url = 'https://jobs.example.com/dev/apply';
   const context = { id: 'resume-context', uid: 'user', tabId: 24, url, createdAt: Date.now(), company: '', role: '', description: '' };
   const job = { company: 'Example', role: 'Developer', description: 'Build the product.' };
@@ -26,28 +26,41 @@ it('loads the LaTeX editor before reading the page and generates with the curren
     storage: { session: { get: vi.fn().mockResolvedValue({ [`applyAiResumeContext:${context.id}`]: context }), set: vi.fn().mockResolvedValue(undefined) } },
     tabs: { get: vi.fn().mockResolvedValue({ url }), sendMessage },
   });
-  mocks.generate.mockResolvedValue({ session: { result: { latex: 'Generated LaTeX' } } });
+  mocks.generate.mockResolvedValue({ session: { result: { latex: 'Tailored LaTeX', notes: ['Added a supported keyword.'] } } });
   const host = document.createElement('div');
   const root = createRoot(host);
   try {
     await act(async () => root.render(<LatexResumeEditor uid="user" />));
-    const card = host.querySelector('details')!;
-    card.open = true;
+    const card = host.querySelector('.resume-ai-card')!;
     expect(card.querySelectorAll('textarea')).toHaveLength(1);
     const prompt = card.querySelector('textarea')!;
     const consent = card.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    const tailor = card.querySelector('button')!;
+    const source = host.querySelector<HTMLTextAreaElement>('#resume-tex')!;
+    const baseResume = '\\documentclass{article}\\begin{document}Built APIs.\\end{document}';
+    expect(tailor.textContent).toBe('Tailor resume');
+    expect(tailor.disabled).toBe(true);
     await act(async () => {
-      prompt.value = 'Emphasize reliability.';
-      Simulate.change(prompt);
       consent.checked = true;
       Simulate.change(consent);
     });
+    expect(tailor.disabled).toBe(true);
+    await act(async () => {
+      source.value = baseResume;
+      Simulate.change(source);
+    });
+    expect(tailor.disabled).toBe(false);
+    await act(async () => {
+      prompt.value = 'Emphasize reliability.';
+      Simulate.change(prompt);
+    });
     expect(sendMessage).not.toHaveBeenCalled();
     expect(mocks.generate).not.toHaveBeenCalled();
-    await act(async () => card.querySelector('button')!.click());
+    await act(async () => tailor.click());
     expect(sendMessage).toHaveBeenCalledExactlyOnceWith(24, { type: 'APPLYAI_READ_JOB_PAGE' }, { frameId: 0 });
-    expect(mocks.generate).toHaveBeenCalledWith({ resumeFileId: undefined, job, instruction: 'Emphasize reliability.' }, undefined, 'user');
-    expect(host.querySelector<HTMLTextAreaElement>('#resume-tex')?.value).toBe('Generated LaTeX');
+    expect(mocks.generate).toHaveBeenCalledWith({ resumeTex: baseResume, job, instruction: 'Emphasize reliability.' }, undefined, 'user');
+    expect(host.querySelector<HTMLTextAreaElement>('#resume-tex')?.value).toBe('Tailored LaTeX');
+    expect(host.querySelector('[role="status"]')?.textContent).toContain('AI changes applied to the LaTeX source.');
   } finally {
     await act(async () => root.unmount());
     history.replaceState(null, '', originalPath);

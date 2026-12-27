@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { loadProfile, resumeFileId } from './data';
-import { emptyProfile, projectEntries } from './profile';
+import { loadProfile } from './data';
+import { emptyProfile } from './profile';
 import { loadResumeLibrary, saveResumeVersion, setDefaultResume, type ResumeLibrary } from './resumeVersions';
 import { useApplicationDocument, loadResumeContext, type ResumeEditorContext } from './resumeWorkspace';
 import starter from './resume-template.tex?raw';
@@ -17,8 +17,6 @@ interface Draft {
   name: string;
   selectedId: string;
   instruction: string;
-  projectIds: string[];
-  experienceIds: string[];
   job: Job;
 }
 
@@ -30,7 +28,7 @@ export function useLatexResumeEditor(uid: string) {
   const [context, setContext] = useState<ResumeEditorContext | null>(null);
   const [draft, setDraft] = useState<Draft>({
     uid, source: starter, template: starter, name: 'My resume', selectedId: '',
-    instruction: '', projectIds: [], experienceIds: [], job: initialJob,
+    instruction: '', job: initialJob,
   });
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState('');
@@ -57,16 +55,12 @@ export function useLatexResumeEditor(uid: string) {
       const job = application ? { company: application.company, role: application.role, description: application.description } : initialJob;
       const restored = storage[storageKey] as Draft | undefined;
       const profile = savedProfile ?? emptyProfile();
-      const projectIds = new Set(projectEntries(profile.projects).map(({ id }) => id));
-      const experienceIds = new Set(profile.workExperience.map(({ id }) => id));
       setLibrary(versions);
       setProfile(profile);
       setContext(application);
       setDraft(restored?.uid === uid ? {
         uid, source: restored.source, template: restored.template, name: restored.name,
         selectedId: restored.selectedId, instruction: restored.instruction, job: restored.job,
-        projectIds: (restored.projectIds ?? []).filter((id) => projectIds.has(id)),
-        experienceIds: (restored.experienceIds ?? []).filter((id) => experienceIds.has(id)),
       } : {
         ...current.current,
         source: saved?.latexSource ?? starter,
@@ -122,36 +116,34 @@ export function useLatexResumeEditor(uid: string) {
 
   const generate = async () => {
     if (generationInFlight.current) return;
+    const initial = current.current;
+    if (!initial.source.trim() || initial.source.trim() === starter.trim()) {
+      setError('Open a saved LaTeX resume or import your .tex file first. ApplyAI edits an existing resume and does not build one from scratch.');
+      return;
+    }
     generationInFlight.current = true;
     setGenerating(true);
     setGenerated('');
     setError('');
     setNotice('');
-    const initial = current.current;
     try {
       const job = context ? await readApplicationJob(context.tabId, context.url, uid) : initial.job;
       update({ job });
-      const sourceVersion = library.versions.find((version) => version.id === (initial.selectedId || library.defaultId));
-      const sourcePath = sourceVersion?.pdfPath || profile.resumePath;
-      const resumeTex = initial.source.trim() ? initial.source : initial.template || starter;
-      const usePdf = !initial.source.trim() || resumeTex.trim() === starter.trim();
       const result = await generateLatexResume({
-        resumeTex,
-        resumeFileId: usePdf && sourcePath ? resumeFileId(sourcePath) : undefined,
+        resumeTex: initial.source,
         job,
         instruction: initial.instruction,
-        projectIds: initial.projectIds,
-        experienceIds: initial.experienceIds,
       }, aiConversation.current, uid);
       aiConversation.current = result;
-      const { latex: source } = result.session.result;
+      const { latex: source, notes } = result.session.result;
       if (initial.source === current.current.source && initial.template === current.current.template && initial.selectedId === current.current.selectedId) {
         update({ source });
+        setNotice(source === initial.source ? notes?.[0] || 'No changes suggested. Your resume is unchanged.' : 'AI changes applied to the LaTeX source. Check the preview before saving.');
       } else {
         setGenerated(source);
       }
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Could not generate a resume.');
+      setError(reason instanceof Error ? reason.message : 'Could not tailor this resume.');
     } finally {
       generationInFlight.current = false;
       setGenerating(false);
