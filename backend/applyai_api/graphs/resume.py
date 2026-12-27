@@ -4,8 +4,8 @@ from ..errors import APIError
 from .document_io import render_latex
 from .documents import document_fields, draft_document, word_edits
 from .latex_resume import (
+    edit_latex_resume,
     render_structured_resume,
-    tailor_full_latex_resume,
     tailor_latex_resume,
 )
 from .model import generate
@@ -79,7 +79,7 @@ def render(state: State) -> dict:
 def mode(state: State) -> str:
     context = state["context"]
     if context.get("resume_tex"):
-        return "tailor_full_latex"
+        return "edit_latex"
     return "tailor_latex" if context.get("structured_resume") else context["mode"]
 
 
@@ -90,18 +90,18 @@ def build_graph():
     graph.add_node("tailor", draft_document)
     graph.add_node("render", render)
     graph.add_node("tailor_latex", tailor_latex_resume)
-    graph.add_node("tailor_full_latex", tailor_full_latex_resume)
+    graph.add_node("edit_latex", edit_latex_resume)
     graph.add_node("render_latex", render_structured_resume)
     graph.add_conditional_edges(
-        START, mode, {name: name for name in ("extract", "tailor", "tailor_latex", "tailor_full_latex")}
+        START, mode, {name: name for name in ("extract", "tailor", "tailor_latex", "edit_latex")}
     )
     graph.add_edge("extract", "validate_extraction")
     graph.add_edge("tailor", "render")
     graph.add_edge("validate_extraction", END)
     graph.add_edge("render", END)
     graph.add_edge("tailor_latex", "render_latex")
-    graph.add_edge("tailor_full_latex", END)
     graph.add_edge("render_latex", END)
+    graph.add_edge("edit_latex", END)
     return graph.compile()
 
 

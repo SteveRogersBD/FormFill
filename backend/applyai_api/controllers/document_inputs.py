@@ -51,8 +51,20 @@ def selected_resume_entries(applicant: dict, command) -> dict:
 
 
 def draft_context(kind: str, command, *, format: str) -> dict:
-    applicant = profile()
     resume_tex = command.resume_tex if kind == "resume" and format == "latex" else ""
+    if resume_tex.strip():
+        source = resume_tex.strip()
+        return {
+            "workflow": kind,
+            "mode": "edit",
+            "format": format,
+            "job": command.job.model_dump(),
+            "resume_tex": source,
+            "facts": {"resume": source},
+            "draft_revision": command.draft_revision
+            or sha256(source.encode()).hexdigest(),
+        }
+    applicant = profile()
     paragraphs = [item.model_dump() for item in command.paragraphs]
     file_revision = None
     word_snapshot = bool(paragraphs and format == "docx")
@@ -86,24 +98,27 @@ def draft_context(kind: str, command, *, format: str) -> dict:
         or file_revision
         or sha256((resume_tex or repr(paragraphs)).encode()).hexdigest()
     )
+    edit_existing = kind == "resume" and format == "docx"
     context = {
         "workflow": kind,
         "mode": "tailor",
         "format": format,
         "job": command.job.model_dump(),
-        "facts": profile_facts(applicant, document=True),
-        "rules": prompt(f"{kind}.txt"),
+        "facts": {} if edit_existing else profile_facts(applicant, document=True),
+        "rules": prompt("resume_edit.txt" if edit_existing else f"{kind}.txt"),
         "paragraphs": paragraphs,
         "draft_revision": revision,
         "word_snapshot": word_snapshot,
     }
+    if edit_existing:
+        context["edit_existing"] = True
     source_id = command.resume_file_id or (
         command.file_id if format == "latex" else None
     )
     if source_id:
         data, suffix = uploaded_file(source_id)
         context["facts"]["uploadedResume"] = extract_text(data, suffix)
-    if format != "latex":
+    if format != "latex" and not edit_existing:
         context["template"] = command.template or prompt(
             "resume.tex" if kind == "resume" else "cover_letter.txt.template"
         )

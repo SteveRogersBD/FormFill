@@ -1,5 +1,7 @@
 from typing import Literal
 
+from pydantic import ConfigDict, Field
+
 from .contracts import Contract, ParagraphText
 
 
@@ -37,6 +39,19 @@ class DraftField(Contract):
 class DocumentDraft(Contract):
     fields: list[DraftField]
     notes: list[str]
+
+
+class LatexEdit(Contract):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=False)
+
+    before: str = Field(min_length=1, max_length=500)
+    after: str = Field(min_length=1, max_length=700)
+    fact_ids: list[str]
+
+
+class LatexResumeEdits(Contract):
+    edits: list[LatexEdit] = Field(max_length=40)
+    notes: list[str] = Field(max_length=10)
 
 
 class ResumeEntry(Contract):
