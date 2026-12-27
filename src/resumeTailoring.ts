@@ -25,7 +25,9 @@ export async function tailorOfficeResume(targets: { id: string; text: string; ed
   // Word exports can change archive metadata while every editable paragraph stays the same.
   const context = JSON.stringify([options.kind, input.job, targets]);
   const previous = options.conversation?.context === context ? options.conversation.session : undefined;
-  const command = instruction.trim() || 'Tailor the wording and emphasis to this job using the available evidence.';
+  const command = instruction.trim() || (options.kind === 'cover-letter'
+    ? 'Tailor the wording and emphasis to this job using the available evidence.'
+    : 'Add supported job keywords and lightly edit project and work bullets. Keep the layout and unchanged text.');
   const session = await continueWorkflow(previous, command, () =>
     startWorkflow<WordDraft>(options.kind === 'cover-letter' ? 'cover-letters/draft' : 'resumes/tailor', {
       ...input, instruction: command, ...(options.kind === 'cover-letter' ? {} : { format: 'docx' }),
