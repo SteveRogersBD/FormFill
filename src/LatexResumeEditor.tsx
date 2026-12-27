@@ -1,10 +1,9 @@
 import { useState } from 'react';
 import { ResumePreview } from './ResumePreview';
 import { useLatexPreview } from './useLatexPreview';
-import { useLatexResumeEditor } from './useLatexResumeEditor';
+import { hasBaseLatexResume, useLatexResumeEditor } from './useLatexResumeEditor';
 import { ResumeConfirmDialog } from './ResumeConfirmDialog';
 import { resumePdfName } from './resumePdf';
-import starter from './resume-template.tex?raw';
 import { useAiModel } from './ModelPicker';
 import './resumeEditor.css';
 
@@ -24,7 +23,7 @@ export function LatexResumeEditor({ uid }: { uid: string }) {
   const [allowCloud, setAllowCloud] = useState(false);
   const [switchDocument, setSwitchDocument] = useState<(() => void) | null>(null);
   const preview = useLatexPreview(draft.source, loaded);
-  const hasBaseResume = Boolean(draft.source.trim()) && draft.source.trim() !== starter.trim();
+  const hasBaseResume = hasBaseLatexResume(draft.source);
   const saved = editor.library.versions.find((version) => version.id === draft.selectedId);
   const changeDocument = (change: () => void) => {
     if (draft.source === (saved?.latexSource ?? draft.template)) change();
@@ -90,7 +89,7 @@ export function LatexResumeEditor({ uid }: { uid: string }) {
       <button className="button primary" disabled={!allowCloud || editor.generating || !hasBaseResume} onClick={() => void editor.generate()}>
         {editor.generating ? 'Tailoring resume…' : 'Tailor resume'}
       </button>
-      {!hasBaseResume && <p className="field-hint">Open a saved LaTeX resume or import your .tex file first. AI edits an existing resume and does not build one from scratch.</p>}
+      {!hasBaseResume && <p className="field-hint">Open a saved LaTeX resume or import your .tex file first. To edit a DOCX or PDF resume, use the DOCX editor tab.</p>}
       {editor.generated && <p role="status">
         Your tailored resume is ready. You edited the source while the AI worked.
         {' '}<button className="button secondary" onClick={editor.loadGenerated}>Replace source with tailored resume</button>
@@ -114,7 +113,7 @@ export function LatexResumeEditor({ uid }: { uid: string }) {
       </section>
     </div>
     <footer className="resume-studio-footer">
-      <span role="status">{editor.action || (editor.generating ? 'Generating resume…' : '')}</span>
+      <span role="status">{editor.action || (editor.generating ? 'Tailoring resume…' : '')}</span>
       <div className="resume-actions">
         <button className="button quiet" disabled={!draft.source.trim()} onClick={() =>
           downloadFile(new Blob([draft.source], { type: 'text/plain' }), resumePdfName(draft.name).replace(/\.pdf$/, '.tex'))

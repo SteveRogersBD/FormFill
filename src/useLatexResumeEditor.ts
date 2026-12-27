@@ -10,6 +10,10 @@ import { readApplicationJob } from './applicationPage';
 
 const initialJob = { company: '', role: '', description: '' };
 type Job = typeof initialJob;
+
+export function hasBaseLatexResume(source: string): boolean {
+  return Boolean(source.trim()) && source.trim() !== starter.trim();
+}
 interface Draft {
   uid: string;
   source: string;
@@ -117,8 +121,8 @@ export function useLatexResumeEditor(uid: string) {
   const generate = async () => {
     if (generationInFlight.current) return;
     const initial = current.current;
-    if (!initial.source.trim() || initial.source.trim() === starter.trim()) {
-      setError('Open a saved LaTeX resume or import your .tex file first. ApplyAI edits an existing resume and does not build one from scratch.');
+    if (!hasBaseLatexResume(initial.source)) {
+      setError('Open a saved LaTeX resume or import your .tex file first. Use the DOCX editor tab for a DOCX or PDF resume.');
       return;
     }
     generationInFlight.current = true;
