@@ -37,7 +37,11 @@ def generation_input(rules: str, context: dict, turn: dict) -> list[dict]:
     references = {
         key: context[key] for key in ("template", "reference") if context.get(key)
     }
-    facts = {key: value for key, value in context.items() if key not in references}
+    facts = {
+        key: value
+        for key, value in context.items()
+        if key not in references and key != "fact_ids"
+    }
     messages = [{"role": "developer", "content": rules}]
     for data in (references, facts):
         if data:
@@ -51,6 +55,8 @@ def generation_input(rules: str, context: dict, turn: dict) -> list[dict]:
     if isinstance(known, dict) and known:
         # Cite these exact keys; nested paths are rejected as unverified.
         turn = {**turn, "available_fact_ids": sorted(known)}
+    elif isinstance(context.get("fact_ids"), list) and context["fact_ids"]:
+        turn = {**turn, "available_fact_ids": sorted(context["fact_ids"])}
     messages.append(
         {
             "role": "user",

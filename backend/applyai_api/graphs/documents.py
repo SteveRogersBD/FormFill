@@ -1,32 +1,35 @@
 import re
-from collections import Counter
 
 from ..errors import APIError
 from .context import cited_facts
+from .edit_guards import NUMBER, link_problem, number_problem
 from .model import generate
 from .output import DocumentDraft
 from .state import State
 
-NUMBER = re.compile(r"\d+(?:\.\d+)?")
-LINK = re.compile(
-    r"(?:https?://[^\s,;)]+|www\.[^\s,;)]+|[\w.+-]+@[\w.-]+\.[A-Za-z]{2,})",
-    re.I,
-)
-
 
 def draft_document(state: State) -> dict:
     source = state["context"]
-    model_context = {
-        key: source[key]
-        for key in (
-            "job",
-            "facts",
-            "template",
-            "reference",
-            "paragraphs",
-        )
-        if key in source
-    }
+    if source.get("edit_existing"):
+        # The paragraphs already contain the resume text. Send only their IDs
+        # as evidence keys so the resume is not duplicated in the prompt.
+        model_context = {
+            "job": source["job"],
+            "paragraphs": source["paragraphs"],
+            "fact_ids": list(source["facts"]),
+        }
+    else:
+        model_context = {
+            key: source[key]
+            for key in (
+                "job",
+                "facts",
+                "template",
+                "reference",
+                "paragraphs",
+            )
+            if key in source
+        }
     target = state["turn"].get("paragraph_id")
     if target and not any(
         item["id"] == target and item["editable"] for item in source["paragraphs"]
@@ -96,22 +99,12 @@ def document_fields(state: State) -> list[dict]:
             raise APIError(422, "A generated section exceeded the allowed length.")
         previous_text = baseline[field.id]["text"]
         if source.get("edit_existing") and field.text != previous_text:
-            before_numbers = Counter(NUMBER.findall(previous_text))
-            after_numbers = Counter(NUMBER.findall(field.text))
-            if any(
-                after_numbers[number] < count
-                for number, count in before_numbers.items()
+            for problem in (
+                number_problem(previous_text, field.text, source_numbers),
+                link_problem(previous_text, field.text),
             ):
-                raise APIError(422, "A light resume edit changed or removed a number.")
-            if any(
-                number not in before_numbers and number not in source_numbers
-                for number in after_numbers
-            ):
-                raise APIError(422, "A light resume edit added an unsupported number.")
-            if Counter(LINK.findall(previous_text)) != Counter(LINK.findall(field.text)):
-                raise APIError(
-                    422, "A light resume edit changed a link or contact detail."
-                )
+                if problem:
+                    raise APIError(422, f"A light resume edit {problem}.")
         if source.get("word_snapshot"):
             before = baseline[field.id]["text"]
             if re.findall(r"[\t\n]", before) != re.findall(r"[\t\n]", field.text):
