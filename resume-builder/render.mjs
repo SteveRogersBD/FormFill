@@ -52,3 +52,24 @@ export function renderExperience(rows) {
   });
   return `\\section*{Professional Experience}\n${blocks.join('\n\n')}`;
 }
+
+export function renderLinks(links) {
+  return links.map(
+    (link) => `\\href{${escapeLatexUrl(link.url)}}{${escapeLatex(link.label)}}`,
+  );
+}
+
+export function renderProjects(rows) {
+  const blocks = rows.map((row) => {
+    const left = joinMid([escapeLatex(row.title), ...renderLinks(row.links)]);
+    const right = joinMid([
+      escapeLatex(row.location),
+      dateRange(escapeLatex(row.start_date), escapeLatex(row.end_date)),
+    ]);
+    const lines = [`\\entry{${left}}{${right}}`];
+    if (row.text) lines.push(escapeLatex(row.text));
+    lines.push(...renderBullets(row.bullets));
+    return lines.join('\n');
+  });
+  return `\\section*{Projects}\n${blocks.join('\n\n')}`;
+}
