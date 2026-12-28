@@ -18,6 +18,20 @@ from pypdf import PdfReader
 REPO = Path(__file__).resolve().parents[1]
 DEFAULT_INPUT = REPO / "backend" / "resume.tex"
 SECTION_ORDER = ("education", "skills", "experience", "projects", "achievements")
+EXPECTED_DEFAULT_COUNTS = Counter(
+    education=1,
+    skills=4,
+    experience=3,
+    projects=3,
+    achievements=3,
+)
+SECTION_HEADINGS = {
+    "education": "Education",
+    "skills": "Technical Skills",
+    "experience": "Professional Experience",
+    "projects": "Projects",
+    "achievements": "Achievements",
+}
 EXPECTED_TEXT = (
     "Education",
     "Truman State University",
@@ -66,6 +80,12 @@ def main() -> int:
             raise SystemExit(f"Parser failed with HTTP {parsed.status_code}.")
         document = parsed.json()
         counts = check_parsed(document)
+        is_default_input = args.input.resolve() == DEFAULT_INPUT.resolve()
+        if is_default_input and counts != EXPECTED_DEFAULT_COUNTS:
+            raise SystemExit(
+                f"Parser counts {dict(counts)} do not match expected "
+                f"{dict(EXPECTED_DEFAULT_COUNTS)}."
+            )
 
         built = client.post(
             f"{args.builder_url.rstrip('/')}/build",
@@ -85,7 +105,13 @@ def main() -> int:
     text = " ".join(
         " ".join((page.extract_text() or "") for page in reader.pages).split()
     )
-    missing = [value for value in EXPECTED_TEXT if value not in text]
+    expected_text = list(EXPECTED_TEXT)
+    expected_text += [
+        heading
+        for section, heading in SECTION_HEADINGS.items()
+        if counts[section] and heading not in expected_text
+    ]
+    missing = [value for value in expected_text if value not in text]
     summary = {
         "input": str(args.input),
         "model": args.model,
