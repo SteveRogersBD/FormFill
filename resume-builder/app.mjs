@@ -1,25 +1,30 @@
 import express from 'express';
 
-import { ResumeBuildError, compilePdf } from './compile.mjs';
+import { ResumeBuildError, compilePdf, findCompiler } from './compile.mjs';
 import { renderLatex } from './render.mjs';
-import {
-  ResumeValidationError,
-  normalizeResumeDocument,
-} from './schema.mjs';
+import { ResumeValidationError } from './schema.mjs';
 
-export function createApp({ compile = compilePdf } = {}) {
+export function createApp({
+  compile = compilePdf,
+  compilerCheck = findCompiler,
+} = {}) {
   const app = express();
   app.disable('x-powered-by');
   app.use(express.json({ limit: '500kb' }));
 
-  app.get('/health', (_req, res) => {
-    res.json({ ok: true, service: 'resume-builder' });
+  app.get('/health', async (_req, res) => {
+    const compiler = await compilerCheck();
+    const ok = Boolean(compiler);
+    res.status(ok ? 200 : 503).json({
+      ok,
+      service: 'resume-builder',
+      compiler,
+    });
   });
 
   app.post('/build', async (req, res, next) => {
     try {
-      const resume = normalizeResumeDocument(req.body);
-      const source = renderLatex(resume);
+      const source = renderLatex(req.body);
       const pdf = await compile(source);
       res.set({
         'Content-Type': 'application/pdf',

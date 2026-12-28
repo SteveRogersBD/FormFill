@@ -17,13 +17,28 @@ async function withServer(app, run) {
   }
 }
 
-test('health reports the builder service', async () => {
-  await withServer(createApp(), async (base) => {
+test('health reports the builder service and its compiler', async () => {
+  const app = createApp({ compilerCheck: async () => 'tectonic' });
+  await withServer(app, async (base) => {
     const response = await fetch(`${base}/health`);
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), {
       ok: true,
       service: 'resume-builder',
+      compiler: 'tectonic',
+    });
+  });
+});
+
+test('health reports not ready when no LaTeX compiler exists', async () => {
+  const app = createApp({ compilerCheck: async () => null });
+  await withServer(app, async (base) => {
+    const response = await fetch(`${base}/health`);
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), {
+      ok: false,
+      service: 'resume-builder',
+      compiler: null,
     });
   });
 });
