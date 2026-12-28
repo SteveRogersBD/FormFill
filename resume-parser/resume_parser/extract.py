@@ -56,3 +56,14 @@ def extract_docx(data: bytes) -> str:
     if not text:
         raise ParserError(422, "The Word resume has no text.")
     return text
+
+
+def extract_plain(data: bytes) -> str:
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise ParserError(422, "The resume text must use UTF-8.") from None
+    text = text.strip()
+    if not text:
+        raise ParserError(422, "The resume is empty.")
+    return text
