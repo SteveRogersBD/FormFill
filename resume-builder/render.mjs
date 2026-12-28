@@ -73,3 +73,34 @@ export function renderProjects(rows) {
   });
   return `\\section*{Projects}\n${blocks.join('\n\n')}`;
 }
+
+export function renderAchievements(rows) {
+  const line = rows.map((row) => escapeLatex(row.title)).join(' $\\mid$ ');
+  return `\\section*{Achievements}\n${line}`;
+}
+
+const RENDERERS = {
+  education: renderEducation,
+  skills: renderSkills,
+  experience: renderExperience,
+  projects: renderProjects,
+  achievements: renderAchievements,
+};
+
+export function renderSections(sections) {
+  const blocks = [];
+  for (const section of SECTION_ORDER) {
+    const rows = sections.filter((row) => row.section === section);
+    if (rows.length) blocks.push(RENDERERS[section](rows));
+  }
+  return blocks.join('\n\n');
+}
+
+export function renderLatex(payload, template = TEMPLATE) {
+  const normalized = normalizeResumeDocument(payload);
+  if (template.split(PLACEHOLDER).length !== 2) {
+    throw new Error('The resume template needs one %%RESUME_SECTIONS%% placeholder.');
+  }
+  const sections = renderSections(normalized.sections);
+  return template.replace(PLACEHOLDER, () => sections);
+}
