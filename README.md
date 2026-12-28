@@ -35,7 +35,7 @@ ApplyAI is a Chrome extension that helps job seekers reuse reviewed profile deta
 
 ### 1. Set up Supabase
 
-Create a Supabase project and enable the email and password provider under Authentication. Apply every SQL file in `backend/migrations/` in numeric order, from `001_profiles.sql` through `013_application_details.sql`, using the Supabase SQL Editor or your migration process. These migrations create the profile, file storage, workflow, application history, and document tables.
+Create a Supabase project and enable the email and password provider under Authentication. Apply every SQL file in `backend/migrations/` in numeric order, from `001_profiles.sql` through `014_resumes.sql`, using the Supabase SQL Editor or your migration process. These migrations create the profile, file storage, workflow, application history, document, and normalized resume tables.
 
 If email confirmation is enabled, follow the confirmation email before signing in to the extension.
 
@@ -126,6 +126,35 @@ docker compose -f infra/onlyoffice/compose.local.yaml down
 ```
 
 If you do not want to run Docker, clear `VITE_DOCUMENT_SERVICE_URL` in `.env.localdev` and rebuild. This leaves the optional ONLYOFFICE features disabled and uses the extension’s local resume editor. See [`infra/onlyoffice/README.md`](infra/onlyoffice/README.md) for hosted deployment instructions.
+
+### 5. Run the resume parser and builder services
+
+These two local services share `shared/resume-sections.schema.json`. The parser turns a PDF, DOCX, LaTeX, or text resume into section JSON. The builder fills the fixed LaTeX resume template from that JSON and returns a PDF. They do not write to the database.
+
+Start the parser from the repository root:
+
+```bash
+python -m pip install -r resume-parser/requirements.txt
+python resume-parser/app.py
+```
+
+The parser listens on `http://127.0.0.1:8091` by default and reads `backend/.env.local` when present. Send `X-ApplyAI-Model: openai:gpt-6-luna` to use GPT-6 Luna, or leave it blank to use local Ollama.
+
+Start the builder in another terminal:
+
+```bash
+cd resume-builder
+npm ci
+npm start
+```
+
+The builder listens on `http://127.0.0.1:8092` by default. It needs `pdflatex` or `tectonic` on `PATH`, or set `LATEX_BIN` to the compiler path in `resume-builder/.env`.
+
+Check both services with `backend/resume.tex`:
+
+```bash
+backend/.venv/Scripts/python.exe scripts/check_resume_pipeline.py --input backend/resume.tex --model openai:gpt-6-luna
+```
 
 ## JobRight job flow
 
