@@ -2,8 +2,11 @@ import json
 import re
 from pathlib import Path
 
+from openai import APIError as OpenAIError
+from openai import APITimeoutError, OpenAI, RateLimitError
+
 from .errors import ParserError
-from .schema import ResumeValidationError, normalize_resume_document
+from .schema import SCHEMA, ResumeValidationError, normalize_resume_document
 
 RULES = Path(__file__).with_name("parse_rules.txt").read_text(encoding="utf-8").strip()
 MAX_OUTPUT_TOKENS = 8_192
@@ -54,3 +57,40 @@ def parse_model_json(raw: str) -> dict:
         raise ParserError(
             422, f"The parsed resume does not match the shared schema. {error}"
         ) from None
+
+
+def openai_parse(
+    settings, model: str, text: str, source_format: str
+) -> dict:
+    try:
+        with OpenAI(
+            api_key=settings.openai_api_key,
+            timeout=settings.timeout,
+            max_retries=0,
+        ) as client:
+            response = client.responses.create(
+                model=model,
+                instructions=RULES,
+                input=model_input(text, source_format),
+                max_output_tokens=MAX_OUTPUT_TOKENS,
+                store=False,
+                text={
+                    "format": {
+                        "type": "json_schema",
+                        "name": "resume_sections",
+                        "strict": True,
+                        "schema": SCHEMA,
+                    }
+                },
+            )
+    except APITimeoutError:
+        raise ParserError(504, "OpenAI timed out while parsing the resume.") from None
+    except RateLimitError:
+        raise ParserError(
+            429, "OpenAI rate or credit limits prevented parsing."
+        ) from None
+    except OpenAIError:
+        raise ParserError(502, "OpenAI could not parse the resume.") from None
+    if response.status != "completed":
+        raise ParserError(422, "OpenAI did not return a complete resume.")
+    return parse_model_json(response.output_text)
