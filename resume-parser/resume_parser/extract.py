@@ -9,6 +9,7 @@ from pypdf.errors import PyPdfError
 
 from .errors import ParserError
 
+MAX_FILE_BYTES = 10 * 1024 * 1024
 MAX_PDF_PAGES = 60
 MAX_DOCX_UNPACKED_BYTES = 40 * 1024 * 1024
 MAX_SOURCE_CHARS = 100_000
@@ -67,3 +68,23 @@ def extract_plain(data: bytes) -> str:
     if not text:
         raise ParserError(422, "The resume is empty.")
     return text
+
+
+def extract_source(filename: str, data: bytes) -> tuple[str, str]:
+    if len(data) > MAX_FILE_BYTES:
+        raise ParserError(413, "Choose a resume file up to 10 MiB.")
+    name = (filename or "").strip().lower()
+    suffix = name.rsplit(".", 1)[1] if "." in name else ""
+    if suffix == "pdf":
+        text, source_format = extract_pdf(data), "text"
+    elif suffix == "docx":
+        text, source_format = extract_docx(data), "text"
+    elif suffix in {"tex", "latex"}:
+        text, source_format = extract_plain(data), "tex"
+    elif suffix in {"txt", "md"}:
+        text, source_format = extract_plain(data), "text"
+    else:
+        raise ParserError(400, "Choose a PDF, DOCX, TEX, or TXT resume.")
+    if len(text) > MAX_SOURCE_CHARS:
+        raise ParserError(413, "The resume text is too long. Use a smaller document.")
+    return text, source_format
