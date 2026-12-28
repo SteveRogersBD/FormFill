@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "start": "node --env-file-if-exists=.env server.mjs",
-    "test": "node --test",
+    "test": "node --test test/*.test.mjs",
     "check": "node --check server.mjs && node --check app.mjs && node --check schema.mjs && node --check latex.mjs && node --check render.mjs && node --check compile.mjs"
   },
   "engines": {
