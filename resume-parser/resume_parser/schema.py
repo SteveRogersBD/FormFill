@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from urllib.parse import urlparse
 
 from jsonschema import Draft202012Validator
 
@@ -22,3 +23,69 @@ def validate_shape(payload) -> None:
     first = errors[0]
     where = ".".join(str(part) for part in first.path) or "document"
     raise ResumeValidationError(f"{where}: {first.message}")
+
+
+def _clean_links(links: list[dict], where: str) -> list[dict]:
+    cleaned = []
+    for link in links:
+        label = link["label"].strip()
+        url = link["url"].strip()
+        parsed = urlparse(url)
+        if (
+            not label
+            or any(char.isspace() for char in url)
+            or parsed.scheme not in {"http", "https"}
+            or not parsed.netloc
+        ):
+            raise ResumeValidationError(
+                f"{where}: links need a label and an http or https URL."
+            )
+        cleaned.append({"label": label, "url": url})
+    return cleaned
+
+
+def _check_entry(row: dict, where: str) -> None:
+    section = row["section"]
+    required = {
+        "education": ("title", "subtitle"),
+        "skills": ("title", "text"),
+        "experience": ("title", "subtitle"),
+        "projects": ("title",),
+        "achievements": ("title",),
+    }[section]
+    missing = [field for field in required if not row[field]]
+    if missing:
+        raise ResumeValidationError(
+            f"{where}: {section} needs {', '.join(missing)}."
+        )
+
+
+def normalize_resume_document(payload) -> dict:
+    validate_shape(payload)
+    rows = []
+    for index, raw in enumerate(payload["sections"]):
+        where = f"sections.{index}"
+        row = {
+            key: raw[key].strip()
+            for key in (
+                "section",
+                "title",
+                "subtitle",
+                "location",
+                "start_date",
+                "end_date",
+                "text",
+            )
+        }
+        row["bullets"] = [bullet.strip() for bullet in raw["bullets"]]
+        if any(not bullet for bullet in row["bullets"]):
+            raise ResumeValidationError(f"{where}: bullets cannot be empty.")
+        row["links"] = _clean_links(raw["links"], where)
+        if row["section"] == "skills":
+            row["title"] = row["title"].rstrip(":").strip()
+        _check_entry(row, where)
+        rows.append(row)
+    if not rows:
+        raise ResumeValidationError("sections: the resume has no section rows.")
+    rows.sort(key=lambda row: SECTION_ORDER.index(row["section"]))
+    return {"sections": rows}
