@@ -16,6 +16,22 @@ export function createApp({ compile = compilePdf } = {}) {
     res.json({ ok: true, service: 'resume-builder' });
   });
 
+  app.post('/build', async (req, res, next) => {
+    try {
+      const resume = normalizeResumeDocument(req.body);
+      const source = renderLatex(resume);
+      const pdf = await compile(source);
+      res.set({
+        'Content-Type': 'application/pdf',
+        'Content-Length': String(pdf.length),
+        'Cache-Control': 'no-store',
+      });
+      res.send(pdf);
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.use((_req, res) => {
     res.status(404).json({ error: 'Not found.' });
   });
