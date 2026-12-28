@@ -8,6 +8,7 @@ from openai import APITimeoutError, OpenAI, RateLimitError
 
 from .errors import ParserError
 from .schema import SCHEMA, ResumeValidationError, normalize_resume_document
+from .settings import Settings
 
 RULES = Path(__file__).with_name("parse_rules.txt").read_text(encoding="utf-8").strip()
 MAX_OUTPUT_TOKENS = 8_192
@@ -143,3 +144,16 @@ def ollama_parse(
     if not complete:
         raise ParserError(422, "Ollama did not return a complete resume.")
     return parse_model_json(content)
+
+
+def parse_resume(
+    text: str,
+    source_format: str,
+    requested_model: str = "",
+    settings: Settings | None = None,
+) -> dict:
+    settings = settings or Settings.from_env()
+    provider, model = choose_model(settings, requested_model)
+    if provider == "openai":
+        return openai_parse(settings, model, text, source_format)
+    return ollama_parse(settings, model, text, source_format)
