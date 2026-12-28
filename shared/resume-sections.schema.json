@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ResumeSections",
+  "description": "Shared schema for the resume parser and the resume builder. Each item in sections maps to one resume_sections row. List order is position.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["sections"],
+  "properties": {
+    "sections": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "section",
+          "title",
+          "subtitle",
+          "location",
+          "start_date",
+          "end_date",
+          "text",
+          "bullets",
+          "links"
+        ],
+        "properties": {
+          "section": {
+            "type": "string",
+            "enum": ["education", "skills", "experience", "projects", "achievements"]
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "subtitle": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "location": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "start_date": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "end_date": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "bullets": {
+            "type": "array",
+            "maxItems": 40,
+            "items": {
+              "type": "string",
+              "maxLength": 2000
+            }
+          },
+          "links": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["label", "url"],
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "url": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
