@@ -2,6 +2,7 @@ import json
 import re
 from pathlib import Path
 
+import httpx
 from openai import APIError as OpenAIError
 from openai import APITimeoutError, OpenAI, RateLimitError
 
@@ -94,3 +95,51 @@ def openai_parse(
     if response.status != "completed":
         raise ParserError(422, "OpenAI did not return a complete resume.")
     return parse_model_json(response.output_text)
+
+
+def ollama_parse(
+    settings, model: str, text: str, source_format: str
+) -> dict:
+    payload = {
+        "model": model,
+        "messages": [
+            {"role": "system", "content": RULES},
+            {"role": "user", "content": model_input(text, source_format)},
+        ],
+        "stream": False,
+        "think": False,
+        "format": SCHEMA,
+        "options": {
+            "num_ctx": settings.ollama_num_ctx,
+            "num_predict": MAX_OUTPUT_TOKENS,
+        },
+    }
+    try:
+        response = httpx.post(
+            f"{settings.ollama_base_url}/api/chat",
+            json=payload,
+            timeout=settings.timeout,
+        )
+    except httpx.TimeoutException:
+        raise ParserError(504, "Ollama timed out while parsing the resume.") from None
+    except httpx.HTTPError:
+        raise ParserError(503, "Ollama is not reachable. Start it and try again.") from None
+    if response.status_code == 404:
+        raise ParserError(
+            503, f"The local model {model} is not installed. Run: ollama pull {model}"
+        )
+    if response.status_code != 200:
+        raise ParserError(
+            502, f"Ollama returned an error ({response.status_code})."
+        )
+    try:
+        data = response.json()
+        content = data["message"]["content"]
+        if not isinstance(content, str):
+            raise TypeError
+    except (ValueError, KeyError, TypeError):
+        raise ParserError(502, "Ollama did not return a valid resume.") from None
+    complete = bool(data.get("done", True)) and data.get("done_reason") != "length"
+    if not complete:
+        raise ParserError(422, "Ollama did not return a complete resume.")
+    return parse_model_json(content)
