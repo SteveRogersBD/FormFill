@@ -1,0 +1,40 @@
+import express from 'express';
+
+import { ResumeBuildError, compilePdf } from './compile.mjs';
+import { renderLatex } from './render.mjs';
+import {
+  ResumeValidationError,
+  normalizeResumeDocument,
+} from './schema.mjs';
+
+export function createApp({ compile = compilePdf } = {}) {
+  const app = express();
+  app.disable('x-powered-by');
+  app.use(express.json({ limit: '500kb' }));
+
+  app.get('/health', (_req, res) => {
+    res.json({ ok: true, service: 'resume-builder' });
+  });
+
+  app.use((_req, res) => {
+    res.status(404).json({ error: 'Not found.' });
+  });
+
+  app.use((error, _req, res, _next) => {
+    if (res.headersSent) return;
+    let status = error.status ?? 500;
+    let message = error.message;
+    if (error.type === 'entity.too.large') {
+      status = 413;
+      message = 'The resume request is too large.';
+    } else if (error.type === 'entity.parse.failed') {
+      status = 400;
+      message = 'Send a valid JSON resume.';
+    } else if (!(error instanceof ResumeValidationError) && !(error instanceof ResumeBuildError) && !error.status) {
+      message = 'The resume builder could not complete this request.';
+    }
+    res.status(status).json({ error: message });
+  });
+
+  return app;
+}
