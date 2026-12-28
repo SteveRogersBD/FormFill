@@ -30,4 +30,25 @@ export function renderEducation(rows) {
   return `\\section*{Education}\n${blocks.join('\n\n')}`;
 }
 
-export { escapeLatexUrl };
+export function renderSkills(rows) {
+  const lines = rows.map((row, index) => {
+    const line = `\\textbf{${escapeLatex(row.title)}:} ${escapeLatex(row.text)}`;
+    return index === rows.length - 1 ? line : `${line}\\\\`;
+  });
+  return `\\section*{Technical Skills}\n${lines.join('\n')}`;
+}
+
+export function renderExperience(rows) {
+  const blocks = rows.map((row) => {
+    const left = joinMid([escapeLatex(row.subtitle), escapeLatex(row.title)]);
+    const right = joinMid([
+      escapeLatex(row.location),
+      dateRange(escapeLatex(row.start_date), escapeLatex(row.end_date)),
+    ]);
+    const lines = [`\\entry{${left}}{${right}}`];
+    if (row.text) lines.push(escapeLatex(row.text));
+    lines.push(...renderBullets(row.bullets));
+    return lines.join('\n');
+  });
+  return `\\section*{Professional Experience}\n${blocks.join('\n\n')}`;
+}
