@@ -1,0 +1,87 @@
+\documentclass[10pt,letterpaper]{article}
+\usepackage[top=0.43in,bottom=0.43in,left=0.52in,right=0.52in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[hidelinks]{hyperref}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{microtype}
+\linespread{1.02}
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0pt}
+\setlist[itemize]{leftmargin=1.2em,topsep=1.5pt,itemsep=0.75pt,parsep=0pt,partopsep=0pt}
+\titleformat{\section}{\large\bfseries}{}{0em}{}[\vspace{2pt}\titlerule]
+\titlespacing*{\section}{0pt}{6pt}{3.5pt}
+\newcommand{\entry}[2]{\textbf{#1}\hfill #2\par}
+
+\begin{document}
+\begin{center}
+{\Large\textbf{Aniruddha Biswas Atanu}}\\[2pt]
+Kirksville, MO $\mid$ \href{mailto:cd43641@truman.edu}{cd43641@truman.edu} $\mid$ 510-749-8542 $\mid$
+\href{https://github.com/SteveRogersBD}{GitHub} $\mid$
+\href{https://www.linkedin.com/in/aniruddha-biswas-atanu-16b708228/}{LinkedIn} $\mid$
+\href{https://my-portfolio-five-pink-97.vercel.app/}{Portfolio}
+\end{center}
+\vspace{-8pt}
+
+\section*{Education}
+\entry{Truman State University}{Kirksville, MO $\mid$ May 2027}
+Bachelor of Science in Computer Science $\mid$ GPA: 4.00
+
+\section*{Technical Skills}
+\textbf{Languages \& Frontend:} Python, TypeScript, JavaScript, React, Next.js, Vite, HTML, CSS, Tailwind CSS, Three.js\\
+\textbf{Backend \& Data:} FastAPI, Django, Flask, Node.js, REST APIs, GraphQL, PostgreSQL, MySQL, MongoDB, Redis, SQLAlchemy, Supabase\\
+\textbf{AI Systems:} LangGraph, agentic workflows, LLM APIs, retrieval-augmented generation (RAG), Pinecone\\
+\textbf{Cloud \& Testing:} AWS, Google Cloud Run, Docker, Kubernetes, Git/GitHub, CI/CD, Jest, pytest, Cypress, Linux
+
+\section*{Professional Experience}
+\entry{Souna $\mid$ Co-Founder and Full-Stack Developer}{Remote $\mid$ Jun 2025--Present}
+\begin{itemize}
+\item Built and shipped a music streaming web platform using React, TypeScript, JavaScript, and Supabase, serving 2,000+ daily active users.
+\item Integrated user authentication, storage, and backend APIs to support end-to-end account and streaming workflows.
+\item Improved production reliability through API caching, unit and integration testing, and automated CI/CD deployments.
+\item Led 3 developers by breaking down product requirements, reviewing pull requests for code quality, debugging issues, and coordinating releases.
+\end{itemize}
+
+\entry{Remedy Scientific Inc. $\mid$ Software Developer}{California $\mid$ Jun 2026--Present}
+\begin{itemize}
+\item Developed TypeScript and JavaScript ingestion pipelines for 12+ government websites, automating regulatory document extraction and parsing.
+\item Built a Python RAG pipeline using Pinecone and LLMs for reporting on chemical datasets, reducing manual query time by 40\%.
+\item Architected AWS-based telemetry ingestion services for field equipment, supporting production data collection.
+\item Created 5+ reusable Python skills for Claude Code to retrieve indexed project data and supply relevant context to coding agents.
+\end{itemize}
+
+\entry{EduTrend $\mid$ Backend Engineer}{Remote $\mid$ Jan 2026--May 2026}
+\begin{itemize}
+\item Developed backend GraphQL APIs with TypeScript and Node.js for classroom analytics and behavior tracking.
+\item Designed secure queries, mutations, authentication flows, and data models for role-based access control.
+\item Implemented Redis caching to reduce repeated database reads for frequently accessed analytics data.
+\item Wrote Jest unit and integration tests covering APIs, authentication, and database operations before release.
+\end{itemize}
+
+\section*{Projects}
+\entry{Axon $\mid$ \href{https://github.com/SteveRogersBD/TruHack2026}{Code} $\mid$ \href{https://www.youtube.com/watch?v=bKub9OQKDFo}{Demo}}{Mar 2026--Present}
+\begin{itemize}
+\item Built an interactive React/Vite tutoring app with a 3D avatar, whiteboard, and code editor using React Three Fiber and Monaco Editor.
+\item Developed a Python/FastAPI backend with LangGraph to route tutoring requests and turn LLM responses into speech, whiteboard actions, and lesson steps.
+\item Implemented persistent agent sessions using PostgreSQL, SQLAlchemy, and Alembic and containerized the stack with Docker.
+\end{itemize}
+
+\entry{Ulka $\mid$ \href{https://github.com/SteveRogersBD/Space}{Code} $\mid$ \href{https://ulkaa.study/}{Demo}}{Aug 2025--Sep 2025}
+\begin{itemize}
+\item Developed a React and Three.js WebGL globe visualizing live meteor and near-Earth-object data from NASA, AMS, and GMN APIs.
+\item Built map-layer controls, geocoding search, and responsive camera interactions for exploring live events.
+\item Integrated Auth0, API caching, and automated tests with Jest and Cypress and deployed with Docker and Kubernetes.
+\end{itemize}
+
+\entry{AnatoLens $\mid$ \href{https://github.com/dhanyaboyapally/AnatoLens.git}{Code} $\mid$ \href{https://youtu.be/Z0MFqLk9l1c}{Demo}}{Sep 2026--Oct 2026}
+\begin{itemize}
+\item Built an interactive anatomy learning website using Next.js, React, TypeScript, and Three.js with selectable 3D structures.
+\item Integrated Supabase to persist user progress, notes, quizzes, and learning activity in a personalized dashboard.
+\item Connected OpenAI and ElevenLabs APIs so learners could select a 3D structure, ask follow-up questions, and hear the tutor's explanation.
+\end{itemize}
+
+\section*{Achievements}
+Third Prize, TigerHacks 2025 $\mid$ Champion, Build for Everyone with Gemini $\mid$ Champion, TruHacks 2024
+\end{document}
