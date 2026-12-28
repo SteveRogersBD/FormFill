@@ -15,11 +15,12 @@ in `applyai_api/controllers` and call the Supabase data access code in
    The legacy `anon` API key also works in the publishable key field.
    For AI workflows, also set `SUPABASE_SECRET_KEY`. Local drafts use Ollama (`qwen3.5:4b` by default); set `OPENAI_API_KEY` to offer OpenAI, and `OPENROUTER_API_KEY` to offer GLM 5.3 (`z-ai/glm-5.3:free` by default) on OpenRouter.
    Keep both keys on the backend. Existing installations should apply
-   migrations `004` through `013` in order after the original migrations.
+   migrations `004` through `014` in order after the original migrations.
    Migration `012` adds the private editor drafts for the Docker document
    service. Apply it before you start that service.
    Migration `013` adds submitted question and answer snapshots and the names
    of the resume and cover letter versions used.
+   Migration `014` adds normalized resumes and ordered resume section rows.
    `ALLOWED_ORIGINS` is optional. Set it to a comma-separated list of exact
    client origins when connecting a browser client.
 4. Run from the repository root in PowerShell:
