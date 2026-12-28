@@ -31,17 +31,39 @@ def _clean_links(links: list[dict], where: str) -> list[dict]:
         label = link["label"].strip()
         url = link["url"].strip()
         parsed = urlparse(url)
-        if (
-            not label
-            or any(char.isspace() for char in url)
-            or parsed.scheme not in {"http", "https"}
-            or not parsed.netloc
-        ):
+        valid_url = (
+            not any(char.isspace() for char in url)
+            and parsed.scheme in {"http", "https"}
+            and bool(parsed.hostname)
+        )
+        if valid_url:
+            try:
+                parsed.port
+            except ValueError:
+                valid_url = False
+        if not label or not valid_url:
             raise ResumeValidationError(
                 f"{where}: links need a label and an http or https URL."
             )
         cleaned.append({"label": label, "url": url})
     return cleaned
+
+
+ALLOWED_FIELDS = {
+    "education": ("title", "subtitle", "location", "start_date", "end_date", "text"),
+    "skills": ("title", "text"),
+    "experience": (
+        "title",
+        "subtitle",
+        "location",
+        "start_date",
+        "end_date",
+        "text",
+        "bullets",
+    ),
+    "projects": ("title", "start_date", "end_date", "bullets", "links"),
+    "achievements": ("title",),
+}
 
 
 def _check_entry(row: dict, where: str) -> None:
@@ -57,6 +79,16 @@ def _check_entry(row: dict, where: str) -> None:
     if missing:
         raise ResumeValidationError(
             f"{where}: {section} needs {', '.join(missing)}."
+        )
+    allowed = set(ALLOWED_FIELDS[section])
+    unused = [
+        field
+        for field, value in row.items()
+        if field != "section" and field not in allowed and value
+    ]
+    if unused:
+        raise ResumeValidationError(
+            f"{where}: {section} does not use {', '.join(unused)}."
         )
 
 

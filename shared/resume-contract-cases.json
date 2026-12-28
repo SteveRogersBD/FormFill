@@ -1,0 +1,406 @@
+{
+  "valid": [
+    {
+      "name": "all sections with their allowed fields",
+      "document": {
+        "sections": [
+          {
+            "section": "education",
+            "title": "B.S. Computer Science",
+            "subtitle": "Truman State University",
+            "location": "Kirksville, MO",
+            "start_date": "",
+            "end_date": "May 2027",
+            "text": "GPA: 4.00",
+            "bullets": [],
+            "links": []
+          },
+          {
+            "section": "skills",
+            "title": "  Languages:  ",
+            "subtitle": "",
+            "location": "",
+            "start_date": "",
+            "end_date": "",
+            "text": "  Python, SQL  ",
+            "bullets": [],
+            "links": []
+          },
+          {
+            "section": "experience",
+            "title": "Software Engineer",
+            "subtitle": "Souna",
+            "location": "Remote",
+            "start_date": "Jun 2025",
+            "end_date": "Present",
+            "text": "",
+            "bullets": ["Built APIs."],
+            "links": []
+          },
+          {
+            "section": "projects",
+            "title": "Axon",
+            "subtitle": "",
+            "location": "",
+            "start_date": "Mar 2026",
+            "end_date": "Present",
+            "text": "",
+            "bullets": ["Built a runner."],
+            "links": [
+              {
+                "label": "Code",
+                "url": "https://github.com/example/repo_name"
+              }
+            ]
+          },
+          {
+            "section": "achievements",
+            "title": "Third Prize, TigerHacks 2025",
+            "subtitle": "",
+            "location": "",
+            "start_date": "",
+            "end_date": "",
+            "text": "",
+            "bullets": [],
+            "links": []
+          }
+        ]
+      }
+    },
+    {
+      "name": "project link with a port and encoded URL",
+      "document": {
+        "sections": [
+          {
+            "section": "projects",
+            "title": "Axon",
+            "subtitle": "",
+            "location": "",
+            "start_date": "",
+            "end_date": "",
+            "text": "",
+            "bullets": [],
+            "links": [
+              {
+                "label": " Code ",
+                "url": " https://example.com:8443/a_b?x=1&y=2%20#top "
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "empty sections",
+      "document": { "sections": [] }
+    },
+    {
+      "name": "unknown section",
+      "document": {
+        "sections": [
+          {
+            "section": "summary",
+            "title": "Engineer",
+            "subtitle": "",
+            "location": "",
+            "start_date": "",
+            "end_date": "",
+            "text": "",
+            "bullets": [],
+            "links": []
+          }
+        ]
+      }
+    },
+    {
+      "name": "missing required schema field",
+      "document": {
+        "sections": [
+          {
+            "section": "education",
+            "subtitle": "Truman State University",
+            "location": "",
+            "start_date": "",
+            "end_date": "",
+            "text": "",
+            "bullets": [],
+            "links": []
+          }
+        ]
+      }
+    },
+    {
+      "name": "extra top-level field",
+      "document": {
+        "sections": [
+          {
+            "section": "achievements",
+            "title": "Third Prize",
+            "subtitle": "",
+            "location": "",
+            "start_date": "",
+            "end_date": "",
+            "text": "",
+            "bullets": [],
+            "links": []
+          }
+        ],
+        "extra": true
+      }
+    },
+    {
+      "name": "URL port above the valid range",
+      "document": {
+        "sections": [
+          {
+            "section": "projects",
+            "title": "Axon",
+            "subtitle": "",
+            "location": "",
+            "start_date": "",
+            "end_date": "",
+            "text": "",
+            "bullets": [],
+            "links": [
+              { "label": "Code", "url": "https://example.com:99999" }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "URL port is not a number",
+      "document": {
+        "sections": [
+          {
+            "section": "projects",
+            "title": "Axon",
+            "subtitle": "",
+            "location": "",
+            "start_date": "",
+            "end_date": "",
+            "text": "",
+            "bullets": [],
+            "links": [
+              { "label": "Code", "url": "https://example.com:abc" }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "URL with whitespace",
+      "document": {
+        "sections": [
+          {
+            "section": "projects",
+            "title": "Axon",
+            "subtitle": "",
+            "location": "",
+            "start_date": "",
+            "end_date": "",
+            "text": "",
+            "bullets": [],
+            "links": [
+              { "label": "Code", "url": "https://example.com/a b" }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "non-http URL",
+      "document": {
+        "sections": [
+          {
+            "section": "projects",
+            "title": "Axon",
+            "subtitle": "",
+            "location": "",
+            "start_date": "",
+            "end_date": "",
+            "text": "",
+            "bullets": [],
+            "links": [
+              { "label": "Code", "url": "ftp://example.com/a" }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "URL without a host",
+      "document": {
+        "sections": [
+          {
+            "section": "projects",
+            "title": "Axon",
+            "subtitle": "",
+            "location": "",
+            "start_date": "",
+            "end_date": "",
+            "text": "",
+            "bullets": [],
+            "links": [
+              { "label": "Code", "url": "https://" }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "link without a label",
+      "document": {
+        "sections": [
+          {
+            "section": "projects",
+            "title": "Axon",
+            "subtitle": "",
+            "location": "",
+            "start_date": "",
+            "end_date": "",
+            "text": "",
+            "bullets": [],
+            "links": [
+              { "label": "  ", "url": "https://example.com" }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "empty bullet after trim",
+      "document": {
+        "sections": [
+          {
+            "section": "experience",
+            "title": "Engineer",
+            "subtitle": "Souna",
+            "location": "",
+            "start_date": "",
+            "end_date": "",
+            "text": "",
+            "bullets": ["Built APIs.", "  "],
+            "links": []
+          }
+        ]
+      }
+    },
+    {
+      "name": "education without a school",
+      "document": {
+        "sections": [
+          {
+            "section": "education",
+            "title": "B.S. Computer Science",
+            "subtitle": "  ",
+            "location": "",
+            "start_date": "",
+            "end_date": "",
+            "text": "",
+            "bullets": [],
+            "links": []
+          }
+        ]
+      }
+    },
+    {
+      "name": "education with bullets",
+      "document": {
+        "sections": [
+          {
+            "section": "education",
+            "title": "B.S. Computer Science",
+            "subtitle": "Truman State University",
+            "location": "",
+            "start_date": "",
+            "end_date": "",
+            "text": "",
+            "bullets": ["Honors"],
+            "links": []
+          }
+        ]
+      }
+    },
+    {
+      "name": "skills with fields the template does not use",
+      "document": {
+        "sections": [
+          {
+            "section": "skills",
+            "title": "Languages",
+            "subtitle": "Extra",
+            "location": "Remote",
+            "start_date": "2024",
+            "end_date": "2025",
+            "text": "Python",
+            "bullets": ["Extra"],
+            "links": [
+              { "label": "Site", "url": "https://example.com" }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "experience with links",
+      "document": {
+        "sections": [
+          {
+            "section": "experience",
+            "title": "Engineer",
+            "subtitle": "Souna",
+            "location": "",
+            "start_date": "",
+            "end_date": "",
+            "text": "",
+            "bullets": [],
+            "links": [
+              { "label": "Site", "url": "https://example.com" }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "project with subtitle, location, and text",
+      "document": {
+        "sections": [
+          {
+            "section": "projects",
+            "title": "Axon",
+            "subtitle": "Role",
+            "location": "Remote",
+            "start_date": "",
+            "end_date": "",
+            "text": "Extra",
+            "bullets": [],
+            "links": []
+          }
+        ]
+      }
+    },
+    {
+      "name": "achievement with fields the template does not use",
+      "document": {
+        "sections": [
+          {
+            "section": "achievements",
+            "title": "Third Prize",
+            "subtitle": "TigerHacks",
+            "location": "Columbia, MO",
+            "start_date": "2025",
+            "end_date": "2025",
+            "text": "Details",
+            "bullets": ["Extra"],
+            "links": [
+              { "label": "Site", "url": "https://example.com" }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

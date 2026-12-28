@@ -1,3 +1,4 @@
+import json
 import sys
 import unittest
 from io import BytesIO
@@ -5,6 +6,9 @@ from pathlib import Path
 
 SERVICE = Path(__file__).resolve().parents[1]
 REPO = SERVICE.parent
+CONTRACT_CASES = json.loads(
+    (REPO / "shared" / "resume-contract-cases.json").read_text(encoding="utf-8")
+)
 if str(SERVICE) not in sys.path:
     sys.path.insert(0, str(SERVICE))
 
@@ -122,6 +126,19 @@ class ResumeSchemaTests(unittest.TestCase):
             result["sections"][0]["links"][0],
             {"label": "Code", "url": "https://github.com/example/axon"},
         )
+
+
+class SharedContractTests(unittest.TestCase):
+    def test_accepts_every_shared_valid_case(self):
+        for case in CONTRACT_CASES["valid"]:
+            with self.subTest(case=case["name"]):
+                normalize_resume_document(case["document"])
+
+    def test_rejects_every_shared_invalid_case(self):
+        for case in CONTRACT_CASES["invalid"]:
+            with self.subTest(case=case["name"]):
+                with self.assertRaises(ResumeValidationError):
+                    normalize_resume_document(case["document"])
 
 
 class ExtractTests(unittest.TestCase):

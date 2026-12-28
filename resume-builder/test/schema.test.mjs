@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import {
@@ -7,6 +8,10 @@ import {
   normalizeResumeDocument,
 } from '../schema.mjs';
 import { SAMPLE } from './sample.mjs';
+
+const CONTRACT_CASES = JSON.parse(
+  readFileSync(new URL('../../shared/resume-contract-cases.json', import.meta.url), 'utf8'),
+);
 
 test('section order matches the shared schema', () => {
   assert.deepEqual(SECTION_ORDER, [
@@ -102,4 +107,16 @@ test('rejects missing section content required by the template', () => {
     () => normalizeResumeDocument(missingSkillsText),
     /skills needs text/,
   );
+});
+
+test('accepts every shared contract valid case', () => {
+  for (const { name, document } of CONTRACT_CASES.valid) {
+    assert.doesNotThrow(() => normalizeResumeDocument(document), name);
+  }
+});
+
+test('rejects every shared contract invalid case', () => {
+  for (const { name, document } of CONTRACT_CASES.invalid) {
+    assert.throws(() => normalizeResumeDocument(document), ResumeValidationError, name);
+  }
 });

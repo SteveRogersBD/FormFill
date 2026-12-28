@@ -24,7 +24,6 @@ export function renderEducation(rows) {
     const lines = [`\\entry{${escapeLatex(row.subtitle)}}{${right}}`];
     const degree = joinMid([escapeLatex(row.title), escapeLatex(row.text)]);
     if (degree) lines.push(degree);
-    lines.push(...renderBullets(row.bullets));
     return lines.join('\n');
   });
   return `\\section*{Education}\n${blocks.join('\n\n')}`;
@@ -62,12 +61,11 @@ export function renderLinks(links) {
 export function renderProjects(rows) {
   const blocks = rows.map((row) => {
     const left = joinMid([escapeLatex(row.title), ...renderLinks(row.links)]);
-    const right = joinMid([
-      escapeLatex(row.location),
-      dateRange(escapeLatex(row.start_date), escapeLatex(row.end_date)),
-    ]);
+    const right = dateRange(
+      escapeLatex(row.start_date),
+      escapeLatex(row.end_date),
+    );
     const lines = [`\\entry{${left}}{${right}}`];
-    if (row.text) lines.push(escapeLatex(row.text));
     lines.push(...renderBullets(row.bullets));
     return lines.join('\n');
   });

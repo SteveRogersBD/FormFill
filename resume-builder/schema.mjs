@@ -17,6 +17,23 @@ const TEXT_FIELDS = [
   'end_date',
   'text',
 ];
+const ALLOWED_FIELDS = {
+  education: ['title', 'subtitle', 'location', 'start_date', 'end_date', 'text'],
+  skills: ['title', 'text'],
+  experience: ['title', 'subtitle', 'location', 'start_date', 'end_date', 'text', 'bullets'],
+  projects: ['title', 'start_date', 'end_date', 'bullets', 'links'],
+  achievements: ['title'],
+};
+const SECTION_FIELDS = [
+  'title',
+  'subtitle',
+  'location',
+  'start_date',
+  'end_date',
+  'text',
+  'bullets',
+  'links',
+];
 
 export class ResumeValidationError extends Error {
   constructor(message) {
@@ -73,6 +90,17 @@ function checkEntry(row, where) {
   if (missing.length) {
     throw new ResumeValidationError(
       `${where}: ${row.section} needs ${missing.join(', ')}.`,
+    );
+  }
+  const allowed = new Set(ALLOWED_FIELDS[row.section]);
+  const unused = SECTION_FIELDS.filter(
+    (field) =>
+      !allowed.has(field) &&
+      (Array.isArray(row[field]) ? row[field].length > 0 : Boolean(row[field])),
+  );
+  if (unused.length) {
+    throw new ResumeValidationError(
+      `${where}: ${row.section} does not use ${unused.join(', ')}.`,
     );
   }
 }
