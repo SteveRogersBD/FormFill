@@ -60,6 +60,12 @@ def create_app() -> Flask:
     def health():
         return jsonify({"ok": True, "service": "resume-parser"})
 
+    @app.post("/parse")
+    def parse():
+        text, source_format = read_source()
+        model = request.headers.get("X-ApplyAI-Model", "").strip()
+        return jsonify(parse_resume(text, source_format, model))
+
     return app
 
 
