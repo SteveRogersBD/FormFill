@@ -19,13 +19,23 @@ def _timeout() -> float:
     return float(current_app.config.get("RESUME_SERVICE_TIMEOUT", 180))
 
 
-def _post(url: str, *, json: dict, headers: dict | None = None) -> httpx.Response:
+def _post(
+    url: str,
+    *,
+    json: dict,
+    headers: dict | None = None,
+    service: str,
+) -> httpx.Response:
     try:
         return httpx.post(url, json=json, headers=headers, timeout=_timeout())
     except httpx.TimeoutException:
-        raise APIError(504, "The resume service timed out. Try again.") from None
+        raise APIError(504, f"The {service} timed out. Try again.") from None
     except httpx.HTTPError:
-        raise APIError(503, "The resume service is not reachable.") from None
+        raise APIError(
+            503,
+            f"The {service} is not reachable. "
+            f"Start the {service} service, then try again.",
+        ) from None
 
 
 def _error(response: httpx.Response, service: str) -> APIError:
@@ -55,7 +65,9 @@ def parse_resume_source(text: str, source_format: str | None) -> dict:
     payload = {"text": text}
     if source_format:
         payload["format"] = source_format
-    response = _post(f"{url}/parse", json=payload, headers=headers)
+    response = _post(
+        f"{url}/parse", json=payload, headers=headers, service="resume parser"
+    )
     if response.status_code != 200:
         raise _error(response, "resume parser")
     try:
@@ -71,7 +83,11 @@ def _builder_payload(document: dict) -> dict:
 
 def render_resume(document: dict) -> str:
     url = _service_url("RESUME_BUILDER_URL", "resume builder")
-    response = _post(f"{url}/render", json=_builder_payload(document))
+    response = _post(
+        f"{url}/render",
+        json=_builder_payload(document),
+        service="resume builder",
+    )
     if response.status_code != 200:
         raise _error(response, "resume builder")
     try:
@@ -89,7 +105,11 @@ def render_resume(document: dict) -> str:
 
 def build_resume_pdf(document: dict) -> bytes:
     url = _service_url("RESUME_BUILDER_URL", "resume builder")
-    response = _post(f"{url}/build", json=_builder_payload(document))
+    response = _post(
+        f"{url}/build",
+        json=_builder_payload(document),
+        service="resume builder",
+    )
     if response.status_code != 200:
         raise _error(response, "resume builder")
     if not response.headers.get("content-type", "").startswith("application/pdf"):

@@ -12,6 +12,7 @@ REPO = BACKEND.parent
 if str(BACKEND) not in sys.path:
     sys.path.insert(0, str(BACKEND))
 
+import httpx
 from flask import Flask, g
 
 from applyai_api.controllers import resume as resume_controller
@@ -333,6 +334,44 @@ class ResumeServiceTests(unittest.TestCase):
         self.assertEqual(result, pdf)
         self.assertEqual(build_post.call_args.args[0], "http://builder.test/build")
         self.assertEqual(build_post.call_args.kwargs["json"], VALID)
+
+    def test_unreachable_and_timed_out_services_name_the_service(self):
+        cases = (
+            (
+                httpx.ConnectError("refused"),
+                lambda: resume_services.parse_resume_source("text", "text"),
+                503,
+                "The resume parser is not reachable. "
+                "Start the resume parser service, then try again.",
+            ),
+            (
+                httpx.ReadTimeout("slow"),
+                lambda: resume_services.parse_resume_source("text", "text"),
+                504,
+                "The resume parser timed out. Try again.",
+            ),
+            (
+                httpx.ConnectError("refused"),
+                lambda: resume_services.render_resume(VALID),
+                503,
+                "The resume builder is not reachable. "
+                "Start the resume builder service, then try again.",
+            ),
+            (
+                httpx.ReadTimeout("slow"),
+                lambda: resume_services.build_resume_pdf(VALID),
+                504,
+                "The resume builder timed out. Try again.",
+            ),
+        )
+        for error, operation, code, description in cases:
+            with self.subTest(description=description), patch.object(
+                resume_services.httpx, "post", side_effect=error
+            ):
+                with self.assertRaises(APIError) as caught:
+                    operation()
+                self.assertEqual(caught.exception.code, code)
+                self.assertEqual(caught.exception.description, description)
 
     def test_builder_errors_and_invalid_pdf_are_rejected(self):
         with self.app.app_context(), patch.object(

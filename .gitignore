@@ -1,5 +1,6 @@
 node_modules/
 dist/
+resume-builder/.cache/
 .env
 .env.*
 !.env.example

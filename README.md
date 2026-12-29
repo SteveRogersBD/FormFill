@@ -153,6 +153,8 @@ npm start
 
 The builder listens on `http://127.0.0.1:8092` by default. It needs `pdflatex` or `tectonic` on `PATH`, or set `LATEX_BIN` to the compiler path in `resume-builder/.env`.
 
+Both services must be running before you use **Tailor resume**. Check them at `http://127.0.0.1:8091/health` and `http://127.0.0.1:8092/health`. The builder health check returns an error when no LaTeX compiler is available.
+
 Check both services with `backend/resume.tex`:
 
 ```bash
