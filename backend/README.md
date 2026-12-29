@@ -15,12 +15,16 @@ in `applyai_api/controllers` and call the Supabase data access code in
    The legacy `anon` API key also works in the publishable key field.
    For AI workflows, also set `SUPABASE_SECRET_KEY`. Local drafts use Ollama (`qwen3.5:4b` by default); set `OPENAI_API_KEY` to offer OpenAI, and `OPENROUTER_API_KEY` to offer GLM 5.3 (`z-ai/glm-5.3:free` by default) on OpenRouter.
    Keep both keys on the backend. Existing installations should apply
-   migrations `004` through `014` in order after the original migrations.
+   migrations `004` through `015` in order after the original migrations.
    Migration `012` adds the private editor drafts for the Docker document
    service. Apply it before you start that service.
    Migration `013` adds submitted question and answer snapshots and the names
    of the resume and cover letter versions used.
    Migration `014` adds normalized resumes and ordered resume section rows.
+   Migration `015` links each normalized resume to its document library version.
+   Set `RESUME_PARSER_URL` and `RESUME_BUILDER_URL` (defaults
+   `http://127.0.0.1:8091` and `http://127.0.0.1:8092`) for the full resume
+   build flow. `RESUME_SERVICE_TIMEOUT` defaults to 180 seconds.
    `ALLOWED_ORIGINS` is optional. Set it to a comma-separated list of exact
    client origins when connecting a browser client.
 4. Run from the repository root in PowerShell:
@@ -84,6 +88,8 @@ session's most recent result. For a new generation, use a new request ID.
 | --- | --- | --- |
 | POST | `/api/resumes/extract` | Extract verified candidates from an owned `file_id` or pasted `text`. |
 | POST | `/api/resumes/tailor` | Lightly edit an existing resume for a `job` and optional `instruction`. Send `format: "latex"` with `resume_tex`, or `format: "docx"` with `paragraphs` or a DOCX `file_id`. |
+| POST | `/api/resumes/build` | Build a full tailored resume for a `job`. Send `name`, optional `instruction`, and one source: stored `resume_id`, `document_version_id`, resume `text` with optional `format`, or an owned PDF or DOCX `file_id`. Returns the tailored shared-schema `resume`, fixed-template `latex`, `pdf_base64`, and `base_resume_id`. |
+| POST | `/api/resumes` | Save a confirmed shared-schema `document` for a `name`, with optional `parent_id`, `document_version_id`, and owned `pdf_file_id`. |
 | POST | `/api/cover-letters/draft` | Create or revise a cover letter for a `job`. |
 | POST | `/api/applications/extract` | Interpret job text and labels for captured form controls. |
 | POST | `/api/applications/chat` | Start a chat about a job before scanning the application. |
@@ -115,6 +121,30 @@ scratch. The editor applies the patch only to a matching revision and renders
 PDF or DOCX in the separate document integration. Keep the original snapshot
 until applying the latest proposal. A follow-up patch is cumulative against
 that snapshot.
+
+### Full resume build
+
+`POST /api/resumes/build` uses the stored normalized resume JSON. If the open
+resume has no stored JSON yet, the API calls the parser service once and saves
+the parsed base resume in `resumes` and `resume_sections`, linked to the
+`document_version_id`. A saved `resume_id` or a linked version is reused on
+later builds without parsing again.
+
+The API sends the full job object and the full resume JSON to the selected AI
+model with `resume_full.txt`. The model must return a complete resume in the
+shared parser/builder schema. The API checks it with the same shared rules and
+retries once only if the output is invalid. It then asks the builder service
+for the fixed-template LaTeX and compiled PDF. The response contains the
+tailored JSON, LaTeX source, and base64 PDF. It does not save a new resume.
+When a request sends both `document_version_id` and `text`, and the saved
+LaTeX source differs from `text`, the API returns `409` instead of using stale
+stored JSON.
+
+The editor calls `POST /api/resumes` only after the user chooses Save new
+version or Use for this application. That route validates the sections with
+the shared schema and writes the new normalized resume row, its ordered
+section rows, and the optional PDF hash. It does not write to the parser or
+builder services.
 
 Each application question needs an `id`, `label`, and `kind`. Supported kinds
 are `text`, `email`, `phone`, `number`, `date`, `choice`, `multi_choice`,

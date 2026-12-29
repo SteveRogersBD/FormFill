@@ -56,6 +56,25 @@ class TailorResume(DraftDocument):
     resume_tex: str = Field(default="", max_length=100_000)
 
 
+class BuildResume(Contract):
+    job: Job
+    instruction: Instruction = ""
+    name: ShortText = Field(default="My resume", min_length=1, max_length=120)
+    resume_id: UUID | None = None
+    document_version_id: UUID | None = None
+    text: str = Field(default="", max_length=100_000)
+    format: Literal["tex", "text"] | None = None
+    file_id: str | None = Field(default=None, min_length=1, max_length=220)
+
+
+class SaveResumeDocument(Contract):
+    name: ShortText = Field(min_length=1, max_length=120)
+    document: dict
+    parent_id: UUID | None = None
+    document_version_id: UUID | None = None
+    pdf_file_id: str | None = Field(default=None, min_length=1, max_length=220)
+
+
 class EditTurn(Contract):
     request_id: UUID = Field(default_factory=uuid4)
     expected_revision: int = Field(ge=0)
