@@ -53,3 +53,35 @@ it('ignores superseded compiles and retains the last PDF when the current source
     vi.unstubAllGlobals();
   }
 });
+
+it('uses a provided builder PDF for the same source without compiling again', async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const builtPdf = Uint8Array.from(new TextEncoder().encode('%PDF-built'));
+  let preview!: ReturnType<typeof useLatexPreview>;
+  const request = vi.mocked(officeRequest);
+  request.mockClear();
+  request.mockResolvedValue(Uint8Array.from(new TextEncoder().encode('%PDF-compiled')));
+  function Fixture({ source, provided }: { source: string; provided?: { source: string; bytes: Uint8Array } }) {
+    preview = useLatexPreview(source, true, provided);
+    return null;
+  }
+  try {
+    await act(async () => root.render(<Fixture source={'built\n'} provided={{ source: 'built\n', bytes: builtPdf }} />));
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(preview.current).toBe(builtPdf);
+    expect(preview.bytes).toBe(builtPdf);
+    expect(preview.error).toBe('');
+    expect(request).not.toHaveBeenCalled();
+
+    await act(async () => root.render(<Fixture source="edited" provided={{ source: 'built\n', bytes: builtPdf }} />));
+    await act(async () => vi.advanceTimersByTimeAsync(850));
+    expect(request).toHaveBeenCalledOnce();
+  } finally {
+    await act(async () => root.unmount());
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});

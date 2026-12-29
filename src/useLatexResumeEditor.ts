@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { loadProfile } from './data';
+import { loadProfile, resumeFileId } from './data';
 import { emptyProfile } from './profile';
 import { loadResumeLibrary, saveResumeVersion, setDefaultResume, type ResumeLibrary } from './resumeVersions';
 import { useApplicationDocument, loadResumeContext, type ResumeEditorContext } from './resumeWorkspace';
 import starter from './resume-template.tex?raw';
-import { generateLatexResume, type LatexConversation } from './resumeLatex';
+import { buildResumeForJob, saveStructuredResume, type ResumeSectionsDocument } from './resumeBuild';
 import { resumePdfName } from './resumePdf';
 import { readApplicationJob } from './applicationPage';
 
@@ -23,6 +23,12 @@ interface Draft {
   instruction: string;
   job: Job;
 }
+interface BuiltState {
+  source: string;
+  bytes: Uint8Array;
+  document: ResumeSectionsDocument;
+  baseResumeId: string;
+}
 
 export function useLatexResumeEditor(uid: string) {
   const contextId = new URLSearchParams(location.search).get('context');
@@ -38,9 +44,10 @@ export function useLatexResumeEditor(uid: string) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [generating, setGenerating] = useState(false);
-  const [generated, setGenerated] = useState('');
-  const aiConversation = useRef<LatexConversation>();
+  const [generated, setGenerated] = useState<BuiltState | null>(null);
+  const [built, setBuilt] = useState<BuiltState | null>(null);
   const generationInFlight = useRef(false);
+  const baseResume = useRef<{ source: string; id: string }>();
   const [action, setAction] = useState('');
   const actionInFlight = useRef(false);
   const current = useRef(draft);
@@ -93,6 +100,9 @@ export function useLatexResumeEditor(uid: string) {
   const openVersion = (id: string) => {
     const saved = library.versions.find((item) => item.id === id);
     if (id && !saved?.latexSource) return;
+    baseResume.current = undefined;
+    setBuilt(null);
+    setGenerated(null);
     update({
       name: saved?.name ?? 'My resume',
       selectedId: id,
@@ -110,6 +120,9 @@ export function useLatexResumeEditor(uid: string) {
     try {
       const template = await file.text();
       if (!template.trim() || template.length > 100_000) throw new Error('The .tex template is empty or too long.');
+      baseResume.current = undefined;
+      setBuilt(null);
+      setGenerated(null);
       update({ template, source: template, selectedId: '', name: file.name.slice(0, -4).slice(0, 120) });
       setError('');
       setNotice('Template loaded.');
@@ -127,24 +140,37 @@ export function useLatexResumeEditor(uid: string) {
     }
     generationInFlight.current = true;
     setGenerating(true);
-    setGenerated('');
+    setGenerated(null);
     setError('');
     setNotice('');
     try {
       const job = context ? await readApplicationJob(context.tabId, context.url, uid) : initial.job;
       update({ job });
-      const result = await generateLatexResume({
-        resumeTex: initial.source,
+      const savedVersion = library.versions.find((version) => version.id === initial.selectedId);
+      const documentVersionId = savedVersion?.latexSource === initial.source ? savedVersion.id : undefined;
+      const resumeId = baseResume.current?.source === initial.source ? baseResume.current.id : undefined;
+      const result = await buildResumeForJob({
+        resumeId,
+        documentVersionId,
         job,
         instruction: initial.instruction,
-      }, aiConversation.current, uid);
-      aiConversation.current = result;
-      const { latex: source, notes } = result.session.result;
+        name: initial.name.trim() || 'My resume',
+        text: initial.source,
+        format: 'tex',
+      }, uid);
+      const next: BuiltState = {
+        source: result.latex,
+        bytes: result.pdf,
+        document: result.resume,
+        baseResumeId: result.baseResumeId,
+      };
+      baseResume.current = { source: initial.source, id: result.baseResumeId };
       if (initial.source === current.current.source && initial.template === current.current.template && initial.selectedId === current.current.selectedId) {
-        update({ source });
-        setNotice(source === initial.source ? notes?.[0] || 'No changes suggested. Your resume is unchanged.' : 'AI changes applied to the LaTeX source. Check the preview before saving.');
+        update({ source: next.source });
+        setBuilt(next);
+        setNotice('AI built a tailored resume. Check the preview before saving.');
       } else {
-        setGenerated(source);
+        setGenerated(next);
       }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not tailor this resume.');
@@ -171,6 +197,7 @@ export function useLatexResumeEditor(uid: string) {
 
   const saveVersion = async (pdf: Uint8Array) => {
     const { name, source, job } = current.current;
+    const activeBuilt = built && built.source === source ? built : null;
     const version = await saveResumeVersion(uid, {
       name,
       latexSource: source,
@@ -180,12 +207,28 @@ export function useLatexResumeEditor(uid: string) {
     });
     setLibrary((previous) => ({ ...previous, versions: [version, ...previous.versions] }));
     if (current.current.source === source && current.current.name === name) update({ selectedId: version.id });
+    if (activeBuilt) {
+      try {
+        await saveStructuredResume(uid, {
+          name: version.name,
+          document: activeBuilt.document,
+          parentId: activeBuilt.baseResumeId,
+          documentVersionId: version.id,
+          pdfFileId: resumeFileId(version.pdfPath),
+        });
+      } catch (reason) {
+        throw new Error(`The PDF version was saved, but its resume section JSON was not saved. ${reason instanceof Error ? reason.message : ''}`.trim());
+      }
+    }
     return version;
   };
 
   const save = (pdf: Uint8Array) => runAction('Saving version…', async () => {
+    const includesSections = Boolean(built && built.source === current.current.source);
     const version = await saveVersion(pdf);
-    setNotice(`Saved “${version.name}” with its LaTeX source and PDF.`);
+    setNotice(includesSections
+      ? `Saved “${version.name}” with its LaTeX source, resume section JSON, and PDF.`
+      : `Saved “${version.name}” with its LaTeX source and PDF.`);
   });
 
   const makeDefault = () => runAction('Updating default…', async () => {
@@ -235,7 +278,12 @@ export function useLatexResumeEditor(uid: string) {
 
   return {
     library, profile, context, draft, loaded, error, notice, update, openVersion, importTemplate, action, save, makeDefault,
-    generate, generating, generated, useForApplication, close,
-    loadGenerated: () => { update({ source: generated }); setGenerated(''); },
+    generate, generating, generated, built, useForApplication, close,
+    loadGenerated: () => {
+      if (!generated) return;
+      update({ source: generated.source });
+      setBuilt(generated);
+      setGenerated(null);
+    },
   };
 }

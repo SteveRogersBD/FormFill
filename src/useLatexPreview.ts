@@ -2,15 +2,27 @@ import { useEffect, useRef, useState } from 'react';
 import { officeRequest } from './officeApi';
 import { diagnostic } from './diagnostics';
 
-export function useLatexPreview(source: string, enabled: boolean) {
+interface ProvidedPreview {
+  source: string;
+  bytes: Uint8Array;
+}
+
+export function useLatexPreview(source: string, enabled: boolean, provided?: ProvidedPreview | null) {
   const [preview, setPreview] = useState<{ source: string; bytes: Uint8Array } | null>(null);
   const [failure, setFailure] = useState<{ source: string; message: string } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [compiling, setCompiling] = useState(false);
   const queue = useRef<Promise<void>>(Promise.resolve());
   const requested = useRef(0);
+  const supplied = provided?.source === source ? provided.bytes : null;
 
   useEffect(() => {
+    if (supplied) {
+      setCompiling(false);
+      setFailure(null);
+      setPreview({ source, bytes: supplied });
+      return;
+    }
     if (!enabled || !source.trim()) {
       setCompiling(false);
       return;
@@ -47,13 +59,13 @@ export function useLatexPreview(source: string, enabled: boolean) {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [source, enabled, attempt]);
+  }, [source, enabled, attempt, supplied]);
 
   return {
-    bytes: preview?.bytes ?? null,
-    current: preview?.source === source ? preview.bytes : null,
-    compiling,
-    error: failure?.source === source ? failure.message : '',
+    bytes: supplied ?? preview?.bytes ?? null,
+    current: supplied ?? (preview?.source === source ? preview.bytes : null),
+    compiling: supplied ? false : compiling,
+    error: supplied ? '' : failure?.source === source ? failure.message : '',
     recompile: () => setAttempt((previous) => previous + 1),
   };
 }

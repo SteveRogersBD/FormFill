@@ -22,7 +22,7 @@ export function LatexResumeEditor({ uid }: { uid: string }) {
   const { draft, loaded, error, notice, context, update } = editor;
   const [allowCloud, setAllowCloud] = useState(false);
   const [switchDocument, setSwitchDocument] = useState<(() => void) | null>(null);
-  const preview = useLatexPreview(draft.source, loaded);
+  const preview = useLatexPreview(draft.source, loaded, editor.built);
   const hasBaseResume = hasBaseLatexResume(draft.source);
   const saved = editor.library.versions.find((version) => version.id === draft.selectedId);
   const changeDocument = (change: () => void) => {
@@ -77,14 +77,14 @@ export function LatexResumeEditor({ uid }: { uid: string }) {
     }} />}
     <section className="resume-ai-card" aria-label="Tailor this resume for the job">
       <h2>Tailor this resume for the job</h2>
-      <p className="field-hint">AI makes light edits to your current LaTeX source. It adds supported keywords and edits project and work bullet text. It keeps your layout and unchanged text.</p>
+      <p className="field-hint">AI rewrites your full resume for this job as section JSON. It keeps your facts, dates, links, and the template header. The resume builder then makes the PDF. If your resume has no stored JSON yet, the parser turns your LaTeX source into JSON first.</p>
       <label className="form-field">
         <span>Instruction (optional)</span>
-        <textarea rows={3} maxLength={4000} value={draft.instruction} onChange={(event) => update({ instruction: event.target.value })} placeholder="Add keywords for this job. Keep my layout and most text." />
+        <textarea rows={3} maxLength={4000} value={draft.instruction} onChange={(event) => update({ instruction: event.target.value })} placeholder="Emphasize experience that fits this job. Keep every fact true." />
       </label>
       <label className="cloud-consent">
         <input type="checkbox" checked={allowCloud} onChange={(event) => setAllowCloud(event.target.checked)} />
-        Allow {aiModel.label} to use this resume's LaTeX source and the job details.
+        Allow {aiModel.label} to use this resume's content and the job details.
       </label>
       <button className="button primary" disabled={!allowCloud || editor.generating || !hasBaseResume} onClick={() => void editor.generate()}>
         {editor.generating ? 'Tailoring resume…' : 'Tailor resume'}
