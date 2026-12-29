@@ -68,6 +68,27 @@ test('POST /build renders the shared schema and returns PDF bytes', async () => 
   assert.ok(!rendered.includes('%%RESUME_SECTIONS%%'));
 });
 
+test('POST /render returns the fixed-template LaTeX source', async () => {
+  const app = createApp({
+    compile: async () => {
+      throw new Error('render must not compile');
+    },
+  });
+  await withServer(app, async (base) => {
+    const response = await fetch(`${base}/render`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(SAMPLE),
+    });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    const { latex } = await response.json();
+    assert.ok(latex.includes('\\textbf{Aniruddha Biswas Atanu}'));
+    assert.ok(latex.includes('\\section*{Professional Experience}'));
+    assert.ok(!latex.includes('%%RESUME_SECTIONS%%'));
+  });
+});
+
 test('POST /build rejects invalid resume data without compiling', async () => {
   let called = false;
   const app = createApp({

@@ -37,6 +37,15 @@ export function createApp({
     }
   });
 
+  app.post('/render', (req, res, next) => {
+    try {
+      res.set('Cache-Control', 'no-store');
+      res.json({ latex: renderLatex(req.body) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.use((_req, res) => {
     res.status(404).json({ error: 'Not found.' });
   });
