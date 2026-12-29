@@ -35,7 +35,7 @@ ApplyAI is a Chrome extension that helps job seekers reuse reviewed profile deta
 
 ### 1. Set up Supabase
 
-Create a Supabase project and enable the email and password provider under Authentication. Apply every SQL file in `backend/migrations/` in numeric order, from `001_profiles.sql` through `014_resumes.sql`, using the Supabase SQL Editor or your migration process. These migrations create the profile, file storage, workflow, application history, document, and normalized resume tables.
+Create a Supabase project and enable the email and password provider under Authentication. Apply every SQL file in `backend/migrations/` in numeric order, from `001_profiles.sql` through `015_resume_document_versions.sql`, using the Supabase SQL Editor or your migration process. These migrations create the profile, file storage, workflow, application history, document, and normalized resume tables.
 
 If email confirmation is enabled, follow the confirmation email before signing in to the extension.
 
@@ -104,6 +104,7 @@ Set these values in `backend/.env.local`:
 - `OPENROUTER_API_KEY` is optional for GLM 5.3 cloud drafting. Add it to show `z-ai/glm-5.3:free` (OpenRouter's rate-limited free model) in the picker, then restart Flask. Set `OPENROUTER_MODEL=z-ai/glm-5.3` to use the paid model with credits.
 - `OLLAMA_MODEL` selects the local model (default `qwen3.5:4b`). Start Ollama before using local AI features. The local model is free, but large application forms can take a few minutes. Pick `gpt-6-luna` in the model picker before **Autofill** if you want faster form filling. The app sets no daily OpenAI limit by default; OpenAI account limits still apply.
 - `ALLOWED_ORIGINS` to the exact extension origin, in this format: `chrome-extension://YOUR_EXTENSION_ID`. Replace `YOUR_EXTENSION_ID` with the ID from `chrome://extensions`, then restart Flask.
+- `RESUME_PARSER_URL` and `RESUME_BUILDER_URL` for the two resume services. The defaults are `http://127.0.0.1:8091` and `http://127.0.0.1:8092`. Set public HTTPS URLs when the API is deployed. `RESUME_SERVICE_TIMEOUT` defaults to 180 seconds.
 
 Local calls use a 64K context (`OLLAMA_NUM_CTX=65536`) and a 600 second timeout by default. OpenRouter calls use low reasoning effort and a 300 second timeout by default. The free GLM 5.3 model has OpenRouter rate limits: 20 requests per minute and 50 or 1,000 requests per day, based on your credit balance. It also uses a shared free provider pool, which can return a temporary rate-limit error. Retry later, or use the paid model. The optional cloud models, daily usage limits, and reference prompt settings are documented in `backend/.env.example`. Never put Supabase secret, OpenAI, or OpenRouter keys in a `VITE_*` variable or in the extension build.
 
@@ -130,6 +131,8 @@ If you do not want to run Docker, clear `VITE_DOCUMENT_SERVICE_URL` in `.env.loc
 ### 5. Run the resume parser and builder services
 
 These two local services share `shared/resume-sections.schema.json`. The parser turns a PDF, DOCX, LaTeX, or text resume into section JSON. The builder fills the fixed LaTeX resume template from that JSON and returns a PDF. They do not write to the database.
+
+In the LaTeX resume editor, **Tailor resume** uses these services. The DOCX editor and the legacy fallback keep their existing light-edit action. The API loads the stored resume JSON, or runs the parser once to create it. It sends the full job description and the full resume JSON to the selected AI model. The model returns a complete resume in the shared schema. The API checks the answer and retries once only if it is invalid. The builder renders the LaTeX and compiles the PDF. The editor preview and its Download PDF, Save new version, and Use for this application controls use that PDF. The new resume JSON and PDF are saved only after you choose Save new version or Use for this application.
 
 Start the parser from the repository root:
 
