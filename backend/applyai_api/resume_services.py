@@ -1,122 +1,351 @@
-import httpx
-from flask import current_app, has_request_context, request
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+from urllib.parse import urlsplit
 
-from .ai_models import MODEL_HEADER, resolve_model
+from flask import current_app
+
 from .errors import APIError
-from .resume_schema import ResumeValidationError, normalize_resume_document
+from .graphs.context import prompt
+from .graphs.model import ModelRun, generate
+from .graphs.output import ResumeSectionsDraft
+from .resume_schema import (
+    SECTION_ORDER,
+    ResumeValidationError,
+    normalize_resume_document,
+)
 
+PARSE_RULES = prompt("resume_parse.txt")
 MAX_PDF_BYTES = 5 * 1024 * 1024
+TEMPLATE = (
+    Path(__file__).with_name("templates") / "resume.tex"
+).read_text(encoding="utf-8")
+PLACEHOLDER = "%%RESUME_SECTIONS%%"
+
+ESCAPES = {
+    "\\": "\\textbackslash{}",
+    "{": "\\{",
+    "}": "\\}",
+    "&": "\\&",
+    "%": "\\%",
+    "$": "\\$",
+    "#": "\\#",
+    "_": "\\_",
+    "~": "\\textasciitilde{}",
+    "^": "\\textasciicircum{}",
+    "|": "$\\mid$",
+    "<": "\\textless{}",
+    ">": "\\textgreater{}",
+    "\u2013": "--",
+    "\u2014": "---",
+    "\u2018": "`",
+    "\u2019": "'",
+    "\u201c": "``",
+    "\u201d": "''",
+    "\u2026": "\\ldots{}",
+    "\u00a0": "~",
+    "\u2022": "\\textbullet{}",
+    "\u2192": "$\\rightarrow$",
+    "\u00ae": "\\textregistered{}",
+    "\u00a9": "\\textcopyright{}",
+    "\u2122": "\\texttrademark{}",
+    "\r": " ",
+    "\n": " ",
+    "\t": " ",
+}
 
 
-def _service_url(config_key: str, label: str) -> str:
-    value = str(current_app.config.get(config_key) or "").strip().rstrip("/")
-    if not value:
-        raise APIError(503, f"The {label} service is not configured.")
-    return value
+def escape_latex(value) -> str:
+    text = "" if value is None else str(value)
+    return "".join(ESCAPES.get(char, char) for char in text)
 
 
-def _timeout() -> float:
-    return float(current_app.config.get("RESUME_SERVICE_TIMEOUT", 180))
-
-
-def _post(
-    url: str,
-    *,
-    json: dict,
-    headers: dict | None = None,
-    service: str,
-) -> httpx.Response:
-    try:
-        return httpx.post(url, json=json, headers=headers, timeout=_timeout())
-    except httpx.TimeoutException:
-        raise APIError(504, f"The {service} timed out. Try again.") from None
-    except httpx.HTTPError:
-        raise APIError(
-            503,
-            f"The {service} is not reachable. "
-            f"Start the {service} service, then try again.",
-        ) from None
-
-
-def _error(response: httpx.Response, service: str) -> APIError:
-    try:
-        message = response.json().get("error")
-    except (ValueError, AttributeError):
-        message = None
-    if not isinstance(message, str) or not message.strip():
-        message = f"The {service} service failed."
-    if 400 <= response.status_code < 500:
-        return APIError(response.status_code, message)
-    return APIError(502, message)
-
-
-def parser_model() -> str:
-    requested = request.headers.get(MODEL_HEADER) if has_request_context() else None
-    choice = resolve_model(current_app.config, requested)
-    return choice.id if choice.provider in {"openai", "ollama"} else ""
-
-
-def parse_resume_source(text: str, source_format: str | None) -> dict:
-    url = _service_url("RESUME_PARSER_URL", "resume parser")
-    headers = {"Content-Type": "application/json"}
-    model = parser_model()
-    if model:
-        headers[MODEL_HEADER] = model
-    payload = {"text": text}
-    if source_format:
-        payload["format"] = source_format
-    response = _post(
-        f"{url}/parse", json=payload, headers=headers, service="resume parser"
+def escape_latex_url(value) -> str:
+    raw = ("" if value is None else str(value)).strip()
+    parsed = urlsplit(raw)
+    valid = (
+        not any(char.isspace() for char in raw)
+        and parsed.scheme in {"http", "https"}
+        and bool(parsed.hostname)
     )
-    if response.status_code != 200:
-        raise _error(response, "resume parser")
-    try:
-        document = normalize_resume_document(response.json())
-    except (ValueError, ResumeValidationError) as error:
-        raise APIError(502, f"The resume parser returned invalid JSON. {error}") from None
-    return document
+    if valid:
+        try:
+            parsed.port
+        except ValueError:
+            valid = False
+    if not valid:
+        raise ValueError("Links must use http or https.")
+    return re.sub(r"([\\%#{}])", r"\\\1", raw)
 
 
-def _builder_payload(document: dict) -> dict:
-    return normalize_resume_document(document)
+def join_mid(parts: list[str]) -> str:
+    return " $\\mid$ ".join(part for part in parts if part)
+
+
+def date_range(start: str, end: str) -> str:
+    return "--".join(part for part in (start, end) if part)
+
+
+def render_bullets(bullets: list[str]) -> list[str]:
+    if not bullets:
+        return []
+    return [
+        "\\begin{itemize}",
+        *(f"\\item {escape_latex(bullet)}" for bullet in bullets),
+        "\\end{itemize}",
+    ]
+
+
+def render_education(rows: list[dict]) -> str:
+    blocks = []
+    for row in rows:
+        right = join_mid(
+            [
+                escape_latex(row["location"]),
+                date_range(
+                    escape_latex(row["start_date"]),
+                    escape_latex(row["end_date"]),
+                ),
+            ]
+        )
+        lines = [f"\\entry{{{escape_latex(row['subtitle'])}}}{{{right}}}"]
+        degree = join_mid(
+            [escape_latex(row["title"]), escape_latex(row["text"])]
+        )
+        if degree:
+            lines.append(degree)
+        blocks.append("\n".join(lines))
+    return "\\section*{Education}\n" + "\n\n".join(blocks)
+
+
+def render_skills(rows: list[dict]) -> str:
+    lines = []
+    for index, row in enumerate(rows):
+        line = (
+            f"\\textbf{{{escape_latex(row['title'])}:}} "
+            f"{escape_latex(row['text'])}"
+        )
+        lines.append(line if index == len(rows) - 1 else line + "\\\\")
+    return "\\section*{Technical Skills}\n" + "\n".join(lines)
+
+
+def render_experience(rows: list[dict]) -> str:
+    blocks = []
+    for row in rows:
+        left = join_mid(
+            [escape_latex(row["subtitle"]), escape_latex(row["title"])]
+        )
+        right = join_mid(
+            [
+                escape_latex(row["location"]),
+                date_range(
+                    escape_latex(row["start_date"]),
+                    escape_latex(row["end_date"]),
+                ),
+            ]
+        )
+        lines = [f"\\entry{{{left}}}{{{right}}}"]
+        if row["text"]:
+            lines.append(escape_latex(row["text"]))
+        lines.extend(render_bullets(row["bullets"]))
+        blocks.append("\n".join(lines))
+    return "\\section*{Professional Experience}\n" + "\n\n".join(blocks)
+
+
+def render_links(links: list[dict]) -> list[str]:
+    return [
+        f"\\href{{{escape_latex_url(link['url'])}}}"
+        f"{{{escape_latex(link['label'])}}}"
+        for link in links
+    ]
+
+
+def render_projects(rows: list[dict]) -> str:
+    blocks = []
+    for row in rows:
+        left = join_mid(
+            [escape_latex(row["title"]), *render_links(row["links"])]
+        )
+        right = date_range(
+            escape_latex(row["start_date"]), escape_latex(row["end_date"])
+        )
+        lines = [f"\\entry{{{left}}}{{{right}}}"]
+        lines.extend(render_bullets(row["bullets"]))
+        blocks.append("\n".join(lines))
+    return "\\section*{Projects}\n" + "\n\n".join(blocks)
+
+
+def render_achievements(rows: list[dict]) -> str:
+    line = " $\\mid$ ".join(escape_latex(row["title"]) for row in rows)
+    return f"\\section*{{Achievements}}\n{line}"
+
+
+RENDERERS = {
+    "education": render_education,
+    "skills": render_skills,
+    "experience": render_experience,
+    "projects": render_projects,
+    "achievements": render_achievements,
+}
+
+
+def render_sections(sections: list[dict]) -> str:
+    blocks = []
+    for section in SECTION_ORDER:
+        rows = [row for row in sections if row["section"] == section]
+        if rows:
+            blocks.append(RENDERERS[section](rows))
+    return "\n\n".join(blocks)
 
 
 def render_resume(document: dict) -> str:
-    url = _service_url("RESUME_BUILDER_URL", "resume builder")
-    response = _post(
-        f"{url}/render",
-        json=_builder_payload(document),
-        service="resume builder",
-    )
-    if response.status_code != 200:
-        raise _error(response, "resume builder")
     try:
-        latex = response.json()["latex"]
-    except (ValueError, KeyError, TypeError):
-        raise APIError(502, "The resume builder returned invalid LaTeX.") from None
-    if (
-        not isinstance(latex, str)
-        or len(latex) > 100_000
-        or not latex.strip().startswith("\\documentclass")
-    ):
-        raise APIError(502, "The resume builder returned invalid LaTeX.")
-    return latex
+        normalized = normalize_resume_document(document)
+    except ResumeValidationError as error:
+        raise APIError(400, str(error)) from None
+    if TEMPLATE.count(PLACEHOLDER) != 1:
+        raise RuntimeError(
+            "The resume template needs one %%RESUME_SECTIONS%% placeholder."
+        )
+    return TEMPLATE.replace(
+        PLACEHOLDER, render_sections(normalized["sections"])
+    )
+
+
+def parse_resume_source(
+    run: ModelRun, text: str, source_format: str | None
+) -> dict:
+    source_format = source_format or (
+        "tex" if "\\documentclass" in text or "\\section" in text else "text"
+    )
+    turn = {"source_format": source_format, "resume": text}
+    output = generate(run, PARSE_RULES, {}, turn, ResumeSectionsDraft)
+    try:
+        return normalize_resume_document(output.model_dump())
+    except ResumeValidationError as error:
+        raise APIError(
+            422, f"The parsed resume does not match the shared schema. {error}"
+        ) from None
+
+
+def is_tectonic(compiler: str) -> bool:
+    return "tectonic" in Path(str(compiler)).name.lower()
+
+
+def _compiler_works(compiler: str) -> bool:
+    try:
+        result = subprocess.run(
+            [compiler, "--version"],
+            capture_output=True,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return result.returncode == 0
+
+
+def find_compiler(settings) -> str | None:
+    configured = str(settings.get("LATEX_BIN") or "").strip()
+    candidates = [configured] if configured else ["pdflatex", "tectonic"]
+    for candidate in candidates:
+        if _compiler_works(candidate):
+            return candidate
+    return None
+
+
+def compiler_args(compiler: str, directory: str, source_path: str) -> list[str]:
+    if is_tectonic(compiler):
+        return ["--outdir", directory, source_path]
+    return [
+        "-no-shell-escape",
+        "-no-mktex=tex",
+        "-no-mktex=tfm",
+        "-no-mktex=pk",
+        "-interaction=nonstopmode",
+        "-halt-on-error",
+        "-file-line-error",
+        "resume.tex",
+    ]
+
+
+def compile_message(stdout: str | None, stderr: str | None) -> str:
+    output = "\n".join(part for part in (stdout, stderr) if part)
+    for item in output.split("\n"):
+        line = item.strip()
+        if re.match(r"^(?:\./)?resume\.tex:\d+:|^!|^error:", line):
+            return line[:280]
+    return "LaTeX could not build the PDF. Check the resume text."
+
+
+def compile_pdf(source: str, compiler: str, settings) -> bytes:
+    timeout = float(settings.get("LATEX_TIMEOUT_MS") or 30000) / 1000
+    directory = tempfile.mkdtemp(prefix="applyai-resume-")
+    try:
+        source_path = os.path.join(directory, "resume.tex")
+        with open(source_path, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(source)
+        env = {**os.environ, "openin_any": "p", "openout_any": "p"}
+        try:
+            result = subprocess.run(
+                [compiler, *compiler_args(compiler, directory, source_path)],
+                cwd=directory,
+                env=env,
+                capture_output=True,
+                text=True,
+                errors="replace",
+                timeout=timeout,
+                check=False,
+            )
+        except FileNotFoundError:
+            raise APIError(
+                503,
+                "The LaTeX compiler is not installed. "
+                "Set LATEX_BIN to pdflatex or tectonic.",
+            ) from None
+        except subprocess.TimeoutExpired:
+            raise APIError(
+                422,
+                "LaTeX compilation took too long. Shorten the resume or retry.",
+            ) from None
+        except OSError:
+            raise APIError(
+                503,
+                "The LaTeX compiler could not start. "
+                "Set LATEX_BIN to pdflatex or tectonic.",
+            ) from None
+        if result.returncode != 0:
+            raise APIError(
+                422, compile_message(result.stdout, result.stderr)
+            )
+        output = os.path.join(directory, "resume.pdf")
+        if not os.path.isfile(output):
+            raise APIError(
+                422,
+                "LaTeX produced no PDF. Check the resume text and template.",
+            )
+        if os.path.getsize(output) > MAX_PDF_BYTES:
+            raise APIError(413, "The compiled PDF exceeds 5 MB.")
+        with open(output, "rb") as handle:
+            pdf = handle.read()
+        if pdf[:5] != b"%PDF-":
+            raise APIError(422, "LaTeX did not return a PDF.")
+        return pdf
+    finally:
+        shutil.rmtree(directory, ignore_errors=True)
 
 
 def build_resume_pdf(document: dict) -> bytes:
-    url = _service_url("RESUME_BUILDER_URL", "resume builder")
-    response = _post(
-        f"{url}/build",
-        json=_builder_payload(document),
-        service="resume builder",
-    )
-    if response.status_code != 200:
-        raise _error(response, "resume builder")
-    if not response.headers.get("content-type", "").startswith("application/pdf"):
-        raise APIError(502, "The resume builder did not return a PDF.")
-    pdf = response.content
-    if pdf[:5] != b"%PDF-":
-        raise APIError(502, "The resume builder did not return a PDF.")
-    if len(pdf) > MAX_PDF_BYTES:
-        raise APIError(413, "The built resume PDF is larger than 5 MB.")
-    return pdf
+    source = render_resume(document)
+    settings = current_app.config
+    compiler = find_compiler(settings)
+    if not compiler:
+        raise APIError(
+            503,
+            "No LaTeX compiler is installed. "
+            "Set LATEX_BIN to pdflatex or tectonic.",
+        )
+    return compile_pdf(source, compiler, settings)

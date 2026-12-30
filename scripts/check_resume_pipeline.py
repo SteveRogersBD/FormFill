@@ -1,4 +1,4 @@
-"""Run a live parser -> builder check against both resume services.
+"""Run a live parser -> builder check inside the backend app.
 
 Example:
     backend/.venv/Scripts/python.exe scripts/check_resume_pipeline.py \
@@ -11,11 +11,22 @@ import sys
 import tempfile
 from collections import Counter
 from pathlib import Path
+from unittest.mock import patch
+from uuid import uuid4
 
-import httpx
 from pypdf import PdfReader
 
 REPO = Path(__file__).resolve().parents[1]
+BACKEND = REPO / "backend"
+if str(BACKEND) not in sys.path:
+    sys.path.insert(0, str(BACKEND))
+
+from app import create_app
+from applyai_api.graphs import model as model_module
+from applyai_api.graphs.document_io import extract_text
+from applyai_api.graphs.model import ModelRun
+from applyai_api.resume_services import build_resume_pdf, parse_resume_source
+
 DEFAULT_INPUT = REPO / "backend" / "resume.tex"
 SECTION_ORDER = ("education", "skills", "experience", "projects", "achievements")
 EXPECTED_DEFAULT_COUNTS = Counter(
@@ -55,10 +66,20 @@ def check_parsed(document: dict) -> Counter:
     return Counter(row["section"] for row in sections)
 
 
+def read_source(path: Path) -> tuple[str, str]:
+    suffix = path.suffix.lower().lstrip(".")
+    raw = path.read_bytes()
+    if suffix in {"pdf", "docx"}:
+        return extract_text(raw, suffix), "text"
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise SystemExit("The input resume must use UTF-8.") from None
+    return text, "tex" if suffix in {"tex", "latex"} else "text"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--parser-url", default="http://127.0.0.1:8091")
-    parser.add_argument("--builder-url", default="http://127.0.0.1:8092")
     parser.add_argument("--input", type=Path, default=DEFAULT_INPUT)
     parser.add_argument("--model", default="openai:gpt-6-luna")
     parser.add_argument(
@@ -68,17 +89,20 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    source = args.input.read_bytes()
-    with httpx.Client(timeout=180.0) as client:
-        parsed = client.post(
-            f"{args.parser_url.rstrip('/')}/parse",
-            headers={"X-ApplyAI-Model": args.model},
-            files={"file": (args.input.name, source, "application/octet-stream")},
+    text, source_format = read_source(args.input)
+    application = create_app()
+    with application.test_request_context(
+        headers={"X-ApplyAI-Model": args.model}
+    ), patch.object(
+        model_module.workflows, "reserve_usage"
+    ), patch.object(
+        model_module.workflows, "record_usage"
+    ):
+        document = parse_resume_source(
+            ModelRun("local-check", str(uuid4()), "resume"),
+            text,
+            source_format,
         )
-        if parsed.status_code != 200:
-            print(parsed.text[:1000], file=sys.stderr)
-            raise SystemExit(f"Parser failed with HTTP {parsed.status_code}.")
-        document = parsed.json()
         counts = check_parsed(document)
         is_default_input = args.input.resolve() == DEFAULT_INPUT.resolve()
         if is_default_input and counts != EXPECTED_DEFAULT_COUNTS:
@@ -86,23 +110,15 @@ def main() -> int:
                 f"Parser counts {dict(counts)} do not match expected "
                 f"{dict(EXPECTED_DEFAULT_COUNTS)}."
             )
+        pdf = build_resume_pdf(document)
 
-        built = client.post(
-            f"{args.builder_url.rstrip('/')}/build",
-            json=document,
-        )
-        if built.status_code != 200:
-            print(built.text[:1000], file=sys.stderr)
-            raise SystemExit(f"Builder failed with HTTP {built.status_code}.")
-        if not built.headers.get("content-type", "").startswith("application/pdf"):
-            raise SystemExit("Builder did not return a PDF.")
-        if not built.content.startswith(b"%PDF-"):
-            raise SystemExit("Builder response is not a PDF file.")
+    if not pdf.startswith(b"%PDF-"):
+        raise SystemExit("Builder did not return a PDF file.")
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_bytes(built.content)
+    args.output.write_bytes(pdf)
     reader = PdfReader(str(args.output))
-    text = " ".join(
+    extracted = " ".join(
         " ".join((page.extract_text() or "") for page in reader.pages).split()
     )
     expected_text = list(EXPECTED_TEXT)
@@ -111,14 +127,14 @@ def main() -> int:
         for section, heading in SECTION_HEADINGS.items()
         if counts[section] and heading not in expected_text
     ]
-    missing = [value for value in expected_text if value not in text]
+    missing = [value for value in expected_text if value not in extracted]
     summary = {
         "input": str(args.input),
         "model": args.model,
         "sections": dict(counts),
         "total_rows": sum(counts.values()),
         "pdf": str(args.output),
-        "pdf_bytes": len(built.content),
+        "pdf_bytes": len(pdf),
         "pages": len(reader.pages),
         "missing_text": missing,
     }

@@ -1,4 +1,5 @@
 .env.local
 .venv/
+.cache/
 __pycache__/
 private-prompts/

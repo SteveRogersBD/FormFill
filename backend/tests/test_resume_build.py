@@ -2,6 +2,7 @@ import base64
 import copy
 import hashlib
 import json
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -12,8 +13,7 @@ REPO = BACKEND.parent
 if str(BACKEND) not in sys.path:
     sys.path.insert(0, str(BACKEND))
 
-import httpx
-from flask import Flask, g
+from flask import Flask, current_app, g
 
 from applyai_api.controllers import resume as resume_controller
 from applyai_api.db import resumes as resume_store
@@ -75,21 +75,116 @@ VALID = {
         },
     ]
 }
+SAMPLE = {
+    "sections": [
+        {
+            "section": "education",
+            "title": "Bachelor of Science in Computer Science",
+            "subtitle": "Truman State University",
+            "location": "Kirksville, MO",
+            "start_date": "",
+            "end_date": "May 2027",
+            "text": "GPA: 4.00",
+            "bullets": [],
+            "links": [],
+        },
+        {
+            "section": "skills",
+            "title": "Languages & Frontend",
+            "subtitle": "",
+            "location": "",
+            "start_date": "",
+            "end_date": "",
+            "text": "Python, TypeScript, React, Next.js",
+            "bullets": [],
+            "links": [],
+        },
+        {
+            "section": "skills",
+            "title": "Backend & Data",
+            "subtitle": "",
+            "location": "",
+            "start_date": "",
+            "end_date": "",
+            "text": "FastAPI, Flask, PostgreSQL, Redis",
+            "bullets": [],
+            "links": [],
+        },
+        {
+            "section": "experience",
+            "title": "Co-Founder and Full-Stack Developer",
+            "subtitle": "Souna",
+            "location": "Remote",
+            "start_date": "Jun 2025",
+            "end_date": "Present",
+            "text": "",
+            "bullets": [
+                "Built and shipped a music streaming web platform.",
+                "Led 3 developers and reviewed pull requests.",
+            ],
+            "links": [],
+        },
+        {
+            "section": "experience",
+            "title": "Software Developer",
+            "subtitle": "Remedy Scientific Inc.",
+            "location": "California",
+            "start_date": "Jun 2026",
+            "end_date": "Present",
+            "text": "",
+            "bullets": [
+                "Built a Python RAG pipeline that reduced manual query time by 40%.",
+            ],
+            "links": [],
+        },
+        {
+            "section": "projects",
+            "title": "Axon",
+            "subtitle": "",
+            "location": "",
+            "start_date": "Mar 2026",
+            "end_date": "Present",
+            "text": "",
+            "bullets": ["Built an interactive React/Vite tutoring app."],
+            "links": [
+                {
+                    "label": "Code",
+                    "url": "https://github.com/SteveRogersBD/TruHack2026",
+                },
+                {
+                    "label": "Demo",
+                    "url": "https://www.youtube.com/watch?v=bKub9OQKDFo",
+                },
+            ],
+        },
+        {
+            "section": "achievements",
+            "title": "Third Prize, TigerHacks 2025",
+            "subtitle": "",
+            "location": "",
+            "start_date": "",
+            "end_date": "",
+            "text": "",
+            "bullets": [],
+            "links": [],
+        },
+        {
+            "section": "achievements",
+            "title": "Champion, TruHacks 2024",
+            "subtitle": "",
+            "location": "",
+            "start_date": "",
+            "end_date": "",
+            "text": "",
+            "bullets": [],
+            "links": [],
+        },
+    ],
+}
 
 
 def draft(document):
     return ResumeSectionsDraft.model_validate(document)
-
-
-class FakeResponse:
-    def __init__(self, status_code=200, data=None, content=None, headers=None):
-        self.status_code = status_code
-        self._data = data
-        self.content = content or b""
-        self.headers = headers or {}
-
-    def json(self):
-        return self._data
 
 
 class SharedSchemaTests(unittest.TestCase):
@@ -225,9 +320,8 @@ class ResumeServiceTests(unittest.TestCase):
         self.app = Flask(__name__)
         self.app.config.update(
             {
-                "RESUME_PARSER_URL": "http://parser.test",
-                "RESUME_BUILDER_URL": "http://builder.test/",
-                "RESUME_SERVICE_TIMEOUT": 30,
+                "LATEX_BIN": "",
+                "LATEX_TIMEOUT_MS": 30000,
                 "OLLAMA_MODEL": "qwen3.5:4b",
                 "OLLAMA_BASE_URL": "http://127.0.0.1:11434",
                 "OPENAI_MODEL": "gpt-6-luna",
@@ -242,170 +336,348 @@ class ResumeServiceTests(unittest.TestCase):
     def tearDown(self):
         self.app_context.pop()
 
-    def test_parse_source_posts_text_format_and_model_header(self):
-        with self.app.test_request_context(
-            headers={"X-ApplyAI-Model": "openai:gpt-6-luna"}
-        ), patch.object(
-            resume_services,
-            "_post",
-            return_value=FakeResponse(200, VALID),
-        ) as post:
-            result = resume_services.parse_resume_source("resume text", "tex")
+    def test_parse_source_sends_the_resume_and_format_with_the_parse_prompt(self):
+        run = ModelRun("owner", "request", "resume")
+        with patch.object(
+            resume_services, "generate", return_value=draft(VALID)
+        ) as generate:
+            result = resume_services.parse_resume_source(run, "resume text", "tex")
         self.assertEqual(result, VALID)
-        self.assertEqual(post.call_args.args[0], "http://parser.test/parse")
+        self.assertEqual(generate.call_args.args[0], run)
+        self.assertEqual(generate.call_args.args[1], resume_services.PARSE_RULES)
+        self.assertEqual(generate.call_args.args[2], {})
         self.assertEqual(
-            post.call_args.kwargs["json"], {"text": "resume text", "format": "tex"}
+            generate.call_args.args[3],
+            {"source_format": "tex", "resume": "resume text"},
         )
-        self.assertEqual(
-            post.call_args.kwargs["headers"],
-            {"Content-Type": "application/json", "X-ApplyAI-Model": "openai:gpt-6-luna"},
-        )
+        self.assertIs(generate.call_args.args[4], ResumeSectionsDraft)
 
-    def test_parse_source_does_not_send_an_openrouter_model_to_the_parser(self):
-        with self.app.test_request_context(
-            headers={"X-ApplyAI-Model": "openai:gpt-6-luna"}
-        ), patch.object(
-            resume_services,
-            "parser_model",
-            return_value="",
-        ), patch.object(
-            resume_services,
-            "_post",
-            return_value=FakeResponse(200, VALID),
-        ) as post:
-            resume_services.parse_resume_source("resume text", None)
-        self.assertEqual(post.call_args.kwargs["json"], {"text": "resume text"})
-        self.assertNotIn("X-ApplyAI-Model", post.call_args.kwargs["headers"])
-
-    def test_parse_source_maps_upstream_errors_and_invalid_json(self):
+    def test_parse_source_detects_latex_when_no_format_is_given(self):
         with patch.object(
-            resume_services,
-            "_post",
-            return_value=FakeResponse(422, {"error": "Parser could not read it."}),
+            resume_services, "generate", return_value=draft(VALID)
+        ) as generate:
+            resume_services.parse_resume_source(
+                ModelRun("owner", "request", "resume"),
+                "\\documentclass{article}\\section*{Education}",
+                None,
+            )
+            resume_services.parse_resume_source(
+                ModelRun("owner", "request", "resume"), "plain resume", None
+            )
+        self.assertEqual(
+            generate.call_args_list[0].args[3]["source_format"], "tex"
+        )
+        self.assertEqual(
+            generate.call_args_list[1].args[3]["source_format"], "text"
+        )
+
+    def test_parse_source_maps_invalid_resume_output_to_422(self):
+        invalid = copy.deepcopy(VALID)
+        invalid["sections"][0]["subtitle"] = ""
+        with patch.object(
+            resume_services, "generate", return_value=draft(invalid)
         ):
             with self.assertRaises(APIError) as caught:
-                resume_services.parse_resume_source("text", "text")
+                resume_services.parse_resume_source(
+                    ModelRun("owner", "request", "resume"), "text", "text"
+                )
         self.assertEqual(caught.exception.code, 422)
-        self.assertEqual(caught.exception.description, "Parser could not read it.")
-        with patch.object(
-            resume_services,
-            "_post",
-            return_value=FakeResponse(503, {"error": "Model down."}),
-        ):
-            with self.assertRaises(APIError) as caught:
-                resume_services.parse_resume_source("text", "text")
-        self.assertEqual(caught.exception.code, 502)
-        self.assertEqual(caught.exception.description, "Model down.")
-        with patch.object(
-            resume_services,
-            "_post",
-            return_value=FakeResponse(200, {"sections": []}),
-        ):
-            with self.assertRaises(APIError) as caught:
-                resume_services.parse_resume_source("text", "text")
-        self.assertEqual(caught.exception.code, 502)
-        self.assertIn("invalid JSON", caught.exception.description)
+        self.assertIn(
+            "does not match the shared schema", caught.exception.description
+        )
 
-    def test_render_and_build_call_the_builder_with_validated_json(self):
-        with self.app.app_context(), patch.object(
+    def test_parse_source_keeps_model_errors(self):
+        with patch.object(
             resume_services,
-            "_post",
-            return_value=FakeResponse(
-                200,
-                {"latex": "\\documentclass{article}\\begin{document}x\\end{document}"},
-            ),
-        ) as render_post:
-            latex = resume_services.render_resume(VALID)
+            "generate",
+            side_effect=APIError(503, "No AI model is configured."),
+        ):
+            with self.assertRaises(APIError) as caught:
+                resume_services.parse_resume_source(
+                    ModelRun("owner", "request", "resume"), "text", "text"
+                )
+        self.assertEqual(caught.exception.code, 503)
+        self.assertEqual(caught.exception.description, "No AI model is configured.")
+
+    def test_render_resume_fills_the_fixed_template(self):
+        latex = resume_services.render_resume(VALID)
         self.assertTrue(latex.startswith("\\documentclass"))
-        self.assertEqual(render_post.call_args.args[0], "http://builder.test/render")
-        self.assertEqual(render_post.call_args.kwargs["json"], VALID)
-
-        pdf = b"%PDF-1.4\nbuilt"
-        with self.app.app_context(), patch.object(
-            resume_services,
-            "_post",
-            return_value=FakeResponse(
-                200,
-                content=pdf,
-                headers={"content-type": "application/pdf"},
-            ),
-        ) as build_post:
-            result = resume_services.build_resume_pdf(VALID)
-        self.assertEqual(result, pdf)
-        self.assertEqual(build_post.call_args.args[0], "http://builder.test/build")
-        self.assertEqual(build_post.call_args.kwargs["json"], VALID)
-
-    def test_unreachable_and_timed_out_services_name_the_service(self):
-        cases = (
-            (
-                httpx.ConnectError("refused"),
-                lambda: resume_services.parse_resume_source("text", "text"),
-                503,
-                "The resume parser is not reachable. "
-                "Start the resume parser service, then try again.",
-            ),
-            (
-                httpx.ReadTimeout("slow"),
-                lambda: resume_services.parse_resume_source("text", "text"),
-                504,
-                "The resume parser timed out. Try again.",
-            ),
-            (
-                httpx.ConnectError("refused"),
-                lambda: resume_services.render_resume(VALID),
-                503,
-                "The resume builder is not reachable. "
-                "Start the resume builder service, then try again.",
-            ),
-            (
-                httpx.ReadTimeout("slow"),
-                lambda: resume_services.build_resume_pdf(VALID),
-                504,
-                "The resume builder timed out. Try again.",
-            ),
+        self.assertTrue(latex.endswith("\\end{document}\n"))
+        self.assertIn("\\textbf{Aniruddha Biswas Atanu}", latex)
+        self.assertNotIn("%%RESUME_SECTIONS%%", latex)
+        self.assertLess(
+            latex.index("\\section*{Education}"),
+            latex.index("\\section*{Technical Skills}"),
         )
-        for error, operation, code, description in cases:
-            with self.subTest(description=description), patch.object(
-                resume_services.httpx, "post", side_effect=error
-            ):
-                with self.assertRaises(APIError) as caught:
-                    operation()
-                self.assertEqual(caught.exception.code, code)
-                self.assertEqual(caught.exception.description, description)
+        self.assertLess(
+            latex.index("\\section*{Technical Skills}"),
+            latex.index("\\section*{Projects}"),
+        )
+        self.assertIn(
+            "\\entry{Truman State University}{Kirksville, MO $\\mid$ May 2027}\n"
+            "B.S. Computer Science $\\mid$ GPA: 4.00",
+            latex,
+        )
+        self.assertIn("\\textbf{Languages:} Python, PostgreSQL", latex)
+        self.assertIn(
+            "\\entry{Axon $\\mid$ \\href{https://example.com/axon}{Code}}"
+            "{Mar 2026--Present}",
+            latex,
+        )
+        self.assertIn("\\item Built an API.", latex)
 
-    def test_builder_errors_and_invalid_pdf_are_rejected(self):
-        with self.app.app_context(), patch.object(
-            resume_services,
-            "_post",
-            return_value=FakeResponse(422, {"error": "LaTeX produced no PDF."}),
+    def test_render_resume_rejects_invalid_resume_json(self):
+        with self.assertRaises(APIError) as caught:
+            resume_services.render_resume({"sections": []})
+        self.assertEqual(caught.exception.code, 400)
+        self.assertIn("no section rows", caught.exception.description)
+
+    def test_escapes_latex_special_characters_and_common_unicode_punctuation(self):
+        source = (
+            "R&D 40% C# a_b \\ {x} $5 ~ ^ | < > \u2013 \u2014 "
+            "\u201cq\u201d \u2026 x\u2192y"
+        )
+        self.assertEqual(
+            resume_services.escape_latex(source),
+            "R\\&D 40\\% C\\# a\\_b \\textbackslash{} \\{x\\} \\$5 "
+            "\\textasciitilde{} \\textasciicircum{} $\\mid$ "
+            "\\textless{} \\textgreater{} -- --- ``q'' \\ldots{} "
+            "x$\\rightarrow$y",
+        )
+
+    def test_escapes_urls_and_rejects_non_http_links(self):
+        self.assertEqual(
+            resume_services.escape_latex_url(
+                "https://example.com/a_b?x=1%20#top"
+            ),
+            "https://example.com/a_b?x=1\\%20\\#top",
+        )
+        for value in (
+            "javascript:alert(1)",
+            "ftp://example.com/a",
+            "https://example.com:bad/a",
+            "not a url",
+        ):
+            with self.subTest(value=value), self.assertRaisesRegex(
+                ValueError, "http or https"
+            ):
+                resume_services.escape_latex_url(value)
+
+    def test_joins_columns_and_formats_date_ranges(self):
+        self.assertEqual(
+            resume_services.join_mid(["Remote", "Jun 2025--Present"]),
+            "Remote $\\mid$ Jun 2025--Present",
+        )
+        self.assertEqual(
+            resume_services.join_mid(["", "May 2027"]), "May 2027"
+        )
+        self.assertEqual(
+            resume_services.date_range("Jun 2025", "Present"),
+            "Jun 2025--Present",
+        )
+        self.assertEqual(
+            resume_services.date_range("", "May 2027"), "May 2027"
+        )
+
+    def test_renders_the_full_sample_in_template_order(self):
+        latex = resume_services.render_resume(SAMPLE)
+        self.assertIn("\\textbf{Aniruddha Biswas Atanu}", latex)
+        self.assertNotIn("%%RESUME_SECTIONS%%", latex)
+        order = [
+            "\\section*{Education}",
+            "\\section*{Technical Skills}",
+            "\\section*{Professional Experience}",
+            "\\section*{Projects}",
+            "\\section*{Achievements}",
+        ]
+        positions = [latex.index(heading) for heading in order]
+        self.assertEqual(positions, sorted(positions))
+        self.assertIn(
+            "\\entry{Truman State University}{Kirksville, MO $\\mid$ May 2027}\n"
+            "Bachelor of Science in Computer Science $\\mid$ GPA: 4.00",
+            latex,
+        )
+        self.assertIn(
+            "\\textbf{Languages \\& Frontend:} "
+            "Python, TypeScript, React, Next.js\\\\",
+            latex,
+        )
+        self.assertIn(
+            "\\textbf{Backend \\& Data:} FastAPI, Flask, PostgreSQL, Redis\n",
+            latex,
+        )
+        self.assertIn(
+            "\\entry{Souna $\\mid$ Co-Founder and Full-Stack Developer}"
+            "{Remote $\\mid$ Jun 2025--Present}",
+            latex,
+        )
+        self.assertIn(
+            "\\item Built a Python RAG pipeline that reduced manual query "
+            "time by 40\\%.",
+            latex,
+        )
+        self.assertIn(
+            "\\entry{Axon $\\mid$ "
+            "\\href{https://github.com/SteveRogersBD/TruHack2026}{Code} "
+            "$\\mid$ "
+            "\\href{https://www.youtube.com/watch?v=bKub9OQKDFo}{Demo}}"
+            "{Mar 2026--Present}",
+            latex,
+        )
+        self.assertIn(
+            "Third Prize, TigerHacks 2025 $\\mid$ Champion, TruHacks 2024",
+            latex,
+        )
+        self.assertTrue(latex.endswith("\\end{document}\n"))
+
+    def test_skips_sections_with_no_rows(self):
+        latex = resume_services.render_resume(
+            {"sections": [SAMPLE["sections"][0]]}
+        )
+        self.assertIn("\\section*{Education}", latex)
+        self.assertNotIn("\\section*{Technical Skills}", latex)
+        self.assertNotIn("\\section*{Achievements}", latex)
+
+    def test_build_rejects_when_no_compiler_is_installed(self):
+        self.app.config["LATEX_BIN"] = "missing-latex-binary"
+        with self.assertRaises(APIError) as caught:
+            resume_services.build_resume_pdf(VALID)
+        self.assertEqual(caught.exception.code, 503)
+        self.assertIn(
+            "No LaTeX compiler is installed", caught.exception.description
+        )
+
+    def compile_stub(self, result=None, write=None, timeout=None):
+        captured = {}
+
+        def fake_run(command, **kwargs):
+            captured["command"] = command
+            captured["cwd"] = kwargs.get("cwd")
+            captured["timeout"] = kwargs.get("timeout")
+            if "--version" in command:
+                return subprocess.CompletedProcess(command, 0, "", "")
+            if timeout is not None:
+                raise subprocess.TimeoutExpired(command, timeout)
+            directory = Path(kwargs["cwd"])
+            captured["source"] = (directory / "resume.tex").read_text(
+                encoding="utf-8"
+            )
+            if write is not None:
+                (directory / "resume.pdf").write_bytes(write)
+            if result is not None:
+                return result(command)
+            return subprocess.CompletedProcess(command, 0, "", "")
+
+        return fake_run, captured
+
+    def test_build_renders_with_the_local_compiler_and_returns_pdf_bytes(self):
+        fake_run, captured = self.compile_stub(write=b"%PDF-1.4\nbuilt")
+        self.app.config["LATEX_BIN"] = "fake-latex"
+        with patch.object(
+            resume_services.subprocess, "run", side_effect=fake_run
+        ):
+            pdf = resume_services.build_resume_pdf(VALID)
+        self.assertEqual(pdf, b"%PDF-1.4\nbuilt")
+        self.assertEqual(captured["command"][0], "fake-latex")
+        self.assertEqual(captured["command"][-1], "resume.tex")
+        self.assertIn("-no-shell-escape", captured["command"])
+        self.assertEqual(captured["timeout"], 30.0)
+        self.assertIn("\\section*{Education}", captured["source"])
+        self.assertNotIn("%%RESUME_SECTIONS%%", captured["source"])
+
+    def test_build_uses_tectonic_arguments_when_configured(self):
+        fake_run, captured = self.compile_stub(write=b"%PDF-1.4\nbuilt")
+        self.app.config["LATEX_BIN"] = "fake-tectonic"
+        with patch.object(
+            resume_services.subprocess, "run", side_effect=fake_run
+        ):
+            resume_services.build_resume_pdf(VALID)
+        self.assertEqual(captured["command"][0], "fake-tectonic")
+        self.assertEqual(captured["command"][1], "--outdir")
+        self.assertTrue(captured["command"][2])
+
+    def test_build_reports_latex_compile_errors(self):
+        fake_run, _ = self.compile_stub(
+            result=lambda command: subprocess.CompletedProcess(
+                command, 1, "", "resume.tex:12: Undefined control sequence.\n"
+            )
+        )
+        self.app.config["LATEX_BIN"] = "fake-latex"
+        with patch.object(
+            resume_services.subprocess, "run", side_effect=fake_run
         ):
             with self.assertRaises(APIError) as caught:
                 resume_services.build_resume_pdf(VALID)
         self.assertEqual(caught.exception.code, 422)
-        self.assertEqual(caught.exception.description, "LaTeX produced no PDF.")
-        with self.app.app_context(), patch.object(
-            resume_services,
-            "_post",
-            return_value=FakeResponse(
-                200,
-                content=b"not a pdf",
-                headers={"content-type": "application/pdf"},
-            ),
+        self.assertEqual(
+            caught.exception.description,
+            "resume.tex:12: Undefined control sequence.",
+        )
+
+    def test_build_reports_timeouts_missing_pdf_and_bad_pdf(self):
+        self.app.config["LATEX_BIN"] = "fake-latex"
+
+        timeout_run, _ = self.compile_stub(timeout=30)
+        with patch.object(
+            resume_services.subprocess, "run", side_effect=timeout_run
         ):
             with self.assertRaises(APIError) as caught:
                 resume_services.build_resume_pdf(VALID)
-        self.assertEqual(caught.exception.code, 502)
+        self.assertEqual(caught.exception.code, 422)
+        self.assertIn("took too long", caught.exception.description)
+
+        no_pdf_run, _ = self.compile_stub()
+        with patch.object(
+            resume_services.subprocess, "run", side_effect=no_pdf_run
+        ):
+            with self.assertRaises(APIError) as caught:
+                resume_services.build_resume_pdf(VALID)
+        self.assertEqual(caught.exception.code, 422)
+        self.assertIn("produced no PDF", caught.exception.description)
+
+        bad_pdf_run, _ = self.compile_stub(write=b"not a pdf")
+        with patch.object(
+            resume_services.subprocess, "run", side_effect=bad_pdf_run
+        ):
+            with self.assertRaises(APIError) as caught:
+                resume_services.build_resume_pdf(VALID)
+        self.assertEqual(caught.exception.code, 422)
+        self.assertIn("did not return a PDF", caught.exception.description)
+
+    def test_build_reports_a_missing_compiler_on_start(self):
+        def fake_run(command, **kwargs):
+            if "--version" in command:
+                return subprocess.CompletedProcess(command, 0, "", "")
+            raise FileNotFoundError(command[0])
+
+        self.app.config["LATEX_BIN"] = "fake-latex"
+        with patch.object(
+            resume_services.subprocess, "run", side_effect=fake_run
+        ):
+            with self.assertRaises(APIError) as caught:
+                resume_services.build_resume_pdf(VALID)
+        self.assertEqual(caught.exception.code, 503)
+        self.assertIn(
+            "compiler is not installed", caught.exception.description
+        )
+
+    def test_compiles_a_real_pdf_when_the_local_compiler_is_available(self):
+        compiler = resume_services.find_compiler(current_app.config)
+        if not compiler and (BACKEND / ".cache" / "tectonic.exe").is_file():
+            self.app.config["LATEX_BIN"] = str(
+                BACKEND / ".cache" / "tectonic.exe"
+            )
+            compiler = resume_services.find_compiler(current_app.config)
+        if not compiler:
+            self.skipTest("No LaTeX compiler is installed.")
+        pdf = resume_services.build_resume_pdf(VALID)
+        self.assertEqual(pdf[:5], b"%PDF-")
+        self.assertGreater(len(pdf), 2000)
 
 
 class ResumeControllerTests(unittest.TestCase):
     def setUp(self):
         self.app = Flask(__name__)
-        self.app.config.update(
-            {
-                "RESUME_PARSER_URL": "http://parser.test",
-                "RESUME_BUILDER_URL": "http://builder.test",
-            }
-        )
         self.client = self.app.test_client()
 
     def request(self, path, **kwargs):
@@ -444,7 +716,12 @@ class ResumeControllerTests(unittest.TestCase):
         self.assertEqual(payload["latex"], "\\documentclass{article} built")
         self.assertEqual(base64.b64decode(payload["pdf_base64"]), b"%PDF-1.4\nbuilt")
         self.assertEqual(payload["base_resume_id"], "base-id")
-        parse.assert_called_once_with("\\documentclass{article} resume", "tex")
+        parse.assert_called_once()
+        parse_run, parse_text, parse_format = parse.call_args.args
+        self.assertEqual(parse_text, "\\documentclass{article} resume")
+        self.assertEqual(parse_format, "tex")
+        self.assertEqual(parse_run.owner, "owner")
+        self.assertEqual(parse_run.workflow, "resume")
         save.assert_called_once_with(
             "owner",
             name="My resume",
@@ -663,7 +940,10 @@ class ResumeControllerTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         upload.assert_called_once_with("a" * 32 + "_resume.pdf")
         extract.assert_called_once_with(b"%PDF-1.4", "pdf")
-        parse.assert_called_once_with("Extracted resume text.", "text")
+        parse.assert_called_once()
+        self.assertEqual(
+            parse.call_args.args[1:], ("Extracted resume text.", "text")
+        )
         self.assertEqual(save.call_args.kwargs["name"], "Uploaded resume")
 
 

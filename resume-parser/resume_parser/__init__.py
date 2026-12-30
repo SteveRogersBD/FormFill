@@ -1,1 +1,0 @@
-"""Internal resume parser service."""

@@ -115,7 +115,11 @@ def build():
                 stored = _checked_document(existing)
         if stored is None:
             text, source_format = _source(command)
-            document = parse_resume_source(text, source_format)
+            document = parse_resume_source(
+                ModelRun(g.user_id, str(uuid4()), "resume"),
+                text,
+                source_format,
+            )
             stored = resumes.save_document(
                 g.user_id,
                 name=command.name,

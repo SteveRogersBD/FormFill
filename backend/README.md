@@ -22,9 +22,9 @@ in `applyai_api/controllers` and call the Supabase data access code in
    of the resume and cover letter versions used.
    Migration `014` adds normalized resumes and ordered resume section rows.
    Migration `015` links each normalized resume to its document library version.
-   Set `RESUME_PARSER_URL` and `RESUME_BUILDER_URL` (defaults
-   `http://127.0.0.1:8091` and `http://127.0.0.1:8092`) for the full resume
-   build flow. `RESUME_SERVICE_TIMEOUT` defaults to 180 seconds.
+   Set `LATEX_BIN` to the full path of `pdflatex` or `tectonic` when it is not
+   on `PATH`. `LATEX_TIMEOUT_MS` sets the resume PDF compile timeout in
+   milliseconds and defaults to 30000.
    `ALLOWED_ORIGINS` is optional. Set it to a comma-separated list of exact
    client origins when connecting a browser client.
 4. Run from the repository root in PowerShell:
@@ -125,7 +125,7 @@ that snapshot.
 ### Full resume build
 
 `POST /api/resumes/build` uses the stored normalized resume JSON. If the open
-resume has no stored JSON yet, the API calls the parser service once and saves
+resume has no stored JSON yet, the API runs the built-in parser once and saves
 the parsed base resume in `resumes` and `resume_sections`, linked to the
 `document_version_id`. A saved `resume_id` or a linked version is reused on
 later builds without parsing again.
@@ -133,18 +133,18 @@ later builds without parsing again.
 The API sends the full job object and the full resume JSON to the selected AI
 model with `resume_full.txt`. The model must return a complete resume in the
 shared parser/builder schema. The API checks it with the same shared rules and
-retries once only if the output is invalid. It then asks the builder service
-for the fixed-template LaTeX and compiled PDF. The response contains the
-tailored JSON, LaTeX source, and base64 PDF. It does not save a new resume.
-When a request sends both `document_version_id` and `text`, and the saved
-LaTeX source differs from `text`, the API returns `409` instead of using stale
-stored JSON.
+retries once only if the output is invalid. It then uses the built-in builder
+in `applyai_api/resume_services.py` to render the fixed-template LaTeX and
+compile the PDF. PDF builds need `pdflatex` or `tectonic` on `PATH`, or
+`LATEX_BIN` set. The response contains the tailored JSON, LaTeX source, and
+base64 PDF. It does not save a new resume. When a request sends both
+`document_version_id` and `text`, and the saved LaTeX source differs from
+`text`, the API returns `409` instead of using stale stored JSON.
 
 The editor calls `POST /api/resumes` only after the user chooses Save new
 version or Use for this application. That route validates the sections with
 the shared schema and writes the new normalized resume row, its ordered
-section rows, and the optional PDF hash. It does not write to the parser or
-builder services.
+section rows, and the optional PDF hash. It does not run the parser or builder.
 
 Each application question needs an `id`, `label`, and `kind`. Supported kinds
 are `text`, `email`, `phone`, `number`, `date`, `choice`, `multi_choice`,

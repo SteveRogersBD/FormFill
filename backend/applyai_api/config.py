@@ -35,13 +35,8 @@ def configure(app: Flask) -> None:
             "OPENROUTER_REASONING_EFFORT", "low"
         ).strip(),
         OPENROUTER_TIMEOUT=int(os.getenv("OPENROUTER_TIMEOUT", "300")),
-        RESUME_PARSER_URL=os.getenv(
-            "RESUME_PARSER_URL", "http://127.0.0.1:8091"
-        ).strip().rstrip("/"),
-        RESUME_BUILDER_URL=os.getenv(
-            "RESUME_BUILDER_URL", "http://127.0.0.1:8092"
-        ).strip().rstrip("/"),
-        RESUME_SERVICE_TIMEOUT=int(os.getenv("RESUME_SERVICE_TIMEOUT", "180")),
+        LATEX_BIN=os.getenv("LATEX_BIN", "").strip(),
+        LATEX_TIMEOUT_MS=int(os.getenv("LATEX_TIMEOUT_MS") or "30000"),
         ALLOWED_ORIGINS={
             origin.strip()
             for origin in os.getenv("ALLOWED_ORIGINS", "").split(",")
